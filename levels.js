@@ -36,7 +36,7 @@ function buildTestLevel(engine,number) {
   const pad=box(.98,.035,.98,padMat,targetX,TABLE.y+.0175,targetZ);
   pad.name='Ziel-Pad';engine.add(pad);
   const border=new THREE.LineSegments(new THREE.EdgesGeometry(pad.geometry),new THREE.LineBasicMaterial({color:0xa5ffd0}));pad.add(border);
-  engine.add(makeLabel('TEST: ROTEN WÜRFEL AUF GRÜN ZIEHEN'));
+  engine.add(makeLabel('TEST: ROTEN WÜRFEL AUF GRÜN SETZEN'));
   // Bewegliche Wurzel am unteren Mittelpunkt. Mesh selbst liegt darüber.
   const cube=new THREE.Group();cube.name='Roter Testwürfel';
   cube.position.set(-1.2*side,TABLE.y,-.18);
@@ -44,9 +44,11 @@ function buildTestLevel(engine,number) {
   engine.register(cube,{
     draggable:true,rotatable:true,radius:.42,surface:'both',
     onDrop(obj,lab){
-      const p=obj.position;
-      if(Math.abs(p.y-TABLE.y)<.04 && Math.abs(p.x-targetX)<.24 && Math.abs(p.z-targetZ)<.24){
-        p.set(targetX,TABLE.y+.035,targetZ);padMat.emissiveIntensity=2.8;lab.completeLevel();
+      const bounds=lab.bounds(obj),center=bounds.getCenter(new THREE.Vector3());
+      if(Math.abs(bounds.min.y-TABLE.y)<.04 && Math.abs(center.x-targetX)<.24 && Math.abs(center.z-targetZ)<.24){
+        obj.position.x+=targetX-center.x;obj.position.z+=targetZ-center.z;
+        obj.position.y+=TABLE.y+.035-bounds.min.y;
+        padMat.emissiveIntensity=2.8;lab.completeLevel();
       }
     }
   });
@@ -72,7 +74,7 @@ function buildLamp(engine) {
   const switchMat=material(0x7c2626,{emissive:0x9a1616,emissiveIntensity:.2});
   lamp.add(box(.10,.06,.12,switchMat,.12,.13,.13));
   let on=false;
-  engine.register(lamp,{rotatable:true,interactive:true,radius:.34,
+  engine.register(lamp,{draggable:true,rotatable:true,interactive:true,radius:.34,
     onClick(){on=!on;light.intensity=on?18:0;bulbMat.emissiveIntensity=on?3:0;switchMat.color.setHex(on?0x21a75d:0x7c2626);switchMat.emissive.setHex(on?0x1bb65c:0x9a1616);}
   });
 }

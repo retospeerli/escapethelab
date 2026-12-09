@@ -1,9 +1,9 @@
 import * as THREE from 'three';
-import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 export { THREE };
 
 // Koordinaten: Y = Höhe, Tischplatte bei Y = 1.25.
 const ROOM = 8.5, CEILING = 7.5;
+const EYE = 1.95, PLAYER_RADIUS = .35, WALK_SPEED = 3.1, REACH = 5.5;
 export const TABLE = Object.freeze({ x: 2.65, z: 1.55, y: 1.25 });
 const clamp = THREE.MathUtils.clamp;
 const v = (x=0,y=0,z=0) => new THREE.Vector3(x,y,z);
@@ -79,15 +79,14 @@ export class LabEngine {
     this.renderer.toneMappingExposure=1.25;
     this.canvas=this.renderer.domElement; this.canvas.tabIndex=0;
     container.appendChild(this.canvas);
-    this.controls=new OrbitControls(this.camera,this.canvas);
-    this.controls.enableDamping=true; this.controls.dampingFactor=.1;
-    this.controls.enablePan=false; this.controls.minDistance=2.1;
-    this.controls.maxDistance=7.5; this.controls.minPolarAngle=.72;
-    this.controls.maxPolarAngle=1.49;
-    this.controls.mouseButtons.RIGHT=THREE.MOUSE.ROTATE;
+    this.keys=new Set(); this.yaw=0; this.pitch=0; this.held=null;
+    this.carryDistance=2.5; this.lockPending=false;
+    this.camera.rotation.order='YXZ';
+    this.crosshair=document.getElementById('crosshair');
+    this.captureHint=document.getElementById('captureHint');
     this.levelRoot=new THREE.Group(); this.levelRoot.name='Level objects'; this.scene.add(this.levelRoot);
     this.objects=new Map(); this.falling=new Map(); this.ray=new THREE.Raycaster();
-    this.pointer=new THREE.Vector2(); this.dragPlane=new THREE.Plane();
+    this.pointer=new THREE.Vector2(0,0);
     this.state='idle'; this.lastFrame=performance.now(); this.lastSecond=-1;
     this.buildRoom(); this.bindInput(); this.resetRoom();
     this.resizeObserver=new ResizeObserver(()=>this.resize());
@@ -116,7 +115,8 @@ export class LabEngine {
       room.add(box(4.4,.09,.30,lightMat,0,CEILING-.24,z));
     }
     // Arbeitstisch, inkl. vier massiver Beine und Unterzügen.
-    room.add(box(TABLE.x*2,.14,TABLE.z*2,top,0,TABLE.y-.07,0));
+    this.tableTop=box(TABLE.x*2,.14,TABLE.z*2,top,0,TABLE.y-.07,0);
+    room.add(this.tableTop);
     for(const x of [-2.37,2.37]) for(const z of [-1.29,1.29])
       room.add(box(.22,1.11,.22,steel,x,.555,z));
     room.add(box(4.8,.16,.15,steel,0,.88,-1.29));
@@ -166,10 +166,16 @@ export class LabEngine {
     if(!w||!h)return; this.camera.aspect=w/h;this.camera.updateProjectionMatrix();this.renderer.setSize(w,h,false);
   }
   resetView() {
-    this.inspection=null;
-    const damping=this.controls.enableDamping;this.controls.enableDamping=false;this.controls.update();
-    this.controls.target.set(0,1.65,-.65);
-    this.camera.position.set(3.25,3.8,5.25);this.controls.update();this.controls.enableDamping=damping;
+    this.camera.position.set(0,EYE,4.2);
+    this.yaw=0; this.pitch=-.12; this.applyView();
+  }
+  applyView() {
+    this.camera.rotation.set(this.pitch,this.yaw,0,'YXZ');
+    this.camera.updateMatrixWorld(true);
+  }
+  faceDoor() {
+    this.camera.position.set(0,EYE,3.8);
+    this.yaw=0; this.pitch=.10; this.applyView();
   }
   resetRoom() {
     this.stop(); this.resetView(); this.door.rotation.y=0;
@@ -184,14 +190,14 @@ export class LabEngine {
   register(object, options={}) {
     if(object.parent!==this.levelRoot) this.levelRoot.add(object);
     const o={draggable:false,rotatable:false,interactive:false,radius:.2,
-      lift:.24,surface:'both',rotationAxis:'y',rotationStep:Math.PI/12,
+      lift:.24,surface:'both',
       onClick:null,onDrop:null,onRotate:null,...options};
     this.objects.set(object,o);return object;
   }
   setUpdate(fn) { this.levelUpdate=fn; }
   setCleanup(fn) { this.levelCleanup=fn; }
   clearLevel() {
-    this.cancelPointer(); this.selected=null;this.inspection=null;this.falling.clear();
+    this.cancelPointer(); this.falling.clear();
     this.levelCleanup?.();this.levelCleanup=null;this.levelUpdate=null;
     this.objects.clear();
     const geometries=new Set(),materials=new Set(),textures=new Set();
@@ -204,143 +210,229 @@ export class LabEngine {
     });
     this.levelRoot.clear();textures.forEach(t=>t.dispose());materials.forEach(m=>m.dispose());geometries.forEach(g=>g.dispose());
   }
-  // Höhe der Ablage. Nahe der Tischkante werden Gegenstände auf den Tisch geklemmt.
-  surfaceAt(x,z,options) {
-    if(options.surface==='floor') return 0;
-    if(options.surface==='table' || (Math.abs(x)<=TABLE.x && Math.abs(z)<=TABLE.z)) return TABLE.y;
-    return 0;
+  // First-person camera: horizontal movement, no flying and no walking through the table.
+  get locked() { return document.pointerLockElement===this.canvas; }
+  syncHUD() {
+    const playing=this.state==='playing';
+    if(this.crosshair) this.crosshair.hidden=!playing || !this.locked;
+    if(this.captureHint) this.captureHint.hidden=!playing || this.locked;
+    if(!playing || !this.locked) this.crosshair?.classList.remove('hand','holding');
   }
-  constrain(object,o,x,z) {
-    const r=Math.min(o.radius,TABLE.z-.05);
-    x=clamp(x,-ROOM+.35+o.radius,ROOM-.35-o.radius);
-    z=clamp(z,-ROOM+.35+o.radius,ROOM-.35-o.radius);
-    const y=this.surfaceAt(x,z,o);
-    if(y===TABLE.y){x=clamp(x,-TABLE.x+r,TABLE.x-r);z=clamp(z,-TABLE.z+r,TABLE.z-r);}
-    // Floor-only objects cannot fall through the solid tabletop.
-    if(y===0 && Math.abs(x)<TABLE.x+o.radius && Math.abs(z)<TABLE.z+o.radius){
-      const dx=TABLE.x+o.radius-Math.abs(x),dz=TABLE.z+o.radius-Math.abs(z);
-      if(dx<dz)x=(Math.sign(x)||1)*(TABLE.x+o.radius);else z=(Math.sign(z)||1)*(TABLE.z+o.radius);
+  captureMouse() {
+    if(this.state!=='playing'||this.locked||this.lockPending)return;
+    this.canvas.focus({preventScroll:true});
+    if(!this.canvas.requestPointerLock){
+      if(this.captureHint)this.captureHint.textContent='Dieser Browser unterstützt die Maussteuerung nicht. Bitte Chrome, Edge oder Firefox verwenden.';
+      return;
     }
-    object.position.x=x;object.position.z=z;return y;
+    this.lockPending=true;
+    if(this.captureHint)this.captureHint.textContent='Ins Labor klicken, um die Maussteuerung zu aktivieren.';
+    try {
+      const result=this.canvas.requestPointerLock();
+      result?.catch(()=>this.captureFailed());
+    } catch {this.captureFailed();}
   }
-
-  setRay(e) {
-    const r=this.canvas.getBoundingClientRect();
-    this.pointer.set((e.clientX-r.left)/r.width*2-1,-(e.clientY-r.top)/r.height*2+1);
+  captureFailed() {
+    this.lockPending=false;
+    if(this.captureHint)this.captureHint.textContent='Maussteuerung nicht aktiviert. Klicke erneut ins Labor.';
+    this.syncHUD();
+  }
+  releaseMouse() {
+    this.keys.clear(); this.lockPending=false;
+    if(this.locked)document.exitPointerLock();
+    this.syncHUD();
+  }
+  movePlayer(dt) {
+    const forward=Number(this.keys.has('ArrowUp'))-Number(this.keys.has('ArrowDown'));
+    const strafe=Number(this.keys.has('ArrowRight'))-Number(this.keys.has('ArrowLeft'));
+    if(!forward&&!strafe)return;
+    const f=v(-Math.sin(this.yaw),0,-Math.cos(this.yaw));
+    const r=v(Math.cos(this.yaw),0,-Math.sin(this.yaw));
+    const step=f.multiplyScalar(forward).addScaledVector(r,strafe).normalize().multiplyScalar(WALK_SPEED*dt);
+    const pos=this.camera.position, edge=ROOM-.14-PLAYER_RADIUS;
+    const blocked=(x,z)=>Math.abs(x)<TABLE.x+PLAYER_RADIUS && Math.abs(z)<TABLE.z+PLAYER_RADIUS;
+    const x=clamp(pos.x+step.x,-edge,edge);
+    if(!blocked(x,pos.z))pos.x=x;
+    const z=clamp(pos.z+step.z,-edge,edge);
+    if(!blocked(pos.x,z))pos.z=z;
+    this.applyView();
+  }
+  setRay() {
+    this.camera.updateMatrixWorld(true);this.scene.updateMatrixWorld(true);
     this.ray.setFromCamera(this.pointer,this.camera);
   }
-  pick(e) {
-    this.setRay(e);
-    // Room geometry blocks picking through walls, table and other objects.
-    const hits=this.ray.intersectObjects(this.scene.children,true);
-    for(const hit of hits){
+  pick() {
+    this.setRay();
+    // Only the first solid visible mesh counts; no interaction through the table or walls.
+    for(const hit of this.ray.intersectObjects(this.scene.children,true)){
       if(!hit.object.isMesh)continue;
+      if(hit.distance>REACH)return null;
       let node=hit.object;
-      while(node){if(this.objects.has(node))return node;node=node.parent;}
+      while(node){
+        if(this.objects.has(node)){
+          const o=this.objects.get(node);
+          return o.draggable||o.interactive||o.rotatable?node:null;
+        }
+        node=node.parent;
+      }
       return null;
     }
     return null;
   }
   bindInput() {
     const c=this.canvas;
-    // Capture phase: intercept object input before OrbitControls sees it.
-    c.addEventListener('pointerdown',e=>this.pointerDown(e),true);
-    c.addEventListener('pointermove',e=>this.pointerMove(e),true);
-    c.addEventListener('pointerup',e=>this.pointerUp(e),true);
-    c.addEventListener('pointercancel',e=>{if(this.gesture?.id===e.pointerId)this.cancelPointer(true);},true);
-    c.addEventListener('lostpointercapture',e=>{if(this.gesture?.id===e.pointerId)this.cancelPointer(true);});
-    c.addEventListener('wheel',e=>{
+    c.addEventListener('contextmenu',e=>e.preventDefault());
+    c.addEventListener('mousedown',e=>{
       if(this.state!=='playing')return;
-      const obj=this.pick(e);
-      if(!obj || !this.objects.get(obj)?.rotatable)return;
-      e.preventDefault();e.stopImmediatePropagation();
-      this.selected=obj;this.rotate(obj,Math.sign(e.deltaY));
-    },{capture:true,passive:false});
-    c.addEventListener('dblclick',e=>{
-      if(this.state!=='playing')return;const obj=this.pick(e);
-      if(obj){this.selected=obj;this.inspect(obj);}
+      e.preventDefault();this.audio.unlock();
+      if(!this.locked){if(e.button===0)this.captureMouse();return;}
+      const obj=this.held||this.pick(),o=this.objects.get(obj);
+      if(e.button===0){
+        if(this.held){this.moveHeld();const held=this.held;this.held=null;this.drop(held,this.objects.get(held));}
+        else if(o?.draggable)this.grab(obj);
+      } else if(e.button===2&&o?.interactive){this.audio.play('click');o.onClick?.(obj,this);}
+      this.updateCrosshair();
     });
+    document.addEventListener('mousemove',e=>{
+      if(this.state!=='playing'||!this.locked)return;
+      this.yaw-=e.movementX*.0022;
+      this.pitch=clamp(this.pitch-e.movementY*.0022,-Math.PI/2+.025,Math.PI/2-.025);
+      this.applyView();
+    });
+    document.addEventListener('pointerlockchange',()=>{
+      this.lockPending=false;
+      if(this.locked&&this.state!=='playing'){this.releaseMouse();return;}
+      if(!this.locked)this.keys.clear();
+      this.syncHUD();
+    });
+    document.addEventListener('pointerlockerror',()=>this.captureFailed());
+    c.addEventListener('wheel',e=>{
+      if(this.state!=='playing'||!this.locked||!this.held)return;
+      e.preventDefault();this.carryDistance=clamp(this.carryDistance+Math.sign(e.deltaY)*.25,.9,REACH);
+    },{passive:false});
     window.addEventListener('keydown',e=>{
-      if(this.state!=='playing'||e.target instanceof HTMLInputElement||this.gesture)return;
-      const key=e.key.toLowerCase();
-      if(key==='escape'&&this.inspection){this.exitInspection();e.preventDefault();}
-      if(key==='i'&&this.selected){this.inspect(this.selected);e.preventDefault();}
-      if(key==='q'||key==='e'){if(this.selected){this.rotate(this.selected,key==='q'?-1:1);e.preventDefault();}}
+      if(this.state!=='playing'||!this.locked)return;
+      if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code)){
+        e.preventDefault();this.keys.add(e.code);return;
+      }
+      if(['Space','ControlLeft','ControlRight'].includes(e.code)){
+        e.preventDefault();if(e.repeat)return;
+        // Both Ctrl keys count as one press until released.
+        if(e.code.startsWith('Control')&&this.keys.has('Control'))return;
+        if(e.code.startsWith('Control'))this.keys.add('Control');
+        const obj=this.held||this.pick();
+        if(obj)this.rotate(obj,e.code==='Space'?'horizontal':'away');
+      }
     });
-    window.addEventListener('blur',()=>this.cancelPointer(true));
-    document.addEventListener('visibilitychange',()=>{if(document.hidden)this.cancelPointer(true);});
+    window.addEventListener('keyup',e=>{
+      this.keys.delete(e.code);if(e.code.startsWith('Control')&&!e.ctrlKey)this.keys.delete('Control');
+    });
+    window.addEventListener('blur',()=>this.keys.clear());
+    document.addEventListener('visibilitychange',()=>{if(document.hidden)this.keys.clear();});
   }
-  pointerDown(e) {
-    if(this.state!=='playing'||e.button!==0||this.gesture)return;
-    const obj=this.pick(e);
-    if(!obj){this.selected=null;return;}
-    const o=this.objects.get(obj);this.selected=obj;
-    if(!o.draggable&&!o.interactive&&!o.rotatable)return;
-    e.stopImmediatePropagation();e.preventDefault();
-    this.audio.unlock();this.controls.enabled=false;this.canvas.focus({preventScroll:true});
-    // Mauszeiger bezeichnet den Absetzpunkt auf der Ablagefläche.
-    const planeY=o.surface==='floor'?0:TABLE.y+.035;
-    this.dragPlane.setFromNormalAndCoplanarPoint(v(0,1,0),v(0,planeY,0));
-    this.gesture={id:e.pointerId,obj,o,x:e.clientX,y:e.clientY,moved:false,planeY};
-    this.canvas.setPointerCapture(e.pointerId);this.canvas.style.cursor=o.draggable?'grab':'pointer';
+  updateCrosshair() {
+    if(!this.crosshair||!this.locked)return;
+    const target=this.held||this.pick();
+    this.crosshair.classList.toggle('hand',!!target&&!this.held);
+    this.crosshair.classList.toggle('holding',!!this.held);
   }
-  pointerMove(e) {
-    const g=this.gesture;
-    if(!g){if(this.state==='playing'&&e.buttons===0){const o=this.objects.get(this.pick(e));this.canvas.style.cursor=o?.draggable?'grab':o?.interactive||o?.rotatable?'pointer':'default';}return;}
-    if(g.id!==e.pointerId)return;
-    e.stopImmediatePropagation();e.preventDefault();
-    if(!g.moved && Math.hypot(e.clientX-g.x,e.clientY-g.y)>5)g.moved=true;
-    if(!g.moved||!g.o.draggable)return;
-    this.falling.delete(g.obj);this.setRay(e);
-    let hit=this.ray.ray.intersectPlane(this.dragPlane,v());if(!hit)return;
-    if(g.o.surface==='both' && this.surfaceAt(hit.x,hit.z,g.o)===0){
-      const floorPlane=new THREE.Plane(v(0,1,0),0);
-      hit=this.ray.ray.intersectPlane(floorPlane,v())||hit;
+  bounds(obj) {
+    obj.updateWorldMatrix(true,true);
+    return new THREE.Box3().setFromObject(obj);
+  }
+  grab(obj) {
+    this.falling.delete(obj);this.held=obj;
+    this.carryDistance=clamp(this.bounds(obj).getCenter(v()).distanceTo(this.camera.position),.9,REACH);
+    this.audio.play('click');this.moveHeld();
+  }
+  // Aiming at an accessible floor/table surface previews a placement there.
+  // Otherwise the object floats along the viewing ray at the selected distance.
+  aimedSurface(o) {
+    const ray=this.ray.ray;
+    if(ray.direction.y>=-.045)return null;
+    for(const y of [TABLE.y,0]){
+      if(y===0&&o.surface==='table'||y===TABLE.y&&o.surface==='floor')continue;
+      const t=(y-ray.origin.y)/ray.direction.y;
+      if(t<.45||t>REACH)continue;
+      const p=ray.at(t,v());
+      if(Math.abs(p.x)>ROOM-.2||Math.abs(p.z)>ROOM-.2)continue;
+      const table=Math.abs(p.x)<=TABLE.x&&Math.abs(p.z)<=TABLE.z;
+      if((y===TABLE.y&&table)||(y===0&&!table))return p;
     }
-    const y=this.constrain(g.obj,g.o,hit.x,hit.z);
-    g.obj.position.y=Math.max(g.planeY,y)+g.o.lift;this.canvas.style.cursor='grabbing';
+    return null;
   }
-  pointerUp(e) {
-    const g=this.gesture;if(!g||g.id!==e.pointerId)return;
-    e.stopImmediatePropagation();e.preventDefault();this.cancelPointer();
-    if(g.moved&&g.o.draggable)this.drop(g.obj,g.o);
-    else if(!g.moved&&g.o.interactive){this.audio.play('click');g.o.onClick?.(g.obj,this);}
+  placement(obj,o,x,z,preferTable=false) {
+    const b=this.bounds(obj),size=b.getSize(v());
+    const rx=Math.max(.05,size.x/2),rz=Math.max(.05,size.z/2);
+    x=clamp(x,-ROOM+.15+rx,ROOM-.15-rx);z=clamp(z,-ROOM+.15+rz,ROOM-.15-rz);
+    let table=o.surface==='table'||(o.surface!=='floor'&&(preferTable||(Math.abs(x)<=TABLE.x&&Math.abs(z)<=TABLE.z)));
+    if(table){
+      x=clamp(x,-TABLE.x+Math.min(rx,TABLE.x),TABLE.x-Math.min(rx,TABLE.x));
+      z=clamp(z,-TABLE.z+Math.min(rz,TABLE.z),TABLE.z-Math.min(rz,TABLE.z));
+    } else if(Math.abs(x)<TABLE.x+rx&&Math.abs(z)<TABLE.z+rz){
+      // Do not let an object fall through the side of the tabletop.
+      if(TABLE.x+rx-Math.abs(x)<TABLE.z+rz-Math.abs(z))x=(Math.sign(x)||1)*(TABLE.x+rx);
+      else z=(Math.sign(z)||1)*(TABLE.z+rz);
+    }
+    return {x,z,y:table?TABLE.y:0};
   }
-  cancelPointer(settle=false) {
-    const g=this.gesture;this.gesture=null;
-    if(g&&this.canvas.hasPointerCapture(g.id))this.canvas.releasePointerCapture(g.id);
-    this.controls.enabled=this.state==='playing'||this.state==='idle';this.canvas.style.cursor='default';
-    if(settle&&g?.moved&&g.o.draggable&&this.state==='playing')this.drop(g.obj,g.o);
+  moveHeld() {
+    const obj=this.held;if(!obj)return;
+    const o=this.objects.get(obj);if(!o)return;
+    this.setRay();const b=this.bounds(obj),center=b.getCenter(v()),size=b.getSize(v());
+    let desired=this.ray.ray.at(this.carryDistance,v());
+    const surface=this.aimedSurface(o);
+    if(surface){
+      const p=this.placement(obj,o,surface.x,surface.z,surface.y===TABLE.y);
+      desired.set(p.x,p.y+size.y/2+o.lift,p.z);
+    } else {
+      desired.x=clamp(desired.x,-ROOM+.15+size.x/2,ROOM-.15-size.x/2);
+      desired.z=clamp(desired.z,-ROOM+.15+size.z/2,ROOM-.15-size.z/2);
+      const aboveTable=Math.abs(desired.x)<TABLE.x+size.x/2&&Math.abs(desired.z)<TABLE.z+size.z/2;
+      desired.y=clamp(desired.y,(aboveTable?TABLE.y:0)+size.y/2+o.lift,CEILING-.15-size.y/2);
+    }
+    obj.position.add(desired.sub(center));
+    obj.updateWorldMatrix(true,true);
+    o.onMove?.(obj,this);
+  }
+  cancelPointer() {
+    this.held=null;this.keys.clear();
+    this.crosshair?.classList.remove('hand','holding');
   }
   drop(obj,o) {
-    const y=this.constrain(obj,o,obj.position.x,obj.position.z);
+    if(!o)return;
+    const b=this.bounds(obj),center=b.getCenter(v());
+    const p=this.placement(obj,o,center.x,center.z);
+    obj.position.x+=p.x-center.x;obj.position.z+=p.z-center.z;
+    // Rotation may move the bottom below/above the object's origin.
+    // Land using the bounding box, not the origin.
+    const y=obj.position.y+p.y-b.min.y;
+    obj.position.y=Math.max(obj.position.y,y);
     this.falling.set(obj,{y,velocity:0,o});
   }
-  rotate(obj,direction) {
-    const o=this.objects.get(obj);if(!o?.rotatable||this.gesture)return;
-    obj.rotation[o.rotationAxis]+=direction*o.rotationStep;
+  rotate(obj,mode) {
+    const o=this.objects.get(obj);if(!o?.rotatable)return;
+    const before=this.bounds(obj),center=before.getCenter(v());
+    // Clockwise from above; tipping the object's top away from the player.
+    const axis=mode==='horizontal'?v(0,1,0):v(Math.cos(this.yaw),0,-Math.sin(this.yaw));
+    obj.rotateOnWorldAxis(axis,-Math.PI/2);
+    const after=this.bounds(obj);
+    obj.position.add(center.sub(after.getCenter(v())));
+    if(this.held!==obj){
+      this.falling.delete(obj);
+      const b=this.bounds(obj),c=b.getCenter(v()),p=this.placement(obj,o,c.x,c.z);
+      obj.position.x+=p.x-c.x;obj.position.z+=p.z-c.z;obj.position.y+=p.y-b.min.y;
+    }
     this.audio.play('click');o.onRotate?.(obj,this);
-  }
-  inspect(obj) {
-    if(this.gesture)return;
-    if(!this.inspection)this.inspection={position:this.camera.position.clone(),target:this.controls.target.clone()};
-    const center=new THREE.Box3().setFromObject(obj).getCenter(v());
-    const dir=this.camera.position.clone().sub(this.controls.target).normalize();
-    this.controls.target.copy(center);this.camera.position.copy(center).addScaledVector(dir,2.5);
-    this.controls.update();
-  }
-  exitInspection() {
-    if(!this.inspection)return;
-    this.camera.position.copy(this.inspection.position);this.controls.target.copy(this.inspection.target);
-    this.inspection=null;this.controls.update();
   }
 
   start(seconds=180) {
-    this.state='playing';this.controls.enabled=true;this.lastSecond=-1;
+    this.state='playing';this.lastSecond=-1;
     this.deadline=performance.now()+seconds*1000;this.updateTimer(performance.now());
+    this.syncHUD();this.captureMouse();
   }
   stop() {
-    this.state='idle';this.cancelPointer();this.falling.clear();this.deadline=0;
+    this.state='idle';this.cancelPointer();this.releaseMouse();this.falling.clear();this.deadline=0;
     this.transitionAt=0;this.lastAlarm=-Infinity;
   }
   updateTimer(now) {
@@ -357,20 +449,21 @@ export class LabEngine {
     if(this.state!=='playing')return false;
     // A drop arriving at the exact deadline must not count as a win.
     const now=performance.now();if(now>=this.deadline){this.gameOver(now);return false;}
-    this.state='winning';this.cancelPointer();this.falling.clear();this.resetView();
-    this.controls.enabled=false;this.lockMaterial.color.setHex(0x16b96a);this.lockMaterial.emissive.setHex(0x1dff87);
+    this.state='winning';this.cancelPointer();this.releaseMouse();this.falling.clear();this.faceDoor();
+    this.lockMaterial.color.setHex(0x16b96a);this.lockMaterial.emissive.setHex(0x1dff87);
     this.audio.play('unlock');this.transitionAt=now;return true;
   }
   gameOver(now=performance.now()) {
     if(this.state!=='playing')return;
-    this.state='losing';this.clock.draw('00:00');this.cancelPointer();this.falling.clear();this.resetView();
-    this.controls.enabled=false;this.transitionAt=now;this.lastAlarm=-Infinity;
+    this.state='losing';this.clock.draw('00:00');this.cancelPointer();this.releaseMouse();this.falling.clear();this.faceDoor();
+    this.transitionAt=now;this.lastAlarm=-Infinity;
   }
   frame(now) {
     const dt=clamp((now-this.lastFrame)/1000,0,.05);this.lastFrame=now;
     if(this.state==='playing'){
       this.updateTimer(now);
       if(this.state==='playing'){
+        if(this.locked){this.movePlayer(dt);this.moveHeld();this.updateCrosshair();}
         for(const [obj,f] of this.falling){
           f.velocity+=9.81*dt;obj.position.y=Math.max(f.y,obj.position.y-f.velocity*dt);
           if(obj.position.y<=f.y){this.falling.delete(obj);this.audio.play('drop');f.o.onDrop?.(obj,this);if(this.state!=='playing')break;}
@@ -388,11 +481,6 @@ export class LabEngine {
       if(this.state==='losing'&&now-this.lastAlarm>530){this.audio.play('alarm');this.lastAlarm=now;}
       if(this.state==='losing'&&now-this.transitionAt>=1450){this.state='lost';this.onGameOver();}
     }
-    if(this.controls.enabled)this.controls.update();
-    // Kamera bleibt innerhalb des geschlossenen Raums, auch in der Inspektion.
-    this.camera.position.x=clamp(this.camera.position.x,-ROOM+.35,ROOM-.35);
-    this.camera.position.z=clamp(this.camera.position.z,-ROOM+.35,ROOM-.35);
-    this.camera.position.y=clamp(this.camera.position.y,.45,CEILING-.35);
     this.renderer.render(this.scene,this.camera);
   }
 }

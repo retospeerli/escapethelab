@@ -33,21 +33,33 @@
     .actions { display:grid; gap:10px; margin-top:22px; }
     .error { min-height:1.3em; margin:0; color:#ffadad; font-size:.86rem; }
     #reset { position:fixed; z-index:3; top:16px; right:16px; background:#0f1c24b8; color:#e0ecef; border:1px solid #7c909980; font-size:.8rem; padding:8px 12px; font-weight:500; }
+    #crosshair { position:fixed; left:50%; top:50%; transform:translate(-50%,-50%); z-index:2; pointer-events:none; width:22px; height:22px; color:white; filter:drop-shadow(0 1px 2px #000); }
+    #crosshair svg { display:none; width:100%; height:100%; }
+    #crosshair .aim { display:block; }
+    #crosshair.hand .aim, #crosshair.holding .aim { display:none; }
+    #crosshair.hand .handIcon, #crosshair.holding .holdIcon { display:block; }
+    #crosshair.hand, #crosshair.holding { width:27px; height:27px; }
+    #captureHint { position:fixed; bottom:24px; left:50%; transform:translateX(-50%); z-index:2; max-width:90%; width:max-content; background:#111c24d9; color:white; border:1px solid #758a94; border-radius:8px; padding:10px 16px; font-size:.9rem; pointer-events:none; text-align:center; }
     #nextCode { display:block; text-align:center; letter-spacing:.15em; font:bold clamp(1.5rem,6vw,2.5rem) ui-monospace,monospace; color:var(--accent); padding:18px 8px; border:1px dashed #74aaab; border-radius:10px; user-select:all; overflow-wrap:anywhere; }
     #over .panel { border-color:#db4b4b; }
     #fatal { background:#10171d; }
     @media (max-width:620px) { .forms { grid-template-columns:1fr; } }
   </style>
-  <!-- Feste Version: Kern und Add-ons müssen aus demselben Release stammen. -->
+  <!-- Feste Three.js-Version; die Ego-Steuerung ist in engine.js implementiert. -->
   <script type="importmap">
     { "imports": {
-      "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
-      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+      "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js"
     } }
   </script>
 </head>
 <body>
   <main id="viewport" aria-label="Interaktives 3D-Optik-Labor"></main>
+  <div id="crosshair" aria-hidden="true" hidden>
+    <svg class="aim" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M12 3v5m0 8v5M3 12h5m8 0h5"/><circle cx="12" cy="12" r=".7" fill="currentColor" stroke="none"/></svg>
+    <svg class="handIcon" viewBox="0 0 24 24" fill="white" stroke="#16232b" stroke-width="1.25" stroke-linejoin="round"><path d="M8 13V5a1.6 1.6 0 0 1 3.2 0v6-2a1.5 1.5 0 0 1 3 0v2-1a1.5 1.5 0 0 1 3 0v2a1.5 1.5 0 0 1 3 0v4c0 4-2.5 6-6 6h-2c-2.4 0-4-1.4-5.4-3.4L3.5 14a1.6 1.6 0 0 1 2.3-2.1L8 13Z"/></svg>
+    <svg class="holdIcon" viewBox="0 0 24 24" fill="white" stroke="#16232b" stroke-width="1.25" stroke-linejoin="round"><path d="M5 12V9a2 2 0 0 1 4 0V7a2 2 0 0 1 4 0v1a2 2 0 0 1 4 0v2a2 2 0 0 1 4 0v5c0 5-3 7-7 7h-2c-3 0-5-2-6-4L3 14a2 2 0 0 1 2-2Z"/><path d="M9 9v4m4-5v5m4-3v3" fill="none"/></svg>
+  </div>
+  <div id="captureHint" hidden>Ins Labor klicken, um die Maussteuerung zu aktivieren.</div>
   <button id="reset" type="button" hidden title="Aktuelles Level neu starten">↻ Reset</button>
 
   <section class="overlay" id="start" aria-labelledby="startTitle">
@@ -83,10 +95,14 @@
       <h2 id="instructionTitle">Dein Auftrag</h2>
       <p>Du hast pro Labor 3 Minuten Zeit. Löse das Rätsel, bevor die Zeit abläuft!</p>
       <ul>
-        <li>Ziehe bewegliche Gegenstände mit der Maus.</li>
-        <li>Klicke auf Geräte, um sie zu bedienen.</li>
-        <li>Drehe ausgewählte Objekte mit Q/E oder dem Mausrad über dem Objekt. Doppelklick oder I zur Inspektion, Esc zurück.</li>
-        <li>Ziehe am freien Raum, um dich umzusehen. Scrolle im freien Raum zum Zoomen.</li>
+        <li><strong>Maus:</strong> Umsehen und mit dem Fadenkreuz zielen.</li>
+        <li><strong>Pfeiltasten:</strong> Vorwärts, rückwärts und seitwärts gehen.</li>
+        <li><strong>Linksklick:</strong> Gegenstand aufnehmen; erneut klicken, um ihn abzusetzen.</li>
+        <li><strong>Rechtsklick:</strong> Gerät ein- oder ausschalten.</li>
+        <li><strong>Leertaste:</strong> Gegenstand horizontal um 90° im Uhrzeigersinn drehen.</li>
+        <li><strong>Ctrl (Strg):</strong> Gegenstand um 90° von dir weg kippen.</li>
+        <li><strong>Mausrad:</strong> Gehaltenen Gegenstand näher heranholen oder weiter wegschieben.</li>
+        <li><strong>Esc:</strong> Maus freigeben (z. B. für Reset); ins Labor klicken, um weiterzuspielen. Die Zeit läuft weiter.</li>
       </ul>
       <p class="muted">Notiere nach jedem Labor den neuen Code zusammen mit deinem Spielernamen und der Levelnummer.</p>
       <div class="actions"><button id="go">Los geht’s!</button><button class="secondary home">Zurück</button></div>
