@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="de-CH">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#10171d">
+  <title>Das verrückte Optik-Labor</title>
+  <style>
+    :root { color-scheme: dark; font-family: system-ui, sans-serif; --ink:#e8f2f4; --muted:#a6bac1; --accent:#84e6d3; }
+    * { box-sizing:border-box; }
+    body { margin:0; background:#10171d; color:var(--ink); }
+    [hidden] { display:none !important; }
+    #viewport { position:fixed; inset:0; overflow:hidden; }
+    #viewport canvas { display:block; width:100%; height:100%; touch-action:none; outline:none; }
+    .overlay { position:fixed; inset:0; z-index:10; display:grid; place-items:center; overflow:auto; padding:20px; background:rgba(5,12,18,.67); backdrop-filter:blur(5px); }
+    .panel { width:min(100%,520px); padding:clamp(20px,4vw,36px); background:linear-gradient(150deg,#202e38,#111b23); border:1px solid #52636a; border-radius:18px; box-shadow:0 24px 80px #0009; }
+    .start-panel { width:min(100%,820px); }
+    .tag { color:var(--accent); letter-spacing:.19em; text-transform:uppercase; font-size:.72rem; font-weight:750; }
+    h1 { font-size:clamp(2rem,5vw,3.4rem); line-height:1.04; margin:12px 0; }
+    h2 { margin:8px 0 16px; font-size:1.45rem; }
+    p, li { line-height:1.55; }
+    .muted, small { color:var(--muted); }
+    .forms { display:grid; grid-template-columns:1fr 1fr; gap:18px; margin-top:24px; }
+    form { display:grid; align-content:start; gap:10px; border:1px solid #43555d; padding:18px; border-radius:12px; }
+    form h2 { font-size:1.1rem; margin:0 0 4px; }
+    label { font-size:.87rem; color:var(--muted); }
+    input, button { font:inherit; border-radius:8px; padding:12px; }
+    input { width:100%; background:#0e171d; border:1px solid #5c717b; color:var(--ink); text-transform:uppercase; }
+    button { cursor:pointer; border:1px solid transparent; background:var(--accent); color:#102724; font-weight:750; }
+    button:hover { filter:brightness(1.1); }
+    button:focus-visible, input:focus-visible { outline:3px solid #fff; outline-offset:3px; }
+    button.secondary { background:transparent; border-color:#657b83; color:var(--ink); }
+    .actions { display:grid; gap:10px; margin-top:22px; }
+    .error { min-height:1.3em; margin:0; color:#ffadad; font-size:.86rem; }
+    #reset { position:fixed; z-index:3; top:16px; right:16px; background:#0f1c24b8; color:#e0ecef; border:1px solid #7c909980; font-size:.8rem; padding:8px 12px; font-weight:500; }
+    #nextCode { display:block; text-align:center; letter-spacing:.15em; font:bold clamp(1.5rem,6vw,2.5rem) ui-monospace,monospace; color:var(--accent); padding:18px 8px; border:1px dashed #74aaab; border-radius:10px; user-select:all; overflow-wrap:anywhere; }
+    #over .panel { border-color:#db4b4b; }
+    #fatal { background:#10171d; }
+    @media (max-width:620px) { .forms { grid-template-columns:1fr; } }
+  </style>
+  <!-- Feste Version: Kern und Add-ons müssen aus demselben Release stammen. -->
+  <script type="importmap">
+    { "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+    } }
+  </script>
+</head>
+<body>
+  <main id="viewport" aria-label="Interaktives 3D-Optik-Labor"></main>
+  <button id="reset" type="button" hidden title="Aktuelles Level neu starten">↻ Reset</button>
+
+  <section class="overlay" id="start" aria-labelledby="startTitle">
+    <div class="panel start-panel">
+      <div class="tag">Escape Room · 5 Labore</div>
+      <h1 id="startTitle">Das verrückte<br>Optik-Labor</h1>
+      <p class="muted">Fünf Labore. Fünf Rätsel. Schaffst du es, alle Türen zu öffnen?</p>
+      <div class="forms">
+        <form id="newForm" novalidate>
+          <h2>Neues Spiel starten</h2>
+          <label for="newName">Spielername</label>
+          <input id="newName" autocomplete="off" spellcheck="false" placeholder="Mindestens 6 Buchstaben" required>
+          <small>Nur Buchstaben A–Z. Ä, Ö und Ü werden umgewandelt.</small>
+          <button type="submit">Neues Spiel starten</button>
+          <p class="error" id="newError" role="alert"></p>
+        </form>
+        <form id="loginForm" novalidate>
+          <h2>Direkt-Login</h2>
+          <label for="loginName">Spielername (wie zuvor)</label>
+          <input id="loginName" autocomplete="off" spellcheck="false" required>
+          <label for="loginCode">Verschlüsselter Level-Code</label>
+          <input id="loginCode" autocomplete="off" spellcheck="false" required>
+          <button type="submit">Labor betreten</button>
+          <p class="error" id="loginError" role="alert"></p>
+        </form>
+      </div>
+    </div>
+  </section>
+
+  <section class="overlay" id="instructions" role="dialog" aria-modal="true" aria-labelledby="instructionTitle" hidden>
+    <div class="panel">
+      <div class="tag" id="instructionLevel"></div>
+      <h2 id="instructionTitle">Dein Auftrag</h2>
+      <p>Du hast pro Labor 3 Minuten Zeit. Löse das Rätsel, bevor die Zeit abläuft!</p>
+      <ul>
+        <li>Ziehe bewegliche Gegenstände mit der Maus.</li>
+        <li>Klicke auf Geräte, um sie zu bedienen.</li>
+        <li>Drehe ausgewählte Objekte mit Q/E oder dem Mausrad über dem Objekt. Doppelklick oder I zur Inspektion, Esc zurück.</li>
+        <li>Ziehe am freien Raum, um dich umzusehen. Scrolle im freien Raum zum Zoomen.</li>
+      </ul>
+      <p class="muted">Notiere nach jedem Labor den neuen Code zusammen mit deinem Spielernamen und der Levelnummer.</p>
+      <div class="actions"><button id="go">Los geht’s!</button><button class="secondary home">Zurück</button></div>
+    </div>
+  </section>
+
+  <section class="overlay" id="success" role="dialog" aria-modal="true" aria-labelledby="successTitle" hidden>
+    <div class="panel">
+      <div class="tag" id="successTag"></div>
+      <h2 id="successTitle">Die Tür ist offen!</h2>
+      <p id="successText"></p>
+      <div id="codeBlock"><output id="nextCode"></output><p id="codeHint" class="muted"></p></div>
+      <div class="actions"><button id="next">Nächstes Labor betreten</button><button class="secondary home">Zum Startbildschirm</button></div>
+    </div>
+  </section>
+
+  <section class="overlay" id="over" role="dialog" aria-modal="true" aria-labelledby="overTitle" hidden>
+    <div class="panel">
+      <div class="tag">Alarm · Zeit abgelaufen</div>
+      <h2 id="overTitle">Die Tür bleibt verschlossen.</h2>
+      <p>Die Zeit ist um. Starte das aktuelle Labor erneut.</p>
+      <div class="actions"><button id="retry">Labor neu starten</button><button class="secondary home">Zum Startbildschirm</button></div>
+    </div>
+  </section>
+  <section class="overlay" id="fatal" hidden><div class="panel"><h2>Das Labor konnte nicht geladen werden.</h2><p id="fatalText"></p><button onclick="location.reload()">Erneut laden</button></div></section>
+  <noscript>Bitte aktiviere JavaScript, um das Labor zu spielen.</noscript>
+
+  <script type="module">
+    // Die HTML-Datei enthält nur die UI und die Ablaufsteuerung.
+    const $ = id => document.getElementById(id);
+    const screens = ['start','instructions','success','over','fatal'];
+    function show(screen) {
+      for (const id of screens) $(id).hidden = id !== screen;
+      $('reset').hidden = screen !== null;
+    }
+    try {
+      const [{normalizeName, validateName, codeForLevel, levelFromCode, LEVEL_COUNT},
+             {LabEngine}, {loadLevel}] = await Promise.all([
+        import('./crypto.js'), import('./engine.js'), import('./levels.js')
+      ]);
+      let player = '', level = 1;
+      const engine = new LabEngine($('viewport'), {
+        onWin: showSuccess,
+        onGameOver: () => { show('over'); $('retry').focus(); }
+      });
+      // Vorschau des Raumes, ohne laufende Uhr.
+      function home() {
+        engine.stop(); engine.clearLevel(); engine.resetRoom();
+        $('newName').value = player;
+        $('loginName').value = player;
+        $('newError').textContent = $('loginError').textContent = '';
+        show('start');
+      }
+      function prepare(name, number) {
+        player = name; level = number;
+        $('instructionLevel').textContent = `Labor ${level} von ${LEVEL_COUNT}`;
+        show('instructions'); $('go').focus();
+      }
+      function startLevel() {
+        try {
+          engine.audio.unlock();
+          engine.stop(); engine.resetRoom();
+          loadLevel(level, engine);
+          show(null); engine.start(180); engine.canvas.focus({preventScroll:true});
+        } catch (err) { show('fatal'); $('fatalText').textContent = err.message; console.error(err); }
+      }
+      function showSuccess() {
+        const last = level === LEVEL_COUNT;
+        $('successTag').textContent = `Labor ${level} von ${LEVEL_COUNT} geschafft`;
+        $('successTitle').textContent = last ? 'Du hast alle Labore geschafft!' : 'Die Tür ist offen!';
+        $('successText').textContent = last ? 'Das Optik-Labor ist bezwungen.' : `Dein Zugangscode für Labor ${level + 1}:`;
+        $('codeBlock').hidden = last;
+        $('nextCode').textContent = last ? '' : codeForLevel(level + 1, player);
+        $('codeHint').textContent = last ? '' : `Notiere: Labor ${level + 1}, Code und Spielername ${player}.`;
+        $('next').hidden = last;
+        show('success');
+        (last ? $('success').querySelector('.home') : $('next')).focus();
+      }
+      for (const id of ['newName','loginName']) {
+        $(id).addEventListener('input', e => {
+          const input = e.target, pos = input.selectionStart;
+          const before = normalizeName(input.value.slice(0,pos));
+          input.value = normalizeName(input.value);
+          input.setSelectionRange(before.length,before.length);
+        });
+      }
+      $('loginCode').addEventListener('input', e => {
+        const input = e.target, pos = input.selectionStart;
+        input.value = input.value.replace(/[a-z]/g, c => c.toUpperCase());
+        input.setSelectionRange(pos,pos);
+      });
+      document.addEventListener('pointerdown', () => engine.audio.unlock(), {passive:true});
+      document.addEventListener('keydown', e => {
+        if (e.target instanceof HTMLInputElement && !e.repeat && e.key.length === 1) {
+          engine.audio.unlock(); engine.audio.play('key');
+        }
+      });
+      $('newForm').addEventListener('submit', e => {
+        e.preventDefault();
+        try { $('newError').textContent = ''; prepare(validateName($('newName').value), 1); }
+        catch (err) { $('newError').textContent = err.message; }
+      });
+      $('loginForm').addEventListener('submit', e => {
+        e.preventDefault();
+        try {
+          $('loginError').textContent = '';
+          const name = validateName($('loginName').value);
+          const target = levelFromCode($('loginCode').value, name);
+          if (!target) throw new Error('Der Code passt nicht zu diesem Spielernamen.');
+          prepare(name, target);
+        } catch (err) { $('loginError').textContent = err.message; }
+      });
+      $('go').addEventListener('click', startLevel);
+      $('retry').addEventListener('click', startLevel);
+      $('reset').addEventListener('click', startLevel);
+      $('next').addEventListener('click', () => { if (level < LEVEL_COUNT) { level++; startLevel(); } });
+      document.querySelectorAll('.home').forEach(b => b.addEventListener('click', home));
+      show('start');
+    } catch (err) {
+      show('fatal'); $('fatalText').textContent = `Prüfe die Internetverbindung und WebGL. ${err.message}`; console.error(err);
+    }
+  </script>
+</body>
+</html>
