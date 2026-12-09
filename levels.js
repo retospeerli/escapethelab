@@ -25,13 +25,13 @@ function makeLabel(text) {
   const ctx=canvas.getContext('2d');ctx.fillStyle='#17252d';ctx.fillRect(0,0,1024,256);
   ctx.fillStyle='#edf5f2';ctx.font='bold 55px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(text,512,128,960);
   const texture=new THREE.CanvasTexture(canvas);texture.colorSpace=THREE.SRGBColorSpace;
-  const mesh=new THREE.Mesh(new THREE.PlaneGeometry(2.8,.7),new THREE.MeshBasicMaterial({map:texture}));
-  mesh.rotation.x=-Math.PI/2;mesh.position.set(0,TABLE.y+.009,.95);return mesh;
+  const mesh=new THREE.Mesh(new THREE.PlaneGeometry(2.8,.35),new THREE.MeshBasicMaterial({map:texture}));
+  mesh.rotation.x=-Math.PI/2;mesh.position.set(0,TABLE.y+.009,-.60);return mesh;
 }
 
 function buildTestLevel(engine,number) {
   const side=number%2===1?1:-1;
-  const targetX=1.2*side,targetZ=-.30;
+  const targetX=.88*side,targetZ=.24;
   // Ziel-Pad: nahezu bündig zur Tischplatte, ohne störende Physik.
   const padMat=material(0x25ad68,{emissive:0x116333,emissiveIntensity:.7});
   const pad=box(.98,.035,.98,padMat,targetX,TABLE.y+.0175,targetZ);
@@ -40,7 +40,7 @@ function buildTestLevel(engine,number) {
   engine.add(makeLabel('TEST: ROTEN WÜRFEL AUF GRÜN SETZEN'));
   // Bewegliche Wurzel am unteren Mittelpunkt. Mesh selbst liegt darüber.
   const cube=new THREE.Group();cube.name='Roter Testwürfel';
-  cube.position.set(-1.2*side,TABLE.y,-.18);
+  cube.position.set(-.88*side,TABLE.y,.24);
   cube.add(box(.58,.58,.58,material(0xe22f38,{roughness:.38}),0,.29,0));
   engine.register(cube,{
     draggable:true,rotatable:true,radius:.42,surface:'both',
@@ -58,7 +58,7 @@ function buildTestLevel(engine,number) {
 
 /** Funktionale Deko: Lampe lässt sich schalten, drehen und inspizieren. */
 function buildLamp(engine) {
-  const lamp=new THREE.Group();lamp.name='Laborlampe';lamp.position.set(2.03,TABLE.y,-1.06);
+  const lamp=new THREE.Group();lamp.name='Laborlampe';lamp.position.set(1.55,TABLE.y,-.40);
   const metal=material(0x273a46,{metalness:.65,roughness:.35});
   const shadeMat=material(0x355f73,{metalness:.45});
   const bulbMat=material(0xffe5b1,{emissive:0xffcc72,emissiveIntensity:0});
@@ -90,9 +90,9 @@ function buildTutorial(engine) {
     'Drehe den Würfel so, dass die obere rote Seite nach unten zeigt (und Grün nach oben).',
     'Drehe den Würfel so, dass die blaue Seite nach oben zeigt.',
     'Schalte die Schreibtischlampe ein (klicke direkt auf den Schalter an der Lampe).',
-    'Drücke den Türöffner und gib den Code ein, der gross an der Wand steht.'
+    'Drücke den Türöffner und gib den Code ein, der gross an der Wand steht. Gehe danach durch die offene Tür.'
   ];
-  const TARGET={x:1.05,z:0};
+  const TARGET={x:.72,z:-.26};
   const SIZE=.66, CODE='PRISMA';
   let step=0, side=1, rightTurns=0, lampOn=false;
   const advance=()=>{
@@ -106,13 +106,13 @@ function buildTutorial(engine) {
   // BoxGeometry-Materialreihenfolge: +X, -X, +Y, -Y, +Z, -Z.
   // Die lokale Vorderseite (+Z) zeigt zu Beginn zum Spieler.
   const palette=[0xffdc21,0x145dff,0xe92632,0x16ae56,0xffffff,0xff8426];
-  const cube=box(SIZE,SIZE,SIZE,palette.map(c=>material(c,{roughness:.47})), -1.15,TABLE.y+SIZE/2,0);
+  const cube=box(SIZE,SIZE,SIZE,palette.map(c=>material(c,{roughness:.47})), -1.02,TABLE.y+SIZE/2,-.26);
   cube.name='Tutorial-Würfel';
   const edges=new THREE.LineSegments(new THREE.EdgesGeometry(cube.geometry),new THREE.LineBasicMaterial({color:0x23313a}));cube.add(edges);
   const padMaterial=material(0x19ac60,{emissive:0x086b33,emissiveIntensity:.6});
   const pad=box(1.02,.008,1.02,padMaterial,TARGET.x,TABLE.y+.004,TARGET.z);engine.add(pad);
   const padEdges=new THREE.LineSegments(new THREE.EdgesGeometry(pad.geometry),new THREE.LineBasicMaterial({color:0xacffd2}));pad.add(padEdges);
-  engine.register(cube,{draggable:true,rotatable:true,surface:'table',radius:.48,
+  engine.register(cube,{draggable:true,rotatable:true,surface:'both',radius:.48,
     onDrop(obj,lab){
       const b=lab.bounds(obj),c=b.getCenter(new THREE.Vector3());
       if(step===2&&Math.abs(b.min.y-TABLE.y)<.025&&Math.abs(c.x-TARGET.x)<.18&&Math.abs(c.z-TARGET.z)<.18){
@@ -121,14 +121,14 @@ function buildTutorial(engine) {
       }
     },
     onRotate(obj,lab,direction){
-      if(step===3&&direction==='E'&&lab.selected===cube){
+      if(step===3&&direction==='E'){
         rightTurns++;
         if(rightTurns===4)advance();
       }
     }
   });
   // Separate, gut sichtbare 3D-Schaltergeometrie, nicht die gesamte Lampe.
-  const lamp=new THREE.Group();lamp.name='Tutorial-Lampe';lamp.position.set(2.07,TABLE.y,-.93);engine.add(lamp);
+  const lamp=new THREE.Group();lamp.name='Tutorial-Lampe';lamp.position.set(1.55,TABLE.y,-.38);engine.add(lamp);
   const steel=material(0x34434d,{metalness:.55});
   const shade=material(0x28576b,{metalness:.35});
   const bulbMat=material(0xffe7b6,{emissive:0xffd18b,emissiveIntensity:0});
@@ -158,8 +158,8 @@ function buildTutorial(engine) {
   engine.setUpdate(()=>{
     if(step===0){const m=engine.motion;if(m.forward>.20&&m.back>.20&&m.left>.20&&m.right>.20&&m.look>.15)advance();}
     else if(step===1&&engine.camera.position.z*side<-(TABLE.z+.42))advance();
-    else if(step===4&&normal(0,1,0).y<-.999&&normal(0,-1,0).y>.999)advance();
-    else if(step===5&&normal(-1,0,0).y>.999)advance();
+    else if(step===4&&!engine.isRotating(cube)&&!engine.falling.has(cube)&&normal(0,1,0).y<-.999&&normal(0,-1,0).y>.999)advance();
+    else if(step===5&&!engine.isRotating(cube)&&!engine.falling.has(cube)&&normal(-1,0,0).y>.999)advance();
   });
 }
 

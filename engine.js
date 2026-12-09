@@ -1,10 +1,13 @@
 import * as THREE from 'three';
 export { THREE };
 
-// Koordinaten: Y = Höhe, Tischplatte bei Y = 1.25.
+// 1 Welt-Einheit = 1 Meter. Y ist die Höhe.
 const ROOM = 8.5, CEILING = 7.5;
-const EYE = 1.95, PLAYER_RADIUS = .35, WALK_SPEED = 3.1, REACH = 5.5;
-export const TABLE = Object.freeze({ x: 2.65, z: 1.55, y: 1.25 });
+export const EYE = 1.70, WALK_SPEED = 4.0, REACH = 1.80, ROTATION_MS = 280;
+const PLAYER_RADIUS = .30, DOOR_W = 2.65, DOOR_H = 3.65, DOOR_Z = -ROOM+.24;
+const EXIT_Z = -ROOM-.45, FADE_MS = 1000;
+// x und z sind Halbausdehnungen: 3.80 × 1.70 m, Oberkante 0.80 m.
+export const TABLE = Object.freeze({ x: 1.90, z: .85, y: .80 });
 const clamp = THREE.MathUtils.clamp;
 const v = (x=0,y=0,z=0) => new THREE.Vector3(x,y,z);
 const mat = (color, extra={}) => new THREE.MeshStandardMaterial({color, ...extra});
@@ -66,8 +69,8 @@ export class LabAudio {
 }
 
 export class LabEngine {
-  constructor(container, {onWin=()=>{}, onGameOver=()=>{}, onTask=()=>{}, onCode=()=>{}}={}) {
-    this.container=container; this.onWin=onWin; this.onGameOver=onGameOver; this.onTask=onTask; this.onCode=onCode;
+  constructor(container, {onWin=()=>{}, onExit=()=>{}, onGameOver=()=>{}, onTask=()=>{}, onCode=()=>{}}={}) {
+    this.container=container; this.onWin=onWin; this.onExit=onExit; this.onGameOver=onGameOver; this.onTask=onTask; this.onCode=onCode;
     this.audio=new LabAudio(); this.scene=new THREE.Scene();
     this.scene.background=new THREE.Color(0x151d24);
     this.camera=new THREE.PerspectiveCamera(62,1,.06,70);
@@ -81,12 +84,13 @@ export class LabEngine {
     this.canvas=this.renderer.domElement; this.canvas.tabIndex=0;
     container.appendChild(this.canvas);
     this.keys=new Set(); this.selected=null; this.dialogOpen=false; this.motion={forward:0,back:0,left:0,right:0,look:0}; this.yaw=0; this.pitch=0; this.held=null;
-    this.carryDistance=2.5; this.lockPending=false;
+    this.carryDistance=1.15; this.lockPending=false;
     this.camera.rotation.order='YXZ';
     this.crosshair=document.getElementById('crosshair');
     this.captureHint=document.getElementById('captureHint');
+    this.reachHint=document.getElementById('reachHint');
     this.levelRoot=new THREE.Group(); this.levelRoot.name='Level objects'; this.scene.add(this.levelRoot);
-    this.objects=new Map(); this.falling=new Map(); this.ray=new THREE.Raycaster();
+    this.objects=new Map(); this.falling=new Map(); this.rotations=new Map(); this.ray=new THREE.Raycaster();
     this.pointer=new THREE.Vector2(0,0);
     this.selectionBox=new THREE.Box3Helper(new THREE.Box3(),0x8ee7d8);
     this.selectionBox.visible=false; this.selectionBox.material.depthTest=true; this.scene.add(this.selectionBox);
@@ -106,12 +110,17 @@ export class LabEngine {
     const top=mat(0xabb8ba,{roughness:.55});
     room.add(box(ROOM*2,.22,ROOM*2,floor,0,-.11,0));
     room.add(box(ROOM*2,.18,ROOM*2,wall,0,CEILING+.09,0));
-    for (const z of [-ROOM,ROOM]) room.add(box(ROOM*2,CEILING,.22,wall,0,CEILING/2,z));
+    room.add(box(ROOM*2,CEILING,.22,wall,0,CEILING/2,ROOM));
+    // Die Rückwand besitzt eine echte Öffnung; keine unsichtbare Wand in der Tür.
+    const opening=DOOR_W+.30, wing=ROOM-opening/2, lintel=DOOR_H+.26;
+    for(const sign of [-1,1]) room.add(box(wing,CEILING,.22,wall,sign*(opening/2+wing/2),CEILING/2,-ROOM));
+    room.add(box(opening,CEILING-lintel,.22,wall,0,(CEILING+lintel)/2,-ROOM));
     for (const x of [-ROOM,ROOM]) room.add(box(.22,CEILING,ROOM*2,wall,x,CEILING/2,0));
     // Bodenraster, Sockelleisten, Deckenleuchten: räumliche Orientierung.
     const grid=new THREE.GridHelper(ROOM*2,17,0x53646d,0x53646d);
     grid.position.y=.003; room.add(grid);
-    for(const z of [-ROOM+.16,ROOM-.16]) room.add(box(ROOM*2,.22,.10,trim,0,.11,z));
+    room.add(box(ROOM*2,.22,.10,trim,0,.11,ROOM-.16));
+    for(const sign of [-1,1])room.add(box(wing,.22,.10,trim,sign*(opening/2+wing/2),.11,-ROOM+.16));
     for(const x of [-ROOM+.16,ROOM-.16]) room.add(box(.10,.22,ROOM*2,trim,x,.11,0));
     const lightMat=mat(0xe4faff,{emissive:0xc6f4ff,emissiveIntensity:1.3});
     for(const z of [-3,3]) {
@@ -121,12 +130,17 @@ export class LabEngine {
     // Arbeitstisch, inkl. vier massiver Beine und Unterzügen.
     this.tableTop=box(TABLE.x*2,.14,TABLE.z*2,top,0,TABLE.y-.07,0);
     room.add(this.tableTop);
-    for(const x of [-2.37,2.37]) for(const z of [-1.29,1.29])
-      room.add(box(.22,1.11,.22,steel,x,.555,z));
-    room.add(box(4.8,.16,.15,steel,0,.88,-1.29));
+    const legH=TABLE.y-.14;
+    for(const x of [-TABLE.x+.20,TABLE.x-.20]) for(const z of [-TABLE.z+.16,TABLE.z-.16])
+      room.add(box(.16,legH,.16,steel,x,legH/2,z));
+    room.add(box(TABLE.x*2-.40,.11,.12,steel,0,legH-.12,-TABLE.z+.16));
     // Schwere Tür mit Scharnier-Pivot. Hinter der geöffneten Tür liegt ein dunkler Durchgang.
-    const doorZ=-ROOM+.24, doorW=2.65, doorH=3.65;
-    room.add(box(doorW+.32,doorH+.26,.13,mat(0x080e13),0,doorH/2,doorZ-.10));
+    const doorZ=DOOR_Z, doorW=DOOR_W, doorH=DOOR_H;
+    const dark=mat(0x080e13,{roughness:1}), depth=3.6, tunnelW=doorW+.30;
+    room.add(box(tunnelW,.22,depth,dark,0,-.11,-ROOM-depth/2));
+    room.add(box(tunnelW,.18,depth,dark,0,doorH+.35,-ROOM-depth/2));
+    for(const sign of [-1,1])room.add(box(.18,doorH+.26,depth,dark,sign*(tunnelW/2+.09),(doorH+.26)/2,-ROOM-depth/2));
+    room.add(box(tunnelW,doorH+.26,.18,dark,0,(doorH+.26)/2,-ROOM-depth));
     for(const x of [-doorW/2-.13,doorW/2+.13]) room.add(box(.24,doorH+.26,.31,trim,x,(doorH+.26)/2,doorZ));
     room.add(box(doorW+.50,.24,.31,trim,0,doorH+.13,doorZ));
     this.door=new THREE.Group(); this.door.position.set(-doorW/2,.035,doorZ+.18); room.add(this.door);
@@ -170,8 +184,8 @@ export class LabEngine {
     if(!w||!h)return; this.camera.aspect=w/h;this.camera.updateProjectionMatrix();this.renderer.setSize(w,h,false);
   }
   resetView() {
-    this.camera.position.set(0,EYE,4.2);
-    this.yaw=0; this.pitch=-.12; this.applyView();
+    this.camera.position.set(0,EYE,2.65);
+    this.yaw=0; this.pitch=-.25; this.applyView();
   }
   applyView() {
     this.camera.rotation.set(this.pitch,this.yaw,0,'YXZ');
@@ -182,7 +196,7 @@ export class LabEngine {
     this.yaw=0; this.pitch=.10; this.applyView();
   }
   resetRoom() {
-    this.stop(); this.resetView(); this.door.rotation.y=0;
+    this.stop(); this.resetView(); this.door.rotation.y=0; this.doorOpen=false;
     this.lockMaterial.color.setHex(0x9a1818);this.lockMaterial.emissive.setHex(0xff2020);
     this.alarm.intensity=0;this.alarmMaterial.emissiveIntensity=.1;
     this.clock.draw('03:00');this.sign.draw('OPTIK-LABOR');
@@ -194,6 +208,7 @@ export class LabEngine {
     this.updateSelection();
   }
   updateSelection() {
+    if(this.selected&&!this.withinReach(this.selected))this.selected=null;
     const visible=!!this.selected&&this.state==='playing'&&!this.dialogOpen;
     this.selectionBox.visible=visible;
     if(visible)this.selectionBox.box.copy(this.bounds(this.selected)).expandByScalar(.035);
@@ -205,7 +220,7 @@ export class LabEngine {
     this.onCode({title,submit:value=>{
       if(!this.dialogOpen||this.state!=='playing')return false;
       if(!check(value))return false;
-      this.dialogOpen=false;this.syncHUD();this.completeLevel();return true;
+      this.dialogOpen=false;return this.completeLevel();
     },cancel:()=>{this.dialogOpen=false;this.syncHUD();this.captureMouse();}});
   }
 
@@ -223,7 +238,7 @@ export class LabEngine {
   setUpdate(fn) { this.levelUpdate=fn; }
   setCleanup(fn) { this.levelCleanup=fn; }
   clearLevel() {
-    this.cancelPointer(); this.falling.clear(); this.setTask(null,'');
+    this.cancelPointer(); this.falling.clear(); this.rotations.clear(); this.setTask(null,'');
     this.levelCleanup?.();this.levelCleanup=null;this.levelUpdate=null;
     this.objects.clear();
     const geometries=new Set(),materials=new Set(),textures=new Set();
@@ -238,15 +253,19 @@ export class LabEngine {
   }
   // First-person camera: horizontal movement, no flying and no walking through the table.
   get locked() { return document.pointerLockElement===this.canvas; }
+  get canMove() { return (this.state==='playing'||this.state==='escaping')&&!this.dialogOpen; }
+  withinReach(obj) { return !!obj&&this.bounds(obj).distanceToPoint(this.camera.position)<=REACH+1e-6; }
+  isRotating(obj) { return this.rotations.has(obj); }
+  setReachHint(text='') { if(this.reachHint){this.reachHint.textContent=text;this.reachHint.hidden=!text;} }
   syncHUD() {
-    const playing=this.state==='playing'&&!this.dialogOpen;
+    const playing=this.canMove;
     this.updateSelection();
     if(this.crosshair) this.crosshair.hidden=!playing || !this.locked;
     if(this.captureHint) this.captureHint.hidden=!playing || this.locked;
-    if(!playing || !this.locked) this.crosshair?.classList.remove('hand','holding');
+    if(!playing || !this.locked) {this.crosshair?.classList.remove('hand','holding','distant');this.setReachHint();}
   }
   captureMouse() {
-    if(this.state!=='playing'||this.dialogOpen||this.locked||this.lockPending)return;
+    if(!this.canMove||this.locked||this.lockPending)return;
     this.canvas.focus({preventScroll:true});
     if(!this.canvas.requestPointerLock){
       if(this.captureHint)this.captureHint.textContent='Dieser Browser unterstützt die Maussteuerung nicht. Bitte Chrome, Edge oder Firefox verwenden.';
@@ -278,10 +297,17 @@ export class LabEngine {
     const r=v(Math.cos(this.yaw),0,-Math.sin(this.yaw));
     const step=f.clone().multiplyScalar(forward).addScaledVector(r,strafe).normalize().multiplyScalar(WALK_SPEED*dt);
     const pos=this.camera.position, before=pos.clone(), edge=ROOM-.14-PLAYER_RADIUS;
-    const blocked=(x,z)=>Math.abs(x)<TABLE.x+PLAYER_RADIUS && Math.abs(z)<TABLE.z+PLAYER_RADIUS;
+    const blocked=(x,z)=>{
+      if(Math.abs(x)<TABLE.x+PLAYER_RADIUS&&Math.abs(z)<TABLE.z+PLAYER_RADIUS)return true;
+      const gateHalf=DOOR_W/2-.12-PLAYER_RADIUS;
+      if(z < -edge && (!this.doorOpen||Math.abs(x)>gateHalf))return true;
+      // Geschlossenes Türblatt steht vor der Wand; der Spieler darf es nicht durchlaufen.
+      if(!this.doorOpen&&Math.abs(x)<DOOR_W/2+PLAYER_RADIUS&&z<DOOR_Z+.18+.11+PLAYER_RADIUS)return true;
+      return false;
+    };
     const x=clamp(pos.x+step.x,-edge,edge);
     if(!blocked(x,pos.z))pos.x=x;
-    const z=clamp(pos.z+step.z,-edge,edge);
+    const z=clamp(pos.z+step.z,this.doorOpen?EXIT_Z-.30:-edge,edge);
     if(!blocked(pos.x,z))pos.z=z;
     const delta=pos.clone().sub(before), df=delta.dot(f), ds=delta.dot(r);
     if(forward>0)this.motion.forward+=Math.max(0,df);
@@ -289,22 +315,22 @@ export class LabEngine {
     if(strafe>0)this.motion.right+=Math.max(0,ds);
     if(strafe<0)this.motion.left+=Math.max(0,-ds);
     this.applyView();
+    if(this.state==='escaping'&&this.doorOpen&&before.z>EXIT_Z&&pos.z<=EXIT_Z&&Math.abs(pos.x)<=DOOR_W/2-.12-PLAYER_RADIUS)this.beginExit();
   }
   setRay() {
     this.camera.updateMatrixWorld(true);this.scene.updateMatrixWorld(true);
     this.ray.setFromCamera(this.pointer,this.camera);
   }
-  pick() {
+  aimTarget() {
     this.setRay();
-    // Only the first solid visible mesh counts; no interaction through the table or walls.
+    // Der nächste sichtbare Mesh-Treffer entscheidet; auch entfernte Ziele erkennen.
     for(const hit of this.ray.intersectObjects(this.scene.children,true)){
       if(!hit.object.isMesh)continue;
-      if(hit.distance>REACH)return null;
       let node=hit.object;
       while(node){
         if(this.objects.has(node)){
           const o=this.objects.get(node);
-          return o.draggable||o.interactive||o.rotatable?node:null;
+          return o.draggable||o.interactive||o.rotatable?{object:node,distance:hit.distance}:null;
         }
         node=node.parent;
       }
@@ -312,24 +338,29 @@ export class LabEngine {
     }
     return null;
   }
+  pick() {
+    const hit=this.aimTarget();
+    return hit&&hit.distance<=REACH&&this.withinReach(hit.object)?hit.object:null;
+  }
   bindInput() {
     const c=this.canvas;
     c.addEventListener('contextmenu',e=>e.preventDefault());
     c.addEventListener('mousedown',e=>{
-      if(this.state!=='playing'||this.dialogOpen)return;
+      if(!this.canMove)return;
       e.preventDefault();this.audio.unlock();
       if(!this.locked){if(e.button===0)this.captureMouse();return;}
+      if(this.state!=='playing')return;
       const obj=this.held||this.pick(),o=this.objects.get(obj);
       if(e.button===0){
-        if(this.held){this.moveHeld();const held=this.held;this.held=null;this.drop(held,this.objects.get(held));}
-        else if(o?.draggable){this.select(obj);this.grab(obj);}
+        if(this.held){if(this.isRotating(this.held))return;this.moveHeld();const held=this.held;if(this.drop(held,this.objects.get(held)))this.held=null;}
+        else if(o?.draggable&&!this.isRotating(obj)){this.select(obj);this.grab(obj);}
         else if(o?.interactive){this.select(obj);this.audio.play('click');o.onClick?.(obj,this);}
         else this.select(obj);
-      } else if(e.button===2&&o?.interactive){this.audio.play('click');o.onClick?.(obj,this);}
+      } else if(e.button===2&&o?.interactive&&this.withinReach(obj)){this.audio.play('click');o.onClick?.(obj,this);}
       this.updateCrosshair();
     });
     document.addEventListener('mousemove',e=>{
-      if(this.state!=='playing'||this.dialogOpen||!this.locked)return;
+      if(!this.canMove||!this.locked)return;
       const oldPitch=this.pitch; this.yaw-=e.movementX*.0022;
       this.pitch=clamp(this.pitch-e.movementY*.0022,-Math.PI/2+.025,Math.PI/2-.025);
       this.motion.look+=Math.hypot(e.movementX*.0022,this.pitch-oldPitch);
@@ -337,24 +368,25 @@ export class LabEngine {
     });
     document.addEventListener('pointerlockchange',()=>{
       this.lockPending=false;
-      if(this.locked&&(this.state!=='playing'||this.dialogOpen)){this.releaseMouse();return;}
+      if(this.locked&&!this.canMove){this.releaseMouse();return;}
       if(!this.locked)this.keys.clear();
       this.syncHUD();
     });
     document.addEventListener('pointerlockerror',()=>this.captureFailed());
     c.addEventListener('wheel',e=>{
       if(this.state!=='playing'||this.dialogOpen||!this.locked||!this.held)return;
-      e.preventDefault();this.carryDistance=clamp(this.carryDistance+Math.sign(e.deltaY)*.25,.9,REACH);
+      e.preventDefault();this.carryDistance=clamp(this.carryDistance+Math.sign(e.deltaY)*.15,.65,REACH-.15);
     },{passive:false});
     window.addEventListener('keydown',e=>{
-      if(this.state!=='playing'||this.dialogOpen||!this.locked)return;
+      if(!this.canMove||!this.locked)return;
       if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','KeyW','KeyA','KeyS','KeyD'].includes(e.code)){
         e.preventDefault();this.keys.add(e.code);return;
       }
+      if(this.state!=='playing')return;
       const rotations={KeyQ:'Q',KeyE:'E',KeyR:'R',KeyF:'F',KeyT:'T',KeyG:'G',Space:'E',ControlLeft:'away',ControlRight:'away'};
       if(rotations[e.code]){
         e.preventDefault();if(e.repeat)return;
-        const selected=this.selected&&this.bounds(this.selected).distanceToPoint(this.camera.position)<=REACH?this.selected:null;
+        const selected=this.withinReach(this.selected)?this.selected:null;
         const legacy=e.code==='Space'||e.code.startsWith('Control');
         const obj=this.held||selected||(legacy?this.pick():null);
         if(obj)this.rotate(obj,rotations[e.code]);
@@ -368,17 +400,21 @@ export class LabEngine {
   }
   updateCrosshair() {
     if(!this.crosshair||!this.locked)return;
-    const target=this.held||this.pick();
-    this.crosshair.classList.toggle('hand',!!target&&!this.held);
-    this.crosshair.classList.toggle('holding',!!this.held);
+    const hit=this.state==='playing'&&!this.held?this.aimTarget():null;
+    const distant=!!hit&&(hit.distance>REACH||!this.withinReach(hit.object));
+    this.crosshair.classList.toggle('hand',!!hit&&!distant);
+    this.crosshair.classList.toggle('holding',this.state==='playing'&&!!this.held);
+    this.crosshair.classList.toggle('distant',distant);
+    this.setReachHint(distant?'Zu weit entfernt – geh näher heran':'');
   }
   bounds(obj) {
     obj.updateWorldMatrix(true,true);
     return new THREE.Box3().setFromObject(obj);
   }
   grab(obj) {
+    if(!this.withinReach(obj)||this.isRotating(obj))return;
     this.falling.delete(obj);this.held=obj;
-    this.carryDistance=clamp(this.bounds(obj).getCenter(v()).distanceTo(this.camera.position),.9,REACH);
+    this.carryDistance=clamp(this.bounds(obj).getCenter(v()).distanceTo(this.camera.position),.65,REACH-.15);
     this.audio.play('click');this.moveHeld();
   }
   // Aiming at an accessible floor/table surface previews a placement there.
@@ -427,41 +463,77 @@ export class LabEngine {
       const aboveTable=Math.abs(desired.x)<TABLE.x+size.x/2&&Math.abs(desired.z)<TABLE.z+size.z/2;
       desired.y=clamp(desired.y,(aboveTable?TABLE.y:0)+size.y/2+o.lift,CEILING-.15-size.y/2);
     }
+    // Auch bei angehobenen Gegenständen bleibt die Mitte innerhalb der Greifdistanz.
+    const eye=this.camera.position;
+    if(desired.distanceTo(eye)>REACH){
+      const offset=desired.clone().sub(eye), maxXZ=Math.sqrt(Math.max(0,REACH*REACH-offset.y*offset.y));
+      const horizontal=Math.hypot(offset.x,offset.z);
+      if(horizontal>maxXZ&&horizontal>0){offset.x*=maxXZ/horizontal;offset.z*=maxXZ/horizontal;}
+      desired.copy(eye).add(offset);
+    }
     obj.position.add(desired.sub(center));
     obj.updateWorldMatrix(true,true);
     o.onMove?.(obj,this);
   }
   cancelPointer() {
     this.held=null;this.keys.clear();this.select(null);
-    this.crosshair?.classList.remove('hand','holding');
+    this.crosshair?.classList.remove('hand','holding','distant');this.setReachHint();
   }
   drop(obj,o) {
-    if(!o)return;
+    if(!o||!this.withinReach(obj)||this.isRotating(obj))return false;
     const b=this.bounds(obj),center=b.getCenter(v());
     const p=this.placement(obj,o,center.x,center.z);
+    // Kein Ablegen durch Fernversetzen auf eine erzwungene Ablagefläche.
+    const finalBounds=b.clone().translate(v(p.x-center.x,p.y-b.min.y,p.z-center.z));
+    if(finalBounds.distanceToPoint(this.camera.position)>REACH)return false;
     obj.position.x+=p.x-center.x;obj.position.z+=p.z-center.z;
     // Rotation may move the bottom below/above the object's origin.
     // Land using the bounding box, not the origin.
     const y=obj.position.y+p.y-b.min.y;
     obj.position.y=Math.max(obj.position.y,y);
-    this.falling.set(obj,{y,velocity:0,o});
+    this.falling.set(obj,{y,velocity:0,o});return true;
   }
   rotate(obj,mode) {
-    const o=this.objects.get(obj);if(!o?.rotatable)return;
-    const before=this.bounds(obj),center=before.getCenter(v());
-    // Feste Weltachsen: Y = hoch, X = rechts, Z = vorne.
+    const o=this.objects.get(obj);
+    if(this.state!=='playing'||!o?.rotatable||!this.withinReach(obj)||this.isRotating(obj)||this.falling.has(obj))return false;
     const rotations={Q:[v(0,1,0),1],E:[v(0,1,0),-1],R:[v(1,0,0),1],F:[v(1,0,0),-1],T:[v(0,0,1),1],G:[v(0,0,1),-1],away:[v(Math.cos(this.yaw),0,-Math.sin(this.yaw)),-1]};
     const [axis,sign]=rotations[mode]||rotations.E;
-    obj.rotateOnWorldAxis(axis,sign*Math.PI/2);obj.quaternion.normalize();
-    const after=this.bounds(obj);
-    obj.position.add(center.sub(after.getCenter(v())));
-    if(this.held!==obj){
-      const pendingDrop=this.falling.delete(obj);
-      const b=this.bounds(obj),c=b.getCenter(v()),p=this.placement(obj,o,c.x,c.z);
-      obj.position.x+=p.x-c.x;obj.position.z+=p.z-c.z;obj.position.y+=p.y-b.min.y;
-      if(pendingDrop){this.audio.play('drop');o.onDrop?.(obj,this);if(this.state!=='playing')return;}
+    const from=obj.quaternion.clone();
+    // Weltachse in den Koordinatenraum des Elternobjekts umrechnen.
+    if(obj.parent)axis.applyQuaternion(obj.parent.getWorldQuaternion(new THREE.Quaternion()).invert());
+    const to=new THREE.Quaternion().setFromAxisAngle(axis,sign*Math.PI/2).multiply(from).normalize();
+    const b=this.bounds(obj);
+    this.rotations.set(obj,{from,to,elapsed:0,center:b.getCenter(v()),bottom:b.min.y,o,mode});
+    this.audio.play('click');return true;
+  }
+  updateRotations(dt) {
+    for(const [obj,a] of this.rotations){
+      if(this.held===obj)a.center.copy(this.bounds(obj).getCenter(v()));
+      a.elapsed+=dt*1000;
+      const t=clamp(a.elapsed/ROTATION_MS,0,1), smooth=t*t*(3-2*t);
+      obj.quaternion.copy(a.from).slerp(a.to,smooth).normalize();
+      if(t===1)obj.quaternion.copy(a.to);
+      const b=this.bounds(obj), center=b.getCenter(v());
+      if(this.held!==obj){
+        // Beim Kippen bleibt die Unterkante auf der Ablage, auch zwischen den Endstellungen.
+        const p=this.placement(obj,a.o,a.center.x,a.center.z,a.bottom>=TABLE.y-.04);
+        const support=p.y===TABLE.y?Math.max(TABLE.y,a.bottom):0;
+        this.translateWorld(obj,v(p.x-center.x,support-b.min.y,p.z-center.z));
+      } else this.translateWorld(obj,a.center.clone().sub(center));
+      if(t===1){
+        this.rotations.delete(obj);
+        // Die Level-Logik sieht erst jetzt die endgültige 90°-Orientierung.
+        if(this.state==='playing')a.o.onRotate?.(obj,this,a.mode);
+        else if(this.held===obj){this.held=null;this.drop(obj,a.o);}
+      }
     }
-    this.audio.play('click');this.updateSelection();o.onRotate?.(obj,this,mode);
+  }
+  translateWorld(obj,delta) {
+    if(!obj.parent){obj.position.add(delta);return;}
+    obj.parent.updateWorldMatrix(true,false);
+    const world=obj.getWorldPosition(v()).add(delta);
+    obj.position.copy(obj.parent.worldToLocal(world));
+    obj.updateWorldMatrix(true,true);
   }
 
   start(seconds=180) {
@@ -472,7 +544,7 @@ export class LabEngine {
     this.syncHUD();this.captureMouse();
   }
   stop() {
-    this.state='idle';this.dialogOpen=false;this.cancelPointer();this.releaseMouse();this.falling.clear();this.deadline=0;
+    this.state='idle';this.dialogOpen=false;this.cancelPointer();this.releaseMouse();this.falling.clear();this.rotations.clear();this.deadline=0;
     this.transitionAt=0;this.lastAlarm=-Infinity;
   }
   updateTimer(now) {
@@ -487,36 +559,50 @@ export class LabEngine {
   }
   completeLevel() {
     if(this.state!=='playing')return false;
-    // A drop arriving at the exact deadline must not count as a win.
     const now=performance.now();if(this.deadline!==null&&now>=this.deadline){this.gameOver(now);return false;}
-    this.state='winning';this.setTask(null,'');this.cancelPointer();this.releaseMouse();this.falling.clear();this.faceDoor();
+    // Rätsel gelöst: Uhr anhalten, Tür öffnen, Spieler bleibt in Kontrolle.
+    this.state='escaping';this.deadline=null;
+    if(this.held&&!this.isRotating(this.held)){const obj=this.held;this.held=null;this.drop(obj,this.objects.get(obj));}
+    this.select(null);this.crosshair?.classList.remove('hand','holding','distant');this.setReachHint();
     this.lockMaterial.color.setHex(0x16b96a);this.lockMaterial.emissive.setHex(0x1dff87);
-    this.audio.play('unlock');this.transitionAt=now;return true;
+    this.audio.play('unlock');this.transitionAt=now;
+    this.setTask('exit','Die Tür öffnet sich. Gehe selbst durch den Türrahmen.');this.syncHUD();return true;
+  }
+  beginExit() {
+    if(this.state!=='escaping'||!this.doorOpen)return;
+    this.state='transitioning';this.transitionAt=performance.now();this.cancelPointer();this.releaseMouse();
+    this.setTask(null,'');this.onExit();
   }
   gameOver(now=performance.now()) {
     if(this.state!=='playing')return;
-    this.state='losing';this.clock.draw('00:00');this.cancelPointer();this.releaseMouse();this.falling.clear();this.faceDoor();
+    this.state='losing';this.clock.draw('00:00');this.cancelPointer();this.releaseMouse();this.falling.clear();this.rotations.clear();this.faceDoor();
     this.transitionAt=now;this.lastAlarm=-Infinity;
   }
   frame(now) {
-    const dt=clamp((now-this.lastFrame)/1000,0,.05);this.lastFrame=now;
+    const elapsed=Math.max(0,(now-this.lastFrame)/1000);
+    const dt=clamp(elapsed,0,.05);this.lastFrame=now;
+    if(this.state==='playing')this.updateTimer(now);
+    if(this.canMove&&this.locked)this.movePlayer(dt);
+    if(this.state==='playing'||this.state==='escaping')this.updateRotations(elapsed);
     if(this.state==='playing'){
-      this.updateTimer(now);
-      if(this.state==='playing'){
-        if(this.locked&&!this.dialogOpen){this.movePlayer(dt);this.moveHeld();this.updateCrosshair();}
-        this.updateSelection();
-        for(const [obj,f] of this.falling){
-          f.velocity+=9.81*dt;obj.position.y=Math.max(f.y,obj.position.y-f.velocity*dt);
-          if(obj.position.y<=f.y){this.falling.delete(obj);this.audio.play('drop');f.o.onDrop?.(obj,this);if(this.state!=='playing')break;}
-        }
-        if(this.state==='playing'&&!this.dialogOpen)this.levelUpdate?.(dt,this);
+      if(this.locked&&!this.dialogOpen){this.moveHeld();this.updateCrosshair();}
+      this.updateSelection();
+    }
+    if(this.state==='playing'||this.state==='escaping'){
+      for(const [obj,f] of this.falling){
+        f.velocity+=9.81*dt;obj.position.y=Math.max(f.y,obj.position.y-f.velocity*dt);
+        if(obj.position.y<=f.y){this.falling.delete(obj);this.audio.play('drop');if(this.state==='playing')f.o.onDrop?.(obj,this);}
       }
     }
-    if(this.state==='winning'){
-      const t=clamp((now-this.transitionAt)/1150,0,1),s=t*t*(3-2*t);
-      this.door.rotation.y=-Math.PI*.54*s;
-      if(t===1){this.state='won';this.onWin();}
+    if(this.state==='playing'&&!this.dialogOpen)this.levelUpdate?.(dt,this);
+    if(this.state==='escaping'){
+      const t=clamp((now-this.transitionAt)/1150,0,1),smooth=t*t*(3-2*t);
+      // Öffnet vom Spieler weg in den echten Durchgang.
+      this.door.rotation.y=Math.PI/2*smooth;
+      if(t===1&&!this.doorOpen){this.doorOpen=true;this.setTask('exit','Gehe durch die offene Tür ins nächste Labor.');}
+      this.updateCrosshair();
     }
+    if(this.state==='transitioning'&&now-this.transitionAt>=FADE_MS){this.state='won';this.onWin();}
     if(this.state==='losing'||this.state==='lost'){
       const pulse=.5+.5*Math.sin(now*.012);this.alarm.intensity=35+150*pulse;this.alarmMaterial.emissiveIntensity=.4+4*pulse;
       if(this.state==='losing'&&now-this.lastAlarm>530){this.audio.play('alarm');this.lastAlarm=now;}
