@@ -53,6 +53,7 @@ export class LabAudio {
   play(name) {
     const t=(...args)=>this.tone(...args);
     switch(name) {
+      case 'confirm': t(523,523,.10,.045,'triangle'); t(784,784,.16,.055,'triangle',.10); break;
       case 'key': t(510,390,.045,.024,'square'); break;
       case 'click': t(680,200,.065,.038,'triangle'); break;
       case 'drop': t(145,45,.14,.075,'triangle'); break;
@@ -65,8 +66,8 @@ export class LabAudio {
 }
 
 export class LabEngine {
-  constructor(container, {onWin=()=>{}, onGameOver=()=>{}}={}) {
-    this.container=container; this.onWin=onWin; this.onGameOver=onGameOver;
+  constructor(container, {onWin=()=>{}, onGameOver=()=>{}, onTask=()=>{}, onCode=()=>{}}={}) {
+    this.container=container; this.onWin=onWin; this.onGameOver=onGameOver; this.onTask=onTask; this.onCode=onCode;
     this.audio=new LabAudio(); this.scene=new THREE.Scene();
     this.scene.background=new THREE.Color(0x151d24);
     this.camera=new THREE.PerspectiveCamera(62,1,.06,70);
@@ -79,7 +80,7 @@ export class LabEngine {
     this.renderer.toneMappingExposure=1.25;
     this.canvas=this.renderer.domElement; this.canvas.tabIndex=0;
     container.appendChild(this.canvas);
-    this.keys=new Set(); this.yaw=0; this.pitch=0; this.held=null;
+    this.keys=new Set(); this.selected=null; this.dialogOpen=false; this.motion={forward:0,back:0,left:0,right:0,look:0}; this.yaw=0; this.pitch=0; this.held=null;
     this.carryDistance=2.5; this.lockPending=false;
     this.camera.rotation.order='YXZ';
     this.crosshair=document.getElementById('crosshair');
@@ -87,6 +88,9 @@ export class LabEngine {
     this.levelRoot=new THREE.Group(); this.levelRoot.name='Level objects'; this.scene.add(this.levelRoot);
     this.objects=new Map(); this.falling=new Map(); this.ray=new THREE.Raycaster();
     this.pointer=new THREE.Vector2(0,0);
+    this.selectionBox=new THREE.Box3Helper(new THREE.Box3(),0x8ee7d8);
+    this.selectionBox.visible=false; this.selectionBox.material.depthTest=true; this.scene.add(this.selectionBox);
+    this.rotationHint=document.getElementById('rotationHint');
     this.state='idle'; this.lastFrame=performance.now(); this.lastSecond=-1;
     this.buildRoom(); this.bindInput(); this.resetRoom();
     this.resizeObserver=new ResizeObserver(()=>this.resize());
@@ -183,12 +187,34 @@ export class LabEngine {
     this.alarm.intensity=0;this.alarmMaterial.emissiveIntensity=.1;
     this.clock.draw('03:00');this.sign.draw('OPTIK-LABOR');
   }
-  setLevelNumber(number) { this.sign.draw(`LABOR ${number} / 5`); }
+  setLevelNumber(number) { this.levelNumber=number; this.sign.draw(number===0?'TUTORIAL':`LABOR ${number} / 5`); }
+  setTask(step,text) { this.onTask(step,text); }
+  select(obj) {
+    this.selected=this.objects.get(obj)?.rotatable?obj:null;
+    this.updateSelection();
+  }
+  updateSelection() {
+    const visible=!!this.selected&&this.state==='playing'&&!this.dialogOpen;
+    this.selectionBox.visible=visible;
+    if(visible)this.selectionBox.box.copy(this.bounds(this.selected)).expandByScalar(.035);
+    if(this.rotationHint)this.rotationHint.hidden=!visible;
+  }
+  requestCode({title='Türöffner',check}) {
+    if(this.state!=='playing'||this.dialogOpen)return;
+    this.dialogOpen=true;this.releaseMouse();this.syncHUD();
+    this.onCode({title,submit:value=>{
+      if(!this.dialogOpen||this.state!=='playing')return false;
+      if(!check(value))return false;
+      this.dialogOpen=false;this.syncHUD();this.completeLevel();return true;
+    },cancel:()=>{this.dialogOpen=false;this.syncHUD();this.captureMouse();}});
+  }
 
   // Öffentliche Level-Schnittstelle. Objektursprung am Boden des Objekts.
   add(object) { this.levelRoot.add(object);return object; }
   register(object, options={}) {
-    if(object.parent!==this.levelRoot) this.levelRoot.add(object);
+    let ancestor=object;
+    while(ancestor&&ancestor!==this.levelRoot)ancestor=ancestor.parent;
+    if(!ancestor)this.levelRoot.add(object);
     const o={draggable:false,rotatable:false,interactive:false,radius:.2,
       lift:.24,surface:'both',
       onClick:null,onDrop:null,onRotate:null,...options};
@@ -197,7 +223,7 @@ export class LabEngine {
   setUpdate(fn) { this.levelUpdate=fn; }
   setCleanup(fn) { this.levelCleanup=fn; }
   clearLevel() {
-    this.cancelPointer(); this.falling.clear();
+    this.cancelPointer(); this.falling.clear(); this.setTask(null,'');
     this.levelCleanup?.();this.levelCleanup=null;this.levelUpdate=null;
     this.objects.clear();
     const geometries=new Set(),materials=new Set(),textures=new Set();
@@ -213,13 +239,14 @@ export class LabEngine {
   // First-person camera: horizontal movement, no flying and no walking through the table.
   get locked() { return document.pointerLockElement===this.canvas; }
   syncHUD() {
-    const playing=this.state==='playing';
+    const playing=this.state==='playing'&&!this.dialogOpen;
+    this.updateSelection();
     if(this.crosshair) this.crosshair.hidden=!playing || !this.locked;
     if(this.captureHint) this.captureHint.hidden=!playing || this.locked;
     if(!playing || !this.locked) this.crosshair?.classList.remove('hand','holding');
   }
   captureMouse() {
-    if(this.state!=='playing'||this.locked||this.lockPending)return;
+    if(this.state!=='playing'||this.dialogOpen||this.locked||this.lockPending)return;
     this.canvas.focus({preventScroll:true});
     if(!this.canvas.requestPointerLock){
       if(this.captureHint)this.captureHint.textContent='Dieser Browser unterstützt die Maussteuerung nicht. Bitte Chrome, Edge oder Firefox verwenden.';
@@ -243,18 +270,24 @@ export class LabEngine {
     this.syncHUD();
   }
   movePlayer(dt) {
-    const forward=Number(this.keys.has('ArrowUp'))-Number(this.keys.has('ArrowDown'));
-    const strafe=Number(this.keys.has('ArrowRight'))-Number(this.keys.has('ArrowLeft'));
+    const down=(...codes)=>codes.some(code=>this.keys.has(code));
+    const forward=Number(down('ArrowUp','KeyW'))-Number(down('ArrowDown','KeyS'));
+    const strafe=Number(down('ArrowRight','KeyD'))-Number(down('ArrowLeft','KeyA'));
     if(!forward&&!strafe)return;
     const f=v(-Math.sin(this.yaw),0,-Math.cos(this.yaw));
     const r=v(Math.cos(this.yaw),0,-Math.sin(this.yaw));
-    const step=f.multiplyScalar(forward).addScaledVector(r,strafe).normalize().multiplyScalar(WALK_SPEED*dt);
-    const pos=this.camera.position, edge=ROOM-.14-PLAYER_RADIUS;
+    const step=f.clone().multiplyScalar(forward).addScaledVector(r,strafe).normalize().multiplyScalar(WALK_SPEED*dt);
+    const pos=this.camera.position, before=pos.clone(), edge=ROOM-.14-PLAYER_RADIUS;
     const blocked=(x,z)=>Math.abs(x)<TABLE.x+PLAYER_RADIUS && Math.abs(z)<TABLE.z+PLAYER_RADIUS;
     const x=clamp(pos.x+step.x,-edge,edge);
     if(!blocked(x,pos.z))pos.x=x;
     const z=clamp(pos.z+step.z,-edge,edge);
     if(!blocked(pos.x,z))pos.z=z;
+    const delta=pos.clone().sub(before), df=delta.dot(f), ds=delta.dot(r);
+    if(forward>0)this.motion.forward+=Math.max(0,df);
+    if(forward<0)this.motion.back+=Math.max(0,-df);
+    if(strafe>0)this.motion.right+=Math.max(0,ds);
+    if(strafe<0)this.motion.left+=Math.max(0,-ds);
     this.applyView();
   }
   setRay() {
@@ -283,45 +316,48 @@ export class LabEngine {
     const c=this.canvas;
     c.addEventListener('contextmenu',e=>e.preventDefault());
     c.addEventListener('mousedown',e=>{
-      if(this.state!=='playing')return;
+      if(this.state!=='playing'||this.dialogOpen)return;
       e.preventDefault();this.audio.unlock();
       if(!this.locked){if(e.button===0)this.captureMouse();return;}
       const obj=this.held||this.pick(),o=this.objects.get(obj);
       if(e.button===0){
         if(this.held){this.moveHeld();const held=this.held;this.held=null;this.drop(held,this.objects.get(held));}
-        else if(o?.draggable)this.grab(obj);
+        else if(o?.draggable){this.select(obj);this.grab(obj);}
+        else if(o?.interactive){this.select(obj);this.audio.play('click');o.onClick?.(obj,this);}
+        else this.select(obj);
       } else if(e.button===2&&o?.interactive){this.audio.play('click');o.onClick?.(obj,this);}
       this.updateCrosshair();
     });
     document.addEventListener('mousemove',e=>{
-      if(this.state!=='playing'||!this.locked)return;
-      this.yaw-=e.movementX*.0022;
+      if(this.state!=='playing'||this.dialogOpen||!this.locked)return;
+      const oldPitch=this.pitch; this.yaw-=e.movementX*.0022;
       this.pitch=clamp(this.pitch-e.movementY*.0022,-Math.PI/2+.025,Math.PI/2-.025);
+      this.motion.look+=Math.hypot(e.movementX*.0022,this.pitch-oldPitch);
       this.applyView();
     });
     document.addEventListener('pointerlockchange',()=>{
       this.lockPending=false;
-      if(this.locked&&this.state!=='playing'){this.releaseMouse();return;}
+      if(this.locked&&(this.state!=='playing'||this.dialogOpen)){this.releaseMouse();return;}
       if(!this.locked)this.keys.clear();
       this.syncHUD();
     });
     document.addEventListener('pointerlockerror',()=>this.captureFailed());
     c.addEventListener('wheel',e=>{
-      if(this.state!=='playing'||!this.locked||!this.held)return;
+      if(this.state!=='playing'||this.dialogOpen||!this.locked||!this.held)return;
       e.preventDefault();this.carryDistance=clamp(this.carryDistance+Math.sign(e.deltaY)*.25,.9,REACH);
     },{passive:false});
     window.addEventListener('keydown',e=>{
-      if(this.state!=='playing'||!this.locked)return;
-      if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code)){
+      if(this.state!=='playing'||this.dialogOpen||!this.locked)return;
+      if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','KeyW','KeyA','KeyS','KeyD'].includes(e.code)){
         e.preventDefault();this.keys.add(e.code);return;
       }
-      if(['Space','ControlLeft','ControlRight'].includes(e.code)){
+      const rotations={KeyQ:'Q',KeyE:'E',KeyR:'R',KeyF:'F',KeyT:'T',KeyG:'G',Space:'E',ControlLeft:'away',ControlRight:'away'};
+      if(rotations[e.code]){
         e.preventDefault();if(e.repeat)return;
-        // Both Ctrl keys count as one press until released.
-        if(e.code.startsWith('Control')&&this.keys.has('Control'))return;
-        if(e.code.startsWith('Control'))this.keys.add('Control');
-        const obj=this.held||this.pick();
-        if(obj)this.rotate(obj,e.code==='Space'?'horizontal':'away');
+        const selected=this.selected&&this.bounds(this.selected).distanceToPoint(this.camera.position)<=REACH?this.selected:null;
+        const legacy=e.code==='Space'||e.code.startsWith('Control');
+        const obj=this.held||selected||(legacy?this.pick():null);
+        if(obj)this.rotate(obj,rotations[e.code]);
       }
     });
     window.addEventListener('keyup',e=>{
@@ -396,7 +432,7 @@ export class LabEngine {
     o.onMove?.(obj,this);
   }
   cancelPointer() {
-    this.held=null;this.keys.clear();
+    this.held=null;this.keys.clear();this.select(null);
     this.crosshair?.classList.remove('hand','holding');
   }
   drop(obj,o) {
@@ -413,30 +449,34 @@ export class LabEngine {
   rotate(obj,mode) {
     const o=this.objects.get(obj);if(!o?.rotatable)return;
     const before=this.bounds(obj),center=before.getCenter(v());
-    // Clockwise from above; tipping the object's top away from the player.
-    const axis=mode==='horizontal'?v(0,1,0):v(Math.cos(this.yaw),0,-Math.sin(this.yaw));
-    obj.rotateOnWorldAxis(axis,-Math.PI/2);
+    // Feste Weltachsen: Y = hoch, X = rechts, Z = vorne.
+    const rotations={Q:[v(0,1,0),1],E:[v(0,1,0),-1],R:[v(1,0,0),1],F:[v(1,0,0),-1],T:[v(0,0,1),1],G:[v(0,0,1),-1],away:[v(Math.cos(this.yaw),0,-Math.sin(this.yaw)),-1]};
+    const [axis,sign]=rotations[mode]||rotations.E;
+    obj.rotateOnWorldAxis(axis,sign*Math.PI/2);obj.quaternion.normalize();
     const after=this.bounds(obj);
     obj.position.add(center.sub(after.getCenter(v())));
     if(this.held!==obj){
-      this.falling.delete(obj);
+      const pendingDrop=this.falling.delete(obj);
       const b=this.bounds(obj),c=b.getCenter(v()),p=this.placement(obj,o,c.x,c.z);
       obj.position.x+=p.x-c.x;obj.position.z+=p.z-c.z;obj.position.y+=p.y-b.min.y;
+      if(pendingDrop){this.audio.play('drop');o.onDrop?.(obj,this);if(this.state!=='playing')return;}
     }
-    this.audio.play('click');o.onRotate?.(obj,this);
+    this.audio.play('click');this.updateSelection();o.onRotate?.(obj,this,mode);
   }
 
   start(seconds=180) {
-    this.state='playing';this.lastSecond=-1;
-    this.deadline=performance.now()+seconds*1000;this.updateTimer(performance.now());
+    this.state='playing';this.lastSecond=-1;this.dialogOpen=false;
+    this.motion={forward:0,back:0,left:0,right:0,look:0};
+    this.deadline=seconds===null?null:performance.now()+seconds*1000;
+    if(seconds===null)this.clock.draw('ÜBEN');this.updateTimer(performance.now());
     this.syncHUD();this.captureMouse();
   }
   stop() {
-    this.state='idle';this.cancelPointer();this.releaseMouse();this.falling.clear();this.deadline=0;
+    this.state='idle';this.dialogOpen=false;this.cancelPointer();this.releaseMouse();this.falling.clear();this.deadline=0;
     this.transitionAt=0;this.lastAlarm=-Infinity;
   }
   updateTimer(now) {
-    if(this.state!=='playing')return;
+    if(this.state!=='playing'||this.deadline===null)return;
     const remaining=Math.max(0,Math.ceil((this.deadline-now)/1000));
     if(remaining!==this.lastSecond){
       this.clock.draw(`${String(Math.floor(remaining/60)).padStart(2,'0')}:${String(remaining%60).padStart(2,'0')}`);
@@ -448,8 +488,8 @@ export class LabEngine {
   completeLevel() {
     if(this.state!=='playing')return false;
     // A drop arriving at the exact deadline must not count as a win.
-    const now=performance.now();if(now>=this.deadline){this.gameOver(now);return false;}
-    this.state='winning';this.cancelPointer();this.releaseMouse();this.falling.clear();this.faceDoor();
+    const now=performance.now();if(this.deadline!==null&&now>=this.deadline){this.gameOver(now);return false;}
+    this.state='winning';this.setTask(null,'');this.cancelPointer();this.releaseMouse();this.falling.clear();this.faceDoor();
     this.lockMaterial.color.setHex(0x16b96a);this.lockMaterial.emissive.setHex(0x1dff87);
     this.audio.play('unlock');this.transitionAt=now;return true;
   }
@@ -463,12 +503,13 @@ export class LabEngine {
     if(this.state==='playing'){
       this.updateTimer(now);
       if(this.state==='playing'){
-        if(this.locked){this.movePlayer(dt);this.moveHeld();this.updateCrosshair();}
+        if(this.locked&&!this.dialogOpen){this.movePlayer(dt);this.moveHeld();this.updateCrosshair();}
+        this.updateSelection();
         for(const [obj,f] of this.falling){
           f.velocity+=9.81*dt;obj.position.y=Math.max(f.y,obj.position.y-f.velocity*dt);
           if(obj.position.y<=f.y){this.falling.delete(obj);this.audio.play('drop');f.o.onDrop?.(obj,this);if(this.state!=='playing')break;}
         }
-        if(this.state==='playing')this.levelUpdate?.(dt,this);
+        if(this.state==='playing'&&!this.dialogOpen)this.levelUpdate?.(dt,this);
       }
     }
     if(this.state==='winning'){

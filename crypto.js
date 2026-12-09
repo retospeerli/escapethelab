@@ -1,6 +1,7 @@
 // Das verrückte Optik-Labor – Zugangssystem (ES-Modul).
 // Achtung: Clientseitige Spielcodes, keine echte Authentifizierung.
 export const LEVEL_WORDS = Object.freeze({
+  1: 'SCHATTEN',
   2: 'REFLEXION',
   3: 'SPEKTRUM',
   4: 'BRECHUNG',
