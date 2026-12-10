@@ -3,9 +3,9 @@ export { THREE };
 
 // 1 Welt-Einheit = 1 Meter. Y ist die Höhe.
 const ROOM = 8.5, CEILING = 7.5;
-export const EYE = 1.70, WALK_SPEED = 4.0, REACH = 1.80, ROTATION_MS = 250;
+export const EYE = 1.70, WALK_SPEED = 4.0, REACH = 2.40, ROTATION_MS = 250;
 const CONTACT_EPS = 1e-6;
-const PLAYER_RADIUS = .30, DOOR_W = 2.65, DOOR_H = 3.65, DOOR_Z = -ROOM+.24;
+const PLAYER_RADIUS = .22, DOOR_W = 2.65, DOOR_H = 3.65, DOOR_Z = -ROOM+.24;
 const EXIT_Z = -ROOM-.45, FADE_MS = 1000;
 // x und z sind Halbausdehnungen: 3.80 × 1.70 m, Oberkante 0.80 m.
 export const TABLE = Object.freeze({ x: 1.90, z: .85, y: .80 });
@@ -85,7 +85,7 @@ export class LabEngine {
     this.audio=new LabAudio(); this.scene=new THREE.Scene();
     this.scene.background=new THREE.Color(0x151d24);
     this.camera=new THREE.PerspectiveCamera(62,1,.06,70);
-    this.renderer=new THREE.WebGLRenderer({antialias:true});
+    this.renderer=new THREE.WebGLRenderer({antialias:true,alpha:true});
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1,1.75));
     this.renderer.shadowMap.enabled=true;
     this.renderer.shadowMap.type=THREE.PCFSoftShadowMap;
@@ -93,6 +93,8 @@ export class LabEngine {
     this.renderer.toneMapping=THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure=1.25;
     this.canvas=this.renderer.domElement; this.canvas.tabIndex=0;
+    this.canvas.style.position="absolute";this.canvas.style.inset="0";this.canvas.style.zIndex="1";
+    this.wallMedia=null;
     container.appendChild(this.canvas);
     this.keys=new Set(); this.selected=null; this.dialogOpen=false; this.motion={forward:0,back:0,left:0,right:0,look:0}; this.yaw=0; this.pitch=0; this.held=null;
     this.carryDistance=1.15; this.lockPending=false;
@@ -101,7 +103,7 @@ export class LabEngine {
     this.captureHint=document.getElementById('captureHint');
     this.reachHint=document.getElementById('reachHint');
     this.levelRoot=new THREE.Group(); this.levelRoot.name='Level objects'; this.scene.add(this.levelRoot);
-    this.objects=new Map(); this.solids=new Set(); this.furniture=[]; this.falling=new Map(); this.rotations=new Map(); this.ray=new THREE.Raycaster();
+    this.objects=new Map(); this.solids=new Set(); this.furniture=[]; this.furnitureParts=[]; this.falling=new Map(); this.rotations=new Map(); this.ray=new THREE.Raycaster();
     this.pointer=new THREE.Vector2(0,0);
     this.selectionBox=new THREE.Box3Helper(new THREE.Box3(),0x8ee7d8);
     this.selectionBox.visible=false; this.selectionBox.material.depthTest=true; this.scene.add(this.selectionBox);
@@ -260,7 +262,8 @@ export class LabEngine {
   mainTableBounds() {const {x,z}=this.mainTableHalf;return new THREE.Box3(v(-x,0,-z),v(x,TABLE.y,z));}
   tableSurfaces() {return [this.mainTableBounds(),...this.furniture.filter(b=>Math.abs(b.max.y-TABLE.y)<.01)];}
   addFurniture(object, bounds) {
-    this.add(object,{solid:false});this.furniture.push(bounds.clone());return object;
+    this.add(object,{solid:false});this.furniture.push(bounds.clone());
+    this.furnitureParts.push(...this.meshBounds(object));return object;
   }
   register(object, options={}) {
     let ancestor=object;
@@ -282,7 +285,7 @@ export class LabEngine {
   clearLevel() {
     this.cancelPointer(); this.falling.clear(); this.rotations.clear(); this.setTask(null,'');
     this.levelCleanup?.();this.levelCleanup=null;this.levelUpdate=null;
-    this.objects.clear();this.solids.clear();this.furniture.length=0;this.setMainTableSize();
+    this.objects.clear();this.solids.clear();this.furniture.length=0;this.furnitureParts.length=0;this.setMainTableSize();
     const geometries=new Set(),materials=new Set(),textures=new Set();
     this.levelRoot.traverse(o=>{
       if(o.geometry)geometries.add(o.geometry);
@@ -341,8 +344,11 @@ export class LabEngine {
     const pos=this.camera.position, before=pos.clone(), edge=ROOM-.14-PLAYER_RADIUS;
     // Ausschliesslich Raum und Tisch blockieren den Spieler, niemals Level-Gegenstände.
     const blocked=(x,z)=>{
-      if(Math.abs(x)<this.mainTableHalf.x+PLAYER_RADIUS&&Math.abs(z)<this.mainTableHalf.z+PLAYER_RADIUS)return true;
-      if(this.furniture.some(b=>b.max.y>.15&&x>b.min.x-PLAYER_RADIUS&&x<b.max.x+PLAYER_RADIUS&&z>b.min.z-PLAYER_RADIUS&&z<b.max.z+PLAYER_RADIUS))return true;
+      // Runder Spielerkörper gegen sichtbare Tischgrundrisse: keine unsichtbaren Eckquader.
+      if([this.mainTableBounds(),...this.furniture].some(b=>{
+        const dx=x-clamp(x,b.min.x,b.max.x),dz=z-clamp(z,b.min.z,b.max.z);
+        return dx*dx+dz*dz<PLAYER_RADIUS*PLAYER_RADIUS;
+      }))return true;
       const gateHalf=DOOR_W/2-.12-PLAYER_RADIUS;
       if(z < -edge && (!this.doorOpen||Math.abs(x)>gateHalf))return true;
       // Geschlossenes Türblatt steht vor der Wand; der Spieler darf es nicht durchlaufen.
@@ -455,6 +461,21 @@ export class LabEngine {
     obj.updateWorldMatrix(true,true);
     return new THREE.Box3().setFromObject(obj);
   }
+  // Einzelne sichtbare Bauteile statt einer grossen Hüllbox um leere Luft.
+  meshBounds(obj) {
+    obj.updateWorldMatrix(true,true);const parts=[];
+    obj.traverse(n=>{if(!n.isMesh||n.userData.noCollider)return;
+      if(!n.geometry.boundingBox)n.geometry.computeBoundingBox();
+      const b=n.geometry.boundingBox.clone().applyMatrix4(n.matrixWorld);
+      if(!b.isEmpty())parts.push(b);
+    });return parts;
+  }
+  collisionBoxes(obj) {
+    return this.objects.get(obj)?.compoundCollider?this.meshBounds(obj):[this.bounds(obj)];
+  }
+  validObject(obj,obstacles=this.obstacles(obj)) {
+    return this.collisionBoxes(obj).every(b=>this.validBounds(b,obstacles));
+  }
   grab(obj) {
     if(!this.withinReach(obj)||this.isRotating(obj))return;
     this.falling.delete(obj);this.held=obj;
@@ -488,7 +509,7 @@ export class LabEngine {
     return false;
   }
   obstacles(obj) {
-    const list=[this.mainTableBounds(),...this.furniture];
+    const list=[...this.meshBounds(this.mainTable),...this.furnitureParts];
     for(const other of (this.objects.get(obj)?.solid===false?[]:this.solids)){
       if(this.related(obj,other))continue;
       // Nur die oberste solide Gruppe verwenden (z.B. Lampe samt Schalter).
@@ -497,7 +518,7 @@ export class LabEngine {
       if(nested)continue;
       const b=this.rotations.get(other)?.reserve?.clone()||this.bounds(other);
       const childReserve=this.rotations.get(this.objects.get(other)?.rotationTarget)?.reserve;if(childReserve)b.union(childReserve);
-      if(!b.isEmpty())list.push(b);
+      if(!b.isEmpty()){if(this.objects.get(other)?.compoundCollider&&!childReserve&&!this.rotations.has(other))list.push(...this.collisionBoxes(other));else list.push(b);}
     }
     return list;
   }
@@ -509,24 +530,24 @@ export class LabEngine {
   }
   // Swept AABB je Achse: auch grosse Bewegungen können kein Hindernis überspringen.
   moveSolid(obj,delta) {
-    const b=this.bounds(obj), obstacles=this.obstacles(obj), room=this.roomLimits(), moved=v();
+    const parts=this.collisionBoxes(obj), b=this.bounds(obj), obstacles=this.obstacles(obj), room=this.roomLimits(), moved=v();
     const axes=delta.y>0?['y','x','z']:['x','z','y'];
     for(const axis of axes){
       const amount=delta[axis];if(Math.abs(amount)<CONTACT_EPS)continue;
       let d=amount>0?Math.min(amount,Math.max(0,room.max[axis]-b.max[axis])):
         Math.max(amount,Math.min(0,room.min[axis]-b.min[axis]));
-      for(const other of obstacles){
+      for(const part of parts)for(const other of obstacles){
         const lateral=['x','y','z'].filter(k=>k!==axis);
-        if(!lateral.every(k=>b.max[k]>other.min[k]+CONTACT_EPS&&b.min[k]<other.max[k]-CONTACT_EPS))continue;
-        if(d>0&&b.max[axis]<=other.min[axis]+CONTACT_EPS)d=Math.min(d,Math.max(0,other.min[axis]-b.max[axis]));
-        else if(d<0&&b.min[axis]>=other.max[axis]-CONTACT_EPS)d=Math.max(d,Math.min(0,other.max[axis]-b.min[axis]));
-        else if(this.overlaps(b,other)){
+        if(!lateral.every(k=>part.max[k]>other.min[k]+CONTACT_EPS&&part.min[k]<other.max[k]-CONTACT_EPS))continue;
+        if(d>0&&part.max[axis]<=other.min[axis]+CONTACT_EPS)d=Math.min(d,Math.max(0,other.min[axis]-part.max[axis]));
+        else if(d<0&&part.min[axis]>=other.max[axis]-CONTACT_EPS)d=Math.max(d,Math.min(0,other.max[axis]-part.min[axis]));
+        else if(this.overlaps(part,other)){
           // Bei fehlerhaft platzierten Startobjekten nur Bewegung aus der Überlappung zulassen.
-          const bc=(b.min[axis]+b.max[axis])/2,oc=(other.min[axis]+other.max[axis])/2;
+          const bc=(part.min[axis]+part.max[axis])/2,oc=(other.min[axis]+other.max[axis])/2;
           if((bc-oc)*d<=0)d=0;
         }
       }
-      if(d){const shift=v();shift[axis]=d;this.translateWorld(obj,shift);b.translate(shift);moved[axis]=d;}
+      if(d){const shift=v();shift[axis]=d;this.translateWorld(obj,shift);b.translate(shift);for(const part of parts)part.translate(shift);moved[axis]=d;}
     }
     return moved;
   }
@@ -546,9 +567,18 @@ export class LabEngine {
     let desired=this.ray.ray.at(this.carryDistance,v());
     const surface=this.aimedSurface(o);
     if(surface){
-      const anchor=o.placementAnchor?center.clone().sub(obj.getWorldPosition(v())):v();
-      const p=this.placement(obj,o,surface.x+anchor.x,surface.z+anchor.z,surface.y===TABLE.y);
-      desired.set(p.x,p.y+size.y/2+o.lift,p.z);
+      const anchor=o.placementAnchor?center.clone().sub(obj.getWorldPosition(v())):null;
+      if(anchor){
+        // Standfuss statt ausladendem Lampenschirm positionieren.
+        const support=this.tableSurfaces().find(t=>surface.x>=t.min.x&&surface.x<=t.max.x&&surface.z>=t.min.z&&surface.z<=t.max.z);
+        const r=o.footRadius||.18;
+        const x=support?clamp(surface.x,support.min.x+r,support.max.x-r):surface.x;
+        const z=support?clamp(surface.z,support.min.z+r,support.max.z-r):surface.z;
+        desired.set(x+anchor.x,surface.y+size.y/2+o.lift,z+anchor.z);
+      }else{
+        const p=this.placement(obj,o,surface.x,surface.z,surface.y===TABLE.y);
+        desired.set(p.x,p.y+size.y/2+o.lift,p.z);
+      }
     } else {
       desired.x=clamp(desired.x,-ROOM+.15+size.x/2,ROOM-.15-size.x/2);
       desired.z=clamp(desired.z,-ROOM+.15+size.z/2,ROOM-.15-size.z/2);
@@ -586,7 +616,9 @@ export class LabEngine {
       if(!o.draggable||obj===this.held||this.isRotating(obj))continue;
       if(!this.falling.has(obj)){
         const b=this.bounds(obj);
-        if(Math.abs(b.min.y)<CONTACT_EPS||this.tableSurfaces().some(t=>Math.abs(b.min.y-t.max.y)<CONTACT_EPS&&b.min.x>=t.min.x-CONTACT_EPS&&b.max.x<=t.max.x+CONTACT_EPS&&b.min.z>=t.min.z-CONTACT_EPS&&b.max.z<=t.max.z+CONTACT_EPS))continue;
+        if(Math.abs(b.min.y)<CONTACT_EPS)continue;
+        if(Math.abs(b.min.y-TABLE.y)<CONTACT_EPS&&this.collisionBoxes(obj).some(part=>
+          this.tableSurfaces().some(t=>Math.abs(part.min.y-t.max.y)<CONTACT_EPS&&part.max.x>t.min.x&&part.min.x<t.max.x&&part.max.z>t.min.z&&part.min.z<t.max.z)))continue;
       }
       const f=this.falling.get(obj)||{velocity:0,o};
       f.velocity+=9.81*dt;
@@ -621,12 +653,12 @@ export class LabEngine {
     const obstacles=this.obstacles(owner);
     // Vorprüfung aller Zwischenstellungen, nicht nur der 90°-Endstellung.
     // Der reservierte Raum verhindert, dass andere Objekte währenddessen hineinfallen.
-    const samples=Math.max(2,Math.ceil(o.rotationStep/.5));
+    const samples=Math.max(2,Math.ceil(o.rotationStep/2));
     let valid=true;
     for(let i=1;i<=samples;i++){
       this.rotationPose(obj,a,i/samples);
       const bounds=this.bounds(owner);a.reserve.union(bounds);
-      if(!this.validBounds(bounds,obstacles)){valid=false;break;}
+      if(!this.validObject(owner,obstacles)){valid=false;break;}
     }
     obj.position.copy(a.position);obj.quaternion.copy(a.local);obj.updateWorldMatrix(true,true);a.o.onRotationPose?.(owner,this);
     if(!valid){this.audio.play('key');return false;}
@@ -648,7 +680,7 @@ export class LabEngine {
       a.elapsed+=dt*1000;
       const t=clamp(a.elapsed/ROTATION_MS,0,1), smooth=t*t*(3-2*t);
       this.rotationPose(obj,a,smooth);
-      if(!this.validBounds(this.bounds(a.owner),this.obstacles(a.owner))){
+      if(!this.validObject(a.owner)){
         obj.position.copy(a.position);obj.quaternion.copy(a.local);obj.updateWorldMatrix(true,true);a.o.onRotationPose?.(a.owner,this);
         this.rotations.delete(obj);this.audio.play('key');continue;
       }
@@ -674,6 +706,7 @@ export class LabEngine {
     this.syncHUD();this.captureMouse();
   }
   stop() {
+    this.wallMedia?.powerOff();
     this.state='idle';this.dialogOpen=false;this.cancelPointer();this.releaseMouse();this.falling.clear();this.rotations.clear();
     this.transitionAt=0;
   }
@@ -690,6 +723,7 @@ export class LabEngine {
   }
   beginExit() {
     if(this.state!=='escaping'||!this.doorOpen)return;
+    this.wallMedia?.powerOff();
     this.state='transitioning';this.transitionAt=performance.now();this.cancelPointer();this.releaseMouse();
     this.setTask(null,'');this.onExit();
   }
@@ -713,5 +747,6 @@ export class LabEngine {
     }
     if(this.state==='transitioning'&&now-this.transitionAt>=FADE_MS){this.state='won';this.onWin();}
     this.renderer.render(this.scene,this.camera);
+    this.wallMedia?.render();
   }
 }

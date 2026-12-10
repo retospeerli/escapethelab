@@ -1,9 +1,10 @@
 // LABOR 1 – DAS 3D-SCHATTENSPIEL
-// Eigenständiges Modul für V5.4. Keine Codebilder: alle Schatten entstehen
+// Eigenständiges Modul für V5.6. Keine Codebilder: alle Schatten entstehen
 // durch tatsächliche, perspektivisch konstruierte 3D-Körper und SpotLights.
-import {THREE,TABLE,box,glassMaterial} from './engine.js';
+import {THREE,TABLE,REACH,box,glassMaterial} from './engine.js';
+import {installWallVideo} from './wall-video.js';
 
-export const INSTRUCTIONS = "Untersuche, wie sich Schatten verändern, wenn du die Lichtquelle verschiebst oder die Skulpturen drehst. Finde vier Schattenziffern: Station A liefert die ersten zwei, Station B die letzten zwei. Nimm die Lampe per Linksklick auf und setze sie mit einem zweiten Klick ab. Schalte das Licht per Rechtsklick ein oder aus. Die Ringe auf den Tischen helfen beim Kalibrieren. Mit Q/E, R/F und T/G richtest du den Lampenkopf in 15°-Schritten aus; die Skulpturen drehen sich in 90°-Schritten. Vergleiche auch die anderen Stationen: Nicht jeder Schatten enthält einen Code.";
+export const INSTRUCTIONS = "Untersuche, wie sich Schatten verändern, wenn du die Lichtquelle verschiebst oder die Skulpturen drehst. Finde vier Schattenziffern: Station A liefert die ersten zwei, Station B die letzten zwei. Nimm die Lampe per Linksklick auf und setze sie mit einem zweiten Klick ab. Schalte das Licht per Rechtsklick ein oder aus. Stelle den Standfuss genau in den Ring (er wird grün, wenn die Position stimmt). Schalte die Lampe ein und richte den Lichtkegel auf die Mitte der Projektionsfläche. Drehe danach die Skulpturen. Licht breitet sich in einem homogenen Medium geradlinig aus: Die Schatten liegen auf der Verlängerung der Strahlen vom Lichtaustritt durch die Metallstücke. Mit Q/E, R/F und T/G richtest du den Lampenkopf in 15°-Schritten aus; die Skulpturen drehen sich in 90°-Schritten. Vergleiche auch die anderen Stationen: Nicht jeder Schatten enthält einen Code. An den Wänden findest du zwei Lehrtafeln zu Schattenraum, Kernschatten und Halbschatten. Schalte den Beamer am Wandschalter ein, klicke auf die Leinwand und starte das Lernvideo selbst.";
 const V=(x=0,y=0,z=0)=>new THREE.Vector3(x,y,z);
 const M=(color,extra={})=>new THREE.MeshStandardMaterial({color,roughness:.55,...extra});
 const Y=V(0,1,0), X=V(1,0,0), Z=V(0,0,1), FORWARD=V(0,0,-1);
@@ -55,7 +56,7 @@ function digitSegments(digit,u,v,w=.54,h=.88){
 }
 // Fünf Teilstücke je Segment: 10–35 sichtbare Körper je Ziffer.
 // Aus der Seitenansicht wechseln die Teilstücke unabhängig ihre Tiefenebene.
-const PIECES_PER_SEGMENT=5, DEPTH=.34;
+const PIECES_PER_SEGMENT=5, DEPTH=.16;
 function fragmentSegments(digit,segments,distance,t){
  let seed=(Number(digit)+1)*7919+Math.round((segments[0].poly[0][0]+10)*1000);
  const random=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;};
@@ -71,7 +72,7 @@ function fragmentSegments(digit,segments,distance,t){
    const lo=Math.max(0,i*length/PIECES_PER_SEGMENT-.009),hi=Math.min(length,(i+1)*length/PIECES_PER_SEGMENT+.009);
    const poly=horizontal?rect(l+(lo+hi)/2,(b+top)/2,hi-lo,top-b):rect((l+r)/2,b+(lo+hi)/2,r-l,hi-lo);
    const z=DEPTH*(depths[i]+(random()-.5)*.08);
-   const t0=t+z/distance,t1=t+(z+.018)/distance;
+   const t0=t+z/distance,t1=t+(z+.012)/distance;
    if(t0<=0||t1>=1)throw new Error('Zu wenig optische Tiefe für Schattenskulptur');
    fragments.push({key:s.key,poly,t0,t1});
   }
@@ -112,7 +113,7 @@ export function createShadowDigitSculpture(digit,{source,board,right,u=0,v=0,w=.
  group.userData.fragmentCount=segments.length;
  return group;
 }
-function stand(engine,pivot){const steel=M(0x45555b,{metalness:.7});const base=cylinder(.14,.17,.08,steel,pivot.x,.84,pivot.z);engine.add(base);const shaft=noShadow(rod(V(pivot.x,.88,pivot.z),pivot,.027,steel));engine.add(shaft,{solid:false});}
+function stand(engine,pivot){const steel=M(0x45555b,{metalness:.7});const base=cylinder(.14,.17,.08,steel,pivot.x,.84,pivot.z);engine.add(base);const shaft=noShadow(rod(V(pivot.x,.88,pivot.z),pivot,.018,glassMaterial({color:0xc9e4ed,transmission:.95,thickness:.016})));engine.add(shaft,{solid:false});}
 function sculpture(engine,{source,board,right,digits=null,polys=null,centerU=0,t=.54,initial=90,name='Schattenskulptur',rotatable=true}){
  const pivot=source.clone().lerp(board.clone().addScaledVector(right,centerU),t),group=new THREE.Group();group.name=name;group.position.copy(pivot);
  const metal=M(0x53626a,{metalness:.73,roughness:.31,side:THREE.DoubleSide});
@@ -135,9 +136,17 @@ function sculpture(engine,{source,board,right,digits=null,polys=null,centerU=0,t
  // Keine 180°-Startstellung: bei symmetrischen Ziffern könnte diese bereits
  // lesbar sein. ±90° zeigen zunächst die tiefengestaffelte Kante.
  group.quaternion.setFromAxisAngle(Y,rad(initial));
- engine.register(group,{rotatable,rotationStep:90,fixedPivot:true,solid:true});return group;
+ engine.register(group,{rotatable,rotationStep:90,fixedPivot:true,solid:true,compoundCollider:true});return group;
 }
-function screen(engine,center,width,height,yaw=0){const m=box(width,height,.045,M(0xf2f1e7,{roughness:.96}),center.x,center.y,center.z);m.rotation.y=yaw;m.castShadow=false;m.receiveShadow=true;engine.add(m);return m;}
+function screen(engine,center,width,height,yaw=0){
+ const m=box(width,height,.045,M(0xf2f1e7,{roughness:.96}),center.x,center.y,center.z);
+ m.rotation.y=yaw;m.castShadow=false;m.receiveShadow=true;engine.add(m);
+ const bottom=center.y-height/2,rail=M(0x45555b,{metalness:.4});
+ if(bottom>.81)for(const u of [-width/2+.045,width/2-.045]){
+  const x=center.x+u*Math.cos(yaw),z=center.z-u*Math.sin(yaw);
+  engine.add(box(.045,bottom-.8,.045,rail,x,(bottom+.8)/2,z));
+ }return m;
+}
 // Die komplette Lampe ist tragbar. Nur der Kopf rotiert um Weltachsen.
 // Die Sollposition des Lichtaustritts ist der optische Kalibrierpunkt, nicht
 // die Kamera. Beim Verschieben wandern SpotLight und Zielpunkt tatsächlich mit.
@@ -146,24 +155,29 @@ function lamp(engine,source,target,initialPitch,name,intensity,angle=42,pitchAxi
  const base=new THREE.Group();base.name=name;base.position.copy(basePos).add(offset);
  base.add(cylinder(.15,.18,.09,metal,0,.045,0));
  const head=new THREE.Group();head.name=name+' – Lampenkopf';head.position.set(0,source.y-.8,0);base.add(head);
- const shell=new THREE.Mesh(new THREE.CylinderGeometry(.063,.14,.17,32,1,true),shade);shell.rotation.x=Math.PI/2;shell.position.z=.095;head.add(shell);
+ const shell=new THREE.Mesh(new THREE.CylinderGeometry(.063,.14,.17,32,1,true),shade);shell.rotation.x=Math.PI/2;shell.position.z=.11;head.add(shell);
  const cap=cylinder(.065,.065,.035,metal,0,0,.19);cap.rotation.x=Math.PI/2;head.add(cap);
- const bulbMat=M(0xffe4b4,{emissive:0xffd294,emissiveIntensity:0});head.add(sphere(.048,bulbMat,V(0,0,.045)));
+ const bulbMat=M(0xffe4b4,{emissive:0xffd294,emissiveIntensity:0});const bulb=sphere(.035,bulbMat,V(0,0,0));bulb.castShadow=false;head.add(bulb);
  const elbow=V(0,0,.265);head.add(rod(V(0,0,.18),elbow,.025,metal),sphere(.040,metal,elbow));
  const arm=new THREE.Mesh(new THREE.CylinderGeometry(.027,.036,1,20),metal);base.add(arm);
  const lower=V(0,.095,0);base.add(sphere(.048,metal,lower));
- const light=new THREE.SpotLight(0xfff3d9,0,9,rad(angle),.09,2);light.castShadow=false;light.shadow.mapSize.set(2048,2048);light.shadow.camera.near=.05;light.shadow.camera.far=9;light.shadow.bias=-.000025;light.shadow.normalBias=0;light.shadow.radius=1;head.add(light);light.target.position.set(0,0,-4);head.add(light.target);
+ const light=new THREE.SpotLight(0xfff3d9,0,5,rad(angle),.09,2);light.castShadow=false;light.shadow.mapSize.set(2048,2048);light.shadow.camera.near=.025;light.shadow.camera.far=5;light.shadow.bias=-.000012;light.shadow.normalBias=0;light.shadow.radius=1;head.add(light);light.target.position.set(0,0,-4);head.add(light.target);
  const correct=new THREE.Quaternion().setFromUnitVectors(FORWARD,target.clone().sub(source).normalize());head.quaternion.copy(new THREE.Quaternion().setFromAxisAngle(pitchAxis,rad(initialPitch)).multiply(correct));
  const swMat=M(0xa63228,{emissive:0x6b1715,emissiveIntensity:.5});base.add(box(.085,.055,.09,swMat,0,.095,.10));
  let on=false;function toggle(){on=!on;light.intensity=on?intensity:0;light.castShadow=on;bulbMat.emissiveIntensity=on?3:0;swMat.color.setHex(on?0x37b978:0xa63228);swMat.emissive.setHex(on?0x176638:0x6b1715);}
- noShadow(base); // Lampengehäuse/Arme verdecken nicht ihren eigenen Lichtaustritt.
- if(calibrate){const ring=new THREE.Mesh(new THREE.RingGeometry(.192,.205,48),new THREE.MeshBasicMaterial({color:0xb6aaa0,side:THREE.DoubleSide}));ring.rotation.x=-Math.PI/2;ring.position.copy(basePos).add(V(0,.002,0));engine.add(ring,{solid:false});}
- engine.register(base,{draggable:true,interactive:true,rotatable:true,rotationTarget:head,rotationStep:15,rotationLabel:'Lampenkopf',fixedPivot:true,placementAnchor:true,lift:.12,surface:'both',onRightClick:toggle,onRotationPose:update,
+ // Der Lichtpunkt sitzt vor dem Schirm; nur der leuchtende Glaskörper selbst wirft keinen Schatten.
+ shell.castShadow=true;cap.castShadow=true;
+ let ring=null;
+ if(calibrate){ring=new THREE.Mesh(new THREE.RingGeometry(.192,.216,48),new THREE.MeshBasicMaterial({color:0xb6aaa0,side:THREE.DoubleSide}));ring.rotation.x=-Math.PI/2;ring.position.copy(basePos).add(V(0,.002,0));engine.add(ring,{solid:false});}
+ engine.register(base,{draggable:true,interactive:true,rotatable:true,rotationTarget:head,rotationStep:15,rotationLabel:'Lampenkopf',fixedPivot:true,compoundCollider:true,placementAnchor:true,footRadius:.18,lift:.12,surface:'both',onRightClick:toggle,onRotationPose:update,
   onDrop(obj,e){if(!calibrate||Math.abs(obj.position.y-.8)>.025)return;const shift=basePos.clone().sub(obj.position);shift.y=0;
    // Kleine mechanische Zentrierhilfe innerhalb der Markierung. Keine Fernbewegung.
-   if(shift.length()<=.15&&e.withinReach(obj)&&basePos.distanceTo(e.camera.position)<=1.8){const b=e.bounds(obj).translate(shift);if(e.validBounds(b,e.obstacles(obj)))e.moveSolid(obj,shift);}}
+   if(shift.length()<=.22&&e.withinReach(obj)&&basePos.distanceTo(e.camera.position)<=REACH){const obstacles=e.obstacles(obj);if(e.collisionBoxes(obj).every(b=>e.validBounds(b.translate(shift),obstacles)))e.moveSolid(obj,shift);}}
  });
- function update(){const p=elbow.clone().applyQuaternion(head.quaternion).add(head.position),delta=p.clone().sub(lower);arm.position.copy(lower).lerp(p,.5);arm.scale.y=delta.length();arm.quaternion.setFromUnitVectors(Y,delta.normalize());}
+ function update(){const p=elbow.clone().applyQuaternion(head.quaternion).add(head.position),delta=p.clone().sub(lower);arm.position.copy(lower).lerp(p,.5);arm.scale.y=delta.length();arm.quaternion.setFromUnitVectors(Y,delta.normalize());
+  if(ring){const aligned=base.position.distanceTo(basePos)<.018;
+   ring.material.color.setHex(aligned?0x70d9a6:0xb6aaa0);}
+ }
  update();return {update,head,light,base};
 }
 function microscope(engine,x,z){const g=new THREE.Group();g.position.set(x,.8,z);const m=M(0xd2d7cf),dark=M(0x303a40,{metalness:.5});g.add(box(.36,.09,.40,dark,0,.045,0),box(.11,.49,.13,m,0,.30,-.12),box(.30,.05,.25,dark,0,.23,.04));const tube=cylinder(.055,.075,.30,m,0,.48,.04);tube.rotation.x=-.35;g.add(tube,cylinder(.078,.078,.055,dark,0,.63,.095),cylinder(.035,.045,.12,dark,0,.31,.0));let on=false;const light=new THREE.PointLight(0xffe6aa,0,.7);light.position.set(0,.20,.04);g.add(light);engine.register(g,{draggable:true,interactive:true,rotatable:true,onRightClick(){on=!on;light.intensity=on?2:0;}});}
@@ -187,37 +201,51 @@ function prop(engine,kind,x,z,variant=0){
  else{g.add(box(.19,.19,.19,M(col),0,.095,0));}
  engine.register(g,{draggable:true,rotatable:true,rotationStep:['Spiegel','Linse','Farbfilter'].includes(kind)?15:90,interactive:!!toggle,onRightClick:toggle||undefined});return g;
 }
+// Original-Lehrtafeln, ohne Zuschnitt, Beschriftung oder inhaltliche Änderung.
+function wallChart(engine,file,p,yaw,pixelW,pixelH,height){
+ const width=height*pixelW/pixelH;const frame=new THREE.Group();frame.position.copy(p);frame.rotation.y=yaw;
+ frame.add(box(width+.09,height+.09,.045,M(0x273740),0,0,-.02));
+ const texture=new THREE.TextureLoader().load(new URL(`./assets/${file}`,import.meta.url).href);
+ texture.colorSpace=THREE.SRGBColorSpace;texture.anisotropy=Math.min(8,engine.renderer.capabilities.getMaxAnisotropy());
+ const image=new THREE.Mesh(new THREE.PlaneGeometry(width,height),new THREE.MeshBasicMaterial({map:texture,toneMapped:false}));image.position.z=.015;frame.add(image);engine.add(frame,{solid:false});
+}
 export function buildLevel(engine){
- const code=randomCode();const previous={ambient:engine.ambientLight.intensity,main:engine.mainLight.intensity,fill:engine.fillLight.intensity,top:engine.tableTop.material.color.clone(),mainShadow:engine.mainLight.castShadow};engine.ambientLight.intensity=.52;engine.mainLight.intensity=35;engine.mainLight.castShadow=false;engine.fillLight.intensity=12;engine.tableTop.material.color.setHex(0x252b30);engine.setMainTableSize(4.3,3.0);
- engine.setCleanup(()=>{engine.ambientLight.intensity=previous.ambient;engine.mainLight.intensity=previous.main;engine.mainLight.castShadow=previous.mainShadow;engine.fillLight.intensity=previous.fill;engine.tableTop.material.color.copy(previous.top);});
- // A: Projektionsachse -Z. Zwei unabhängig drehbare Ziffern.
- const aS=V(0,1.55,1.03),aB=V(0,1.55,-1.32),aR=V(1,0,0),aFace=aB.clone().add(V(0,0,.0225));screen(engine,aB,3.38,1.25);sign(engine,'A  ·  OPTIKBANK',V(0,2.30,-1.29),2.1,.22);
- [-1.12,1.12].forEach((u,i)=>sculpture(engine,{source:aS,board:aFace,right:aR,digits:[{digit:code[i],u,w:.64,h:.98}],centerU:u,t:.54,initial:i?-90:90,name:`Skulptur ${i+1}`}));
- const la=lamp(engine,aS,aFace,-45,'Lampe A',105,43,X,V(.40,0,-.24));sign(engine,'A  ·  OPTIKBANK',V(0,.72,1.51),.95,.12);
- // B: Die Lichtachse steht jetzt exakt senkrecht auf der linken Wand (-X).
- // Globales Z ist hier die Achse zum Hoch-/Runterkippen (T/G).
- table(engine,-6.94,-2.05,2.76,4.90,true);const bS=V(-5.96,1.55,-2.05),bB=V(-8.28,1.55,-2.05),bR=V(0,0,-1),bFace=bB.clone().add(V(.0225,0,0));screen(engine,bB,2.25,1.18,Math.PI/2);sign(engine,'B  ·  WERKBANK',V(-8.25,2.27,-2.05),2.1,.22,Math.PI/2);
- sculpture(engine,{source:bS,board:bFace,right:bR,digits:[{digit:code[2],u:-.48,w:.54,h:.88},{digit:code[3],u:.48,w:.54,h:.88}],t:.52,initial:90,name:'Verbogene Metallskulptur'});
- const lb=lamp(engine,bS,bFace,45,'Lampe B',105,35,Z,V(-.22,0,.40));sign(engine,'B  ·  WERKBANK',V(-5.55,.72,-2.05),.95,.12,Math.PI/2);microscope(engine,-7.02,-4.08);testTubes(engine,-7.80,-4.07);const trace=oscilloscope(engine,-7.87,-.45);
- // C: Dasselbe senkrechte Projektionsprinzip, aber nur ein Warnsymbol.
- table(engine,6.94,-2.05,2.76,4.90,false,true);const cS=V(5.96,1.55,-2.05),cB=V(8.28,1.55,-2.05),cR=V(0,0,1),cFace=cB.clone().add(V(-.0225,0,0));screen(engine,cB,1.80,1.18,-Math.PI/2);sign(engine,'C  ·  MATERIALTEST',V(8.25,2.27,-2.05),1.8,.22,-Math.PI/2);
- const ring=[];for(let i=0;i<24;i++){const a=i*Math.PI/12;ring.push(rect(.40*Math.cos(a),.40*Math.sin(a),.12,.10,a+Math.PI/2));if(i%3===0)ring.push(rect(.42*Math.cos(a),.42*Math.sin(a),.09,.085,a+Math.PI/2));}ring.push(rect(0,0,1.0,.105,Math.PI/4));
- sculpture(engine,{source:cS,board:cFace,right:cR,polys:ring,t:.52,initial:0,name:'Zahnrad-Warnskulptur',rotatable:false});const lc=lamp(engine,cS,cFace,-45,'Lampe C',105,35,Z,V(.22,0,-.40));sign(engine,'C  ·  MATERIALTEST',V(5.55,.72,-2.05),.95,.12,-Math.PI/2);const spin=fan(engine,7.02,-4.06);
- const tools=new THREE.Group();tools.position.set(7.80,.8,-4.12);tools.add(box(.38,.24,.52,M(0x41586a),0,.12,0),box(.26,.05,.08,M(0x1e292f),0,.27,0));engine.register(tools,{draggable:true,rotatable:true});const lens=new THREE.Mesh(new THREE.SphereGeometry(.17,36,20),glassMaterial({color:0xbce4f3,transmission:.85}));lens.scale.set(1,.30,1);lens.position.set(7.83,.86,-.58);engine.register(lens,{draggable:true,rotatable:true,rotationStep:15});const lens2=new THREE.Mesh(new THREE.SphereGeometry(.13,28,16),glassMaterial({color:0xdbe6c7,transmission:.82}));lens2.scale.set(1,.25,1);lens2.position.set(7.83,.84,-.16);engine.register(lens2,{draggable:true,rotatable:true,rotationStep:15});
- // D: Versuchstisch mit beweglichen Optikgeräten und weiteren falschen Fährten.
- table(engine,0,6.20,5.4,2.50,true);sign(engine,'D  ·  EXPERIMENTIERTISCH',V(0,.72,4.94),1.65,.14,Math.PI);
- const ld=lamp(engine,V(0,1.55,5.50),V(0,1.55,8.1),45,'Lampe D',90,37,X,V(.32,0,0),false);
+ const code=randomCode();const previous={ambient:engine.ambientLight.intensity,main:engine.mainLight.intensity,fill:engine.fillLight.intensity,top:engine.tableTop.material.color.clone(),mainShadow:engine.mainLight.castShadow};
+ engine.ambientLight.intensity=.40;engine.mainLight.intensity=22;engine.mainLight.castShadow=false;engine.fillLight.intensity=9;engine.tableTop.material.color.setHex(0x252b30);engine.setMainTableSize(2.50,1.45);
+ engine.setCleanup(()=>{engine.wallMedia?.dispose();engine.ambientLight.intensity=previous.ambient;engine.mainLight.intensity=previous.main;engine.mainLight.castShadow=previous.mainShadow;engine.fillLight.intensity=previous.fill;engine.tableTop.material.color.copy(previous.top);});
+ // Alle optischen Koordinaten sind in Metern; S ist der wirkliche Lichtaustritt.
+ // Projektionsflächen stehen senkrecht zu S -> B. Keine Zifferntexturen.
+ const aS=V(0,1.45,.49),aB=V(0,1.45,-.66),aR=X,aFace=aB.clone().add(V(0,0,.0225));
+ screen(engine,aB,1.92,.94);sign(engine,'A · OPTIKBANK',V(0,2.03,-.63),1.36,.15);
+ [-.57,.57].forEach((u,i)=>sculpture(engine,{source:aS,board:aFace,right:aR,digits:[{digit:code[i],u,w:.39,h:.68}],centerU:u,t:.54,initial:i?-90:90,name:`Skulptur ${i+1}`}));
+ const la=lamp(engine,aS,aFace,-30,'Lampe A',36,46,X,V(.24,0,0));sign(engine,'A · OPTIKBANK',V(0,.72,.731),.85,.11);
+ // B und C: frei erreichbare schmale Tische, mit Durchgang auf der Rückseite.
+ table(engine,-4.30,-1.8,1.45,2.60,true);
+ const bS=V(-3.81,1.45,-1.8),bB=V(-4.96,1.45,-1.8),bR=V(0,0,-1),bFace=bB.clone().add(V(.0225,0,0));
+ screen(engine,bB,1.54,.94,Math.PI/2);sign(engine,'B · WERKBANK',V(-4.93,2.03,-1.8),1.33,.15,Math.PI/2);
+ sculpture(engine,{source:bS,board:bFace,right:bR,digits:[{digit:code[2],u:-.33,w:.35,h:.68},{digit:code[3],u:.33,w:.35,h:.68}],t:.54,initial:90,name:'Metallskulptur B'});
+ const lb=lamp(engine,bS,bFace,30,'Lampe B',36,43,Z,V(0,0,.24));sign(engine,'B · WERKBANK',V(-3.569,.72,-1.8),.85,.11,Math.PI/2);
+ microscope(engine,-4.48,-2.85);testTubes(engine,-4.02,-2.76);const trace=oscilloscope(engine,-4.55,-.77);
+ table(engine,4.30,-1.8,1.45,2.60,false,true);
+ const cS=V(3.81,1.45,-1.8),cB=V(4.96,1.45,-1.8),cR=Z,cFace=cB.clone().add(V(-.0225,0,0));
+ screen(engine,cB,1.20,.94,-Math.PI/2);sign(engine,'C · MATERIALTEST',V(4.93,2.03,-1.8),1.15,.15,-Math.PI/2);
+ const ring=[];for(let i=0;i<24;i++){const a=i*Math.PI/12;ring.push(rect(.29*Math.cos(a),.29*Math.sin(a),.10,.075,a+Math.PI/2));}ring.push(rect(0,0,.74,.08,Math.PI/4));
+ sculpture(engine,{source:cS,board:cFace,right:cR,polys:ring,t:.54,initial:0,name:'Zahnrad-Warnskulptur',rotatable:false});
+ const lc=lamp(engine,cS,cFace,-30,'Lampe C',36,40,Z,V(0,0,-.24));sign(engine,'C · MATERIALTEST',V(3.569,.72,-1.8),.90,.11,-Math.PI/2);const spin=fan(engine,4.45,-2.81);
+ // D: schmaler, beidseitig erreichbarer Versuchstisch.
+ table(engine,0,4.35,2.80,1.25,true);sign(engine,'D · EXPERIMENTIERTISCH',V(0,.72,3.719),1.56,.11,Math.PI);
+ const ld=lamp(engine,V(0,1.45,4.05),V(0,1.45,5.6),30,'Lampe D',30,36,X,V(),false);
  const extras=[
-  ['Schraubenschlüssel',-1.88,1.18,0],['Signalgerät',1.85,1.17,1],['Farbfilter',-1.83,.69,0],['Linse',1.83,.69,1],
-  ['Glasflasche',-6.03,-3.85,1],['Messgerät',-6.03,-.38,0],['Werkzeugkiste',-6.64,-4.22,2],['Schraubenschlüssel',-6.23,-4.28,0],
-  ['Spiegel',6.06,-.30,0],['Signalgerät',6.64,-.20,2],['Glasprisma',7.04,-.28,0],['Taschenlampe',6.00,-4.16,0],
-  ['Werkzeugkiste',-2.27,6.12,0],['Glasflasche',-1.80,6.18,2],['Farbfilter',-1.30,6.15,0],['Farbfilter',-.82,6.14,1],
-  ['Linse',1.00,6.15,0],['Spiegel',1.52,6.15,0],['Taschenlampe',2.05,6.17,0],['Signalgerät',2.28,6.72,2],
-  ['Glasprisma',-2.12,7.43,0],['Messgerät',-1.62,7.45,1],['Schraubenschlüssel',-.92,7.35,0],['Glasflasche',-.38,7.68,3],
-  ['Farbfilter',.55,7.65,2],['Metallwürfel',1.12,7.44,3],['Glasflasche',1.73,7.65,0],['Werkzeugkiste',2.28,7.48,1]
- ];extras.forEach((a,i)=>{if(i>=12)a[2]-=.70;prop(engine,...a);});
- // Wandregale ausserhalb der Laufwege; Dekoration ohne Codehinweise.
+ ['Schraubenschlüssel',-1.07,.42,0],['Signalgerät',1.07,.42,1],['Farbfilter',-1.06,-.04,0],['Linse',1.06,-.04,1],
+ ['Glasflasche',-3.79,-.75,1],['Messgerät',-3.81,-1.12,0],['Werkzeugkiste',-4.70,-2.38,2],['Schraubenschlüssel',-3.75,-2.20,0],
+ ['Spiegel',3.82,-.76,0],['Signalgerät',4.42,-.72,2],['Glasprisma',4.71,-1.02,0],['Taschenlampe',3.80,-2.83,0],
+ ['Werkzeugkiste',-1.12,4.00,0],['Glasflasche',-.66,4.00,2],['Farbfilter',.62,4.00,0],['Linse',1.10,4.00,1],
+ ['Glasprisma',-1.13,4.48,0],['Messgerät',-.68,4.48,1],['Schraubenschlüssel',-.23,4.63,0],['Glasflasche',.22,4.70,3],
+ ['Farbfilter',.68,4.48,2],['Metallwürfel',1.13,4.52,3],['Taschenlampe',-1.12,4.81,0],['Signalgerät',1.13,4.81,2]
+ ];extras.forEach(a=>prop(engine,...a));
  for(const s of [-1,1]){const x=s*8.04;for(const y of [2.72,3.25]){engine.add(box(.52,.08,2.2,M(0x4a5557),x,y,2.1));bottles(engine,x,y+.04,1.55,4);}}
- poster(engine,V(-8.36,2.0,4.6),Math.PI/2);poster(engine,V(8.36,2.0,4.6),-Math.PI/2);sign(engine,'OPTIK  /  LICHT UND SCHATTEN',V(0,2.65,8.36),3.8,.40,Math.PI);terminal(engine,code);
+ poster(engine,V(-8.36,2.0,4.6),Math.PI/2);poster(engine,V(8.36,2.0,4.6),-Math.PI/2);wallChart(engine,'kernschatten_halbschatten.png',V(-8.35,1.98,-4.95),Math.PI/2,1095,757,1.90);
+ wallChart(engine,'schattenraum.webp',V(8.35,1.98,-4.95),-Math.PI/2,427,468,1.90);
+ installWallVideo(engine,{videoId:'eR8DMdhOB_E'});terminal(engine,code);
  engine.setUpdate(dt=>{la.update();lb.update();lc.update();ld.update();trace(dt);spin(dt);});
 }
