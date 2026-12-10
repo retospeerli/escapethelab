@@ -143,11 +143,12 @@ export class LabEngine {
     }
     // Arbeitstisch, inkl. vier massiver Beine und Unterzügen.
     this.tableTop=box(TABLE.x*2,.14,TABLE.z*2,top,0,TABLE.y-.07,0);
-    room.add(this.tableTop);
+    this.mainTable=new THREE.Group();room.add(this.mainTable);this.mainTable.add(this.tableTop);
+    this.mainTableHalf={x:TABLE.x,z:TABLE.z};
     const legH=TABLE.y-.14;
     for(const x of [-TABLE.x+.20,TABLE.x-.20]) for(const z of [-TABLE.z+.16,TABLE.z-.16])
-      room.add(box(.16,legH,.16,steel,x,legH/2,z));
-    room.add(box(TABLE.x*2-.40,.11,.12,steel,0,legH-.12,-TABLE.z+.16));
+      this.mainTable.add(box(.16,legH,.16,steel,x,legH/2,z));
+    this.mainTable.add(box(TABLE.x*2-.40,.11,.12,steel,0,legH-.12,-TABLE.z+.16));
     // Schwere Tür mit Scharnier-Pivot. Hinter der geöffneten Tür liegt ein dunkler Durchgang.
     const doorZ=DOOR_Z, doorW=DOOR_W, doorH=DOOR_H;
     const dark=mat(0x080e13,{roughness:1}), depth=3.6, tunnelW=doorW+.30;
@@ -256,6 +257,14 @@ export class LabEngine {
     return object;
   }
   // Zusätzliche feste Möbel: Spieler und Gegenstände kollidieren mit dem Möbel.
+  setMainTableSize(width=TABLE.x*2,depth=TABLE.z*2) {
+    if(!Number.isFinite(width)||!Number.isFinite(depth)||width<1||depth<1||width>6||depth>4)throw new RangeError("Ungültige Tischmasse");
+    this.mainTableHalf={x:width/2,z:depth/2};
+    this.mainTable.scale.set(width/(2*TABLE.x),1,depth/(2*TABLE.z));
+    this.mainTable.updateWorldMatrix(true,true);
+  }
+  mainTableBounds() {const {x,z}=this.mainTableHalf;return new THREE.Box3(v(-x,0,-z),v(x,TABLE.y,z));}
+  tableSurfaces() {return [this.mainTableBounds(),...this.furniture.filter(b=>Math.abs(b.max.y-TABLE.y)<.01)];}
   addFurniture(object, bounds) {
     this.add(object,{solid:false});this.furniture.push(bounds.clone());return object;
   }
@@ -279,7 +288,7 @@ export class LabEngine {
   clearLevel() {
     this.cancelPointer(); this.falling.clear(); this.rotations.clear(); this.setTask(null,'');
     this.levelCleanup?.();this.levelCleanup=null;this.levelUpdate=null;
-    this.objects.clear();this.solids.clear();this.furniture.length=0;
+    this.objects.clear();this.solids.clear();this.furniture.length=0;this.setMainTableSize();
     const geometries=new Set(),materials=new Set(),textures=new Set();
     this.levelRoot.traverse(o=>{
       if(o.geometry)geometries.add(o.geometry);
@@ -294,7 +303,7 @@ export class LabEngine {
   get locked() { return document.pointerLockElement===this.canvas; }
   get canMove() { return (this.state==='playing'||this.state==='escaping')&&!this.dialogOpen; }
   withinReach(obj) { return !!obj&&this.bounds(obj).distanceToPoint(this.camera.position)<=REACH+1e-6; }
-  isRotating(obj) { return this.rotations.has(obj); }
+  isRotating(obj) { return this.rotations.has(obj)||this.rotations.has(this.objects.get(obj)?.rotationTarget); }
   setReachHint(text='') { if(this.reachHint){this.reachHint.textContent=text;this.reachHint.hidden=!text;} }
   syncHUD() {
     const playing=this.canMove;
@@ -338,7 +347,7 @@ export class LabEngine {
     const pos=this.camera.position, before=pos.clone(), edge=ROOM-.14-PLAYER_RADIUS;
     // Ausschliesslich Raum und Tisch blockieren den Spieler, niemals Level-Gegenstände.
     const blocked=(x,z)=>{
-      if(Math.abs(x)<TABLE.x+PLAYER_RADIUS&&Math.abs(z)<TABLE.z+PLAYER_RADIUS)return true;
+      if(Math.abs(x)<this.mainTableHalf.x+PLAYER_RADIUS&&Math.abs(z)<this.mainTableHalf.z+PLAYER_RADIUS)return true;
       if(this.furniture.some(b=>b.max.y>.15&&x>b.min.x-PLAYER_RADIUS&&x<b.max.x+PLAYER_RADIUS&&z>b.min.z-PLAYER_RADIUS&&z<b.max.z+PLAYER_RADIUS))return true;
       const gateHalf=DOOR_W/2-.12-PLAYER_RADIUS;
       if(z < -edge && (!this.doorOpen||Math.abs(x)>gateHalf))return true;
@@ -397,7 +406,7 @@ export class LabEngine {
         else if(o?.draggable&&!this.isRotating(obj)){this.select(obj);this.grab(obj);}
         else if(o?.interactive){this.select(obj);this.audio.play('click');o.onClick?.(obj,this);}
         else this.select(obj);
-      } else if(e.button===2&&o?.interactive&&this.withinReach(obj)){this.audio.play('click');o.onClick?.(obj,this);}
+      } else if(e.button===2&&o?.interactive&&this.withinReach(obj)){this.select(obj);this.audio.play('click');(o.onRightClick||o.onClick)?.(obj,this);}
       this.updateCrosshair();
     });
     document.addEventListener('mousemove',e=>{
@@ -469,7 +478,7 @@ export class LabEngine {
       if(t<.45||t>REACH)continue;
       const p=ray.at(t,v());
       if(Math.abs(p.x)>ROOM-.2||Math.abs(p.z)>ROOM-.2)continue;
-      const table=(Math.abs(p.x)<=TABLE.x&&Math.abs(p.z)<=TABLE.z)||this.furniture.some(b=>Math.abs(b.max.y-TABLE.y)<.01&&p.x>=b.min.x&&p.x<=b.max.x&&p.z>=b.min.z&&p.z<=b.max.z);
+      const table=this.tableSurfaces().some(b=>p.x>=b.min.x&&p.x<=b.max.x&&p.z>=b.min.z&&p.z<=b.max.z);
       if((y===TABLE.y&&table)||(y===0&&!table))return p;
     }
     return null;
@@ -485,14 +494,15 @@ export class LabEngine {
     return false;
   }
   obstacles(obj) {
-    const list=[new THREE.Box3(v(-TABLE.x,0,-TABLE.z),v(TABLE.x,TABLE.y,TABLE.z)),...this.furniture];
+    const list=[this.mainTableBounds(),...this.furniture];
     for(const other of (this.objects.get(obj)?.solid===false?[]:this.solids)){
       if(this.related(obj,other))continue;
       // Nur die oberste solide Gruppe verwenden (z.B. Lampe samt Schalter).
       let nested=false;
       for(let n=other.parent;n;n=n.parent)if(this.solids.has(n)&&!this.related(obj,n)){nested=true;break;}
       if(nested)continue;
-      const b=this.rotations.get(other)?.reserve||this.bounds(other);
+      const b=this.rotations.get(other)?.reserve?.clone()||this.bounds(other);
+      const childReserve=this.rotations.get(this.objects.get(other)?.rotationTarget)?.reserve;if(childReserve)b.union(childReserve);
       if(!b.isEmpty())list.push(b);
     }
     return list;
@@ -529,8 +539,10 @@ export class LabEngine {
   placement(obj,o,x,z,preferTable=false) {
     const b=this.bounds(obj),size=b.getSize(v()),rx=size.x/2,rz=size.z/2;
     x=clamp(x,-ROOM+.15+rx,ROOM-.15-rx);z=clamp(z,-ROOM+.15+rz,ROOM-.15-rz);
-    const table=o.surface==='table'||(o.surface!=='floor'&&(preferTable||(Math.abs(x)<=TABLE.x&&Math.abs(z)<=TABLE.z)));
-    if(table){const extra=this.furniture.find(b=>x>=b.min.x&&x<=b.max.x&&z>=b.min.z&&z<=b.max.z);const limits=extra||new THREE.Box3(v(-TABLE.x,0,-TABLE.z),v(TABLE.x,TABLE.y,TABLE.z));const mx=Math.min(rx,(limits.max.x-limits.min.x)/2),mz=Math.min(rz,(limits.max.z-limits.min.z)/2);x=clamp(x,limits.min.x+mx,limits.max.x-mx);z=clamp(z,limits.min.z+mz,limits.max.z-mz);}
+    const surfaces=this.tableSurfaces();
+    const extra=surfaces.find(b=>x>=b.min.x&&x<=b.max.x&&z>=b.min.z&&z<=b.max.z);
+    const table=o.surface==='table'||(o.surface!=='floor'&&(preferTable||!!extra));
+    if(table){const limits=extra||surfaces.reduce((a,b)=>a.distanceToPoint(v(x,TABLE.y,z))<=b.distanceToPoint(v(x,TABLE.y,z))?a:b);const mx=Math.min(rx,(limits.max.x-limits.min.x)/2),mz=Math.min(rz,(limits.max.z-limits.min.z)/2);x=clamp(x,limits.min.x+mx,limits.max.x-mx);z=clamp(z,limits.min.z+mz,limits.max.z-mz);}
     return {x,z,y:table?TABLE.y:0};
   }
   moveHeld() {
@@ -540,12 +552,13 @@ export class LabEngine {
     let desired=this.ray.ray.at(this.carryDistance,v());
     const surface=this.aimedSurface(o);
     if(surface){
-      const p=this.placement(obj,o,surface.x,surface.z,surface.y===TABLE.y);
+      const anchor=o.placementAnchor?center.clone().sub(obj.getWorldPosition(v())):v();
+      const p=this.placement(obj,o,surface.x+anchor.x,surface.z+anchor.z,surface.y===TABLE.y);
       desired.set(p.x,p.y+size.y/2+o.lift,p.z);
     } else {
       desired.x=clamp(desired.x,-ROOM+.15+size.x/2,ROOM-.15-size.x/2);
       desired.z=clamp(desired.z,-ROOM+.15+size.z/2,ROOM-.15-size.z/2);
-      const aboveTable=Math.abs(desired.x)<TABLE.x+size.x/2&&Math.abs(desired.z)<TABLE.z+size.z/2;
+      const aboveTable=this.tableSurfaces().some(b=>desired.x>b.min.x-size.x/2&&desired.x<b.max.x+size.x/2&&desired.z>b.min.z-size.z/2&&desired.z<b.max.z+size.z/2);
       desired.y=clamp(desired.y,(aboveTable?TABLE.y:0)+size.y/2+o.lift,CEILING-.15-size.y/2);
     }
     // Auch bei angehobenen Gegenständen bleibt die Mitte innerhalb der Greifdistanz.
@@ -569,7 +582,7 @@ export class LabEngine {
     if(!o||!this.withinReach(obj)||this.isRotating(obj))return false;
     // Kein Versetzen beim Loslassen: ab hier nur Schwerkraft und Kollisionen.
     const b=this.bounds(obj);
-    const overTable=(b.max.x> -TABLE.x&&b.min.x<TABLE.x&&b.max.z> -TABLE.z&&b.min.z<TABLE.z)||this.furniture.some(f=>b.max.x>f.min.x&&b.min.x<f.max.x&&b.max.z>f.min.z&&b.min.z<f.max.z);
+    const overTable=this.tableSurfaces().some(f=>b.max.x>f.min.x&&b.min.x<f.max.x&&b.max.z>f.min.z&&b.min.z<f.max.z);
     if(o.surface==='table'&&!overTable||o.surface==='floor'&&overTable)return false;
     this.falling.set(obj,{velocity:0,o});return true;
   }
@@ -577,6 +590,10 @@ export class LabEngine {
     if(dt<=0)return;
     for(const [obj,o] of this.objects){
       if(!o.draggable||obj===this.held||this.isRotating(obj))continue;
+      if(!this.falling.has(obj)){
+        const b=this.bounds(obj);
+        if(Math.abs(b.min.y)<CONTACT_EPS||this.tableSurfaces().some(t=>Math.abs(b.min.y-t.max.y)<CONTACT_EPS&&b.min.x>=t.min.x-CONTACT_EPS&&b.max.x<=t.max.x+CONTACT_EPS&&b.min.z>=t.min.z-CONTACT_EPS&&b.max.z<=t.max.z+CONTACT_EPS))continue;
+      }
       const f=this.falling.get(obj)||{velocity:0,o};
       f.velocity+=9.81*dt;
       const distance=f.velocity*dt;
@@ -593,6 +610,9 @@ export class LabEngine {
     if(this.state!=='playing'||!o?.rotatable||!this.withinReach(obj)||this.isRotating(obj)||this.falling.has(obj))return false;
     // Auch ältere Aufrufer von 'away' verwenden jetzt eine feste Raumachse.
     if(mode==='away')mode='F';
+    // Movable lamps are one rigid carry group; only their head is articulated.
+    const owner=obj;obj=o.rotationTarget||obj;
+    if(!this.withinReach(obj)||this.isRotating(obj))return false;
     if(!Object.hasOwn(WORLD_TURNS,mode)||(o.rotationKeys&&!o.rotationKeys.includes(mode)))return false;
     const [x,y,z,sign]=WORLD_TURNS[mode];
     const worldAxis=v(x,y,z);
@@ -602,19 +622,19 @@ export class LabEngine {
     // Vor-Multiplikation: neue Drehung wirkt auf die WELT-Ausrichtung.
     const to=new THREE.Quaternion().setFromAxisAngle(worldAxis,angle).multiply(from).normalize();
     const b=this.bounds(obj);
-    const a={from,to,elapsed:0,center:b.getCenter(v()),bottom:b.min.y,o,mode,
-      carried:this.held===obj,position:obj.position.clone(),local:obj.quaternion.clone(),reserve:b.clone()};
-    const obstacles=this.obstacles(obj);
+    const a={from,to,elapsed:0,center:b.getCenter(v()),bottom:b.min.y,o,mode,owner,
+      carried:this.held===owner,position:obj.position.clone(),local:obj.quaternion.clone(),reserve:this.bounds(owner).clone()};
+    const obstacles=this.obstacles(owner);
     // Vorprüfung aller Zwischenstellungen, nicht nur der 90°-Endstellung.
     // Der reservierte Raum verhindert, dass andere Objekte währenddessen hineinfallen.
     const samples=Math.max(2,Math.ceil(o.rotationStep/.5));
     let valid=true;
     for(let i=1;i<=samples;i++){
       this.rotationPose(obj,a,i/samples);
-      const bounds=this.bounds(obj);a.reserve.union(bounds);
+      const bounds=this.bounds(owner);a.reserve.union(bounds);
       if(!this.validBounds(bounds,obstacles)){valid=false;break;}
     }
-    obj.position.copy(a.position);obj.quaternion.copy(a.local);obj.updateWorldMatrix(true,true);
+    obj.position.copy(a.position);obj.quaternion.copy(a.local);obj.updateWorldMatrix(true,true);a.o.onRotationPose?.(owner,this);
     if(!valid){this.audio.play('key');return false;}
     this.rotations.set(obj,a);this.audio.play('click');return true;
   }
@@ -625,7 +645,7 @@ export class LabEngine {
       obj.quaternion.copy(obj.parent.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(world)).normalize();
     }else obj.quaternion.copy(world).normalize();
     obj.position.copy(a.position);
-    if(a.o.fixedPivot){obj.updateWorldMatrix(true,true);return;}
+    if(a.o.fixedPivot){obj.updateWorldMatrix(true,true);a.o.onRotationPose?.(a.owner,this);return;}
     const b=this.bounds(obj),c=b.getCenter(v());
     this.translateWorld(obj,v(a.center.x-c.x,a.carried?a.center.y-c.y:a.bottom-b.min.y,a.center.z-c.z));
   }
@@ -634,14 +654,14 @@ export class LabEngine {
       a.elapsed+=dt*1000;
       const t=clamp(a.elapsed/ROTATION_MS,0,1), smooth=t*t*(3-2*t);
       this.rotationPose(obj,a,smooth);
-      if(!this.validBounds(this.bounds(obj),this.obstacles(obj))){
-        obj.position.copy(a.position);obj.quaternion.copy(a.local);obj.updateWorldMatrix(true,true);
+      if(!this.validBounds(this.bounds(a.owner),this.obstacles(a.owner))){
+        obj.position.copy(a.position);obj.quaternion.copy(a.local);obj.updateWorldMatrix(true,true);a.o.onRotationPose?.(a.owner,this);
         this.rotations.delete(obj);this.audio.play('key');continue;
       }
       if(t===1){
         this.rotations.delete(obj);
-        if(this.state==='playing')a.o.onRotate?.(obj,this,a.mode);
-        else if(this.held===obj){this.held=null;this.falling.set(obj,{velocity:0,o:a.o});}
+        if(this.state==='playing')a.o.onRotate?.(a.owner,this,a.mode);
+        else if(this.held===a.owner){this.held=null;this.falling.set(a.owner,{velocity:0,o:a.o});}
       }
     }
   }

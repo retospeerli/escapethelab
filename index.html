@@ -205,7 +205,7 @@
       function prepare(name, number, fromBlack=false) {
         pendingBlack=fromBlack; player = name; level = number;
         $('instructionLevel').textContent = level===0?'Level 0 · Tutorial':`Labor ${level} von ${LEVEL_COUNT}`;
-        $('instructionIntro').textContent=level===0?'Lerne die Steuerung Schritt für Schritt. Das Tutorial hat kein Zeitlimit.':level===1?'Finde vier Ziffern in den Schatten der Skulpturen. Station A liefert die ersten zwei, Station B die letzten zwei. Schalte die Lampen ein und richte sie aus (Q/E, R/F: 15°). Drehe die Skulpturen in 90°-Schritten. Station C könnte eine falsche Fährte sein. Du hast 3 Minuten.':'Du hast pro Labor 3 Minuten Zeit. Löse das Rätsel, bevor die Zeit abläuft!';
+        $('instructionIntro').textContent=level===0?'Lerne die Steuerung Schritt für Schritt. Das Tutorial hat kein Zeitlimit.':level===1?'Finde vier Schattenziffern: Station A liefert die ersten zwei, Station B die letzten zwei. Linksklick: Lampe aufnehmen, verschieben und erneut klicken zum Absetzen. Rechtsklick: Licht ein/aus und Lampe auswählen. Verschiebe die Lampen für einen scharfen Schatten (Ringe auf den Tischen helfen beim Kalibrieren). Q/E, R/F, T/G richten den Lampenkopf in 15°-Schritten aus; Skulpturen drehen sich in 90°-Schritten. An den anderen Stationen gibt es falsche Fährten. Du hast 3 Minuten.':'Du hast pro Labor 3 Minuten Zeit. Löse das Rätsel, bevor die Zeit abläuft!';
         show('instructions'); $('go').focus();
       }
       function startLevel(fromBlack=false) {
