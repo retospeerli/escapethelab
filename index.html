@@ -55,10 +55,6 @@
     #blackout.black { opacity:1; }
     #success { background:#000; backdrop-filter:none; }
     #fatal { background:#10171d; }
-    #videoControls { position:fixed; z-index:5; left:50%; bottom:18px; transform:translateX(-50%); width:min(700px,calc(100% - 24px)); padding:10px 14px; display:flex; flex-wrap:wrap; align-items:center; gap:8px 14px; background:#101d26ed; border:1px solid #70868f; border-radius:10px; font-size:.82rem; }
-    #videoControls p { flex:1 1 220px; margin:0; }
-    #videoControls button { padding:8px 12px; }
-    #videoControls a { color:#a8dfef; }
     @media (max-width:760px) { #taskBanner { top:58px; width:calc(100% - 24px); } }
     @media (max-width:620px) { .forms { grid-template-columns:1fr; } }
   </style>
@@ -83,11 +79,6 @@
   <aside id="rotationHint" hidden><strong>Objekt drehen · 90°</strong><br><kbd>Q / E</kbd> &nbsp; links / rechts (Y)<br><kbd>R / F</kbd> &nbsp; vorne / hinten (X)<br><span id="rotationZ"><kbd>T / G</kbd> &nbsp; seitlich links / rechts (Z)</span></aside>
   <button id="reset" type="button" hidden title="Gegenstände und Versuchsanordnung zurücksetzen">↻ Raum zurücksetzen</button>
 
-  <aside id="videoControls" hidden aria-label="Beamer-Bedienung">
-    <p>Klicke auf die Wiedergabetaste direkt auf der Leinwand. Zurück ins Labor, um den Beamer am Wandschalter auszuschalten.</p>
-    <button id="videoBack" type="button">Zurück ins Labor</button>
-    <a id="videoExternal" target="_blank" rel="noopener noreferrer">Video auf YouTube öffnen, falls die Einbettung blockiert ist</a>
-  </aside>
 
   <section class="overlay" id="start" aria-labelledby="startTitle">
     <div class="panel start-panel">

@@ -4,7 +4,7 @@
 import {THREE,TABLE,REACH,box,glassMaterial} from './engine.js';
 import {installWallVideo} from './wall-video.js';
 
-export const INSTRUCTIONS = "Untersuche, wie sich Schatten verändern, wenn du die Lichtquelle verschiebst oder die Skulpturen drehst. Finde vier Schattenziffern: Station A liefert die ersten zwei, Station B die letzten zwei. Nimm die Lampe per Linksklick auf und setze sie mit einem zweiten Klick ab. Schalte das Licht per Rechtsklick ein oder aus. Stelle den Standfuss genau in den Ring (er wird grün, wenn die Position stimmt). Schalte die Lampe ein und richte den Lichtkegel auf die Mitte der Projektionsfläche. Drehe danach die Skulpturen. Licht breitet sich in einem homogenen Medium geradlinig aus: Die Schatten liegen auf der Verlängerung der Strahlen vom Lichtaustritt durch die Metallstücke. Mit Q/E, R/F und T/G richtest du den Lampenkopf in 15°-Schritten aus; die Skulpturen drehen sich in 90°-Schritten. Vergleiche auch die anderen Stationen: Nicht jeder Schatten enthält einen Code. An den Wänden findest du zwei Lehrtafeln zu Schattenraum, Kernschatten und Halbschatten. Schalte den Beamer am Wandschalter ein, klicke auf die Leinwand und starte das Lernvideo selbst.";
+export const INSTRUCTIONS = "Untersuche, wie sich Schatten verändern, wenn du die Lichtquelle verschiebst oder die Skulpturen drehst. Finde vier Schattenziffern: Station A liefert die ersten zwei, Station B die letzten zwei. Nimm die Lampe per Linksklick auf und setze sie mit einem zweiten Klick ab. Schalte das Licht per Rechtsklick ein oder aus. Stelle den Standfuss genau in den Ring (er wird grün, wenn die Position stimmt). Schalte die Lampe ein und richte den Lichtkegel auf die Mitte der Projektionsfläche. Drehe danach die Skulpturen. Licht breitet sich in einem homogenen Medium geradlinig aus: Die Schatten liegen auf der Verlängerung der Strahlen vom Lichtaustritt durch die Metallstücke. Mit Q/E, R/F und T/G richtest du den Lampenkopf in 15°-Schritten aus; die Skulpturen drehen sich in 90°-Schritten. Vergleiche auch die anderen Stationen: Nicht jeder Schatten enthält einen Code. An den Wänden findest du zwei Lehrtafeln zu Schattenraum, Kernschatten und Halbschatten. Schalte den Beamer am Wandschalter ein, klicke auf die Leinwand, um das Lernvideo zu starten. Klicke erneut, um es zu pausieren oder fortzusetzen.";
 const V=(x=0,y=0,z=0)=>new THREE.Vector3(x,y,z);
 const M=(color,extra={})=>new THREE.MeshStandardMaterial({color,roughness:.55,...extra});
 const Y=V(0,1,0), X=V(1,0,0), Z=V(0,0,1), FORWARD=V(0,0,1);
@@ -259,6 +259,6 @@ export function buildLevel(engine){
  for(const s of [-1,1]){const x=s*8.04;for(const y of [2.72,3.25]){engine.add(box(.52,.08,2.2,M(0x4a5557),x,y,2.1));bottles(engine,x,y+.04,1.55,4);}}
  poster(engine,V(-8.36,2.0,4.6),Math.PI/2);poster(engine,V(8.36,2.0,4.6),-Math.PI/2);wallChart(engine,'kernschatten_halbschatten.png',V(-8.35,1.98,-4.95),Math.PI/2,1095,757,1.90);
  wallChart(engine,'schattenraum.webp',V(8.35,1.98,-4.95),-Math.PI/2,427,468,1.90);
- installWallVideo(engine,{videoId:'eR8DMdhOB_E'});terminal(engine,code);
+ installWallVideo(engine,{videoSrc:'./assets/video1.mp4'});terminal(engine,code);
  engine.setUpdate(dt=>{trace(dt);spin(dt);});
 }

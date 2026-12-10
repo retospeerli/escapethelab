@@ -774,6 +774,5 @@ export class LabEngine {
     if(this.state==='transitioning'&&now-this.transitionAt>=FADE_MS){this.state='won';this.onWin();}
     this.syncOptics();
     this.renderer.render(this.scene,this.camera);
-    this.wallMedia?.render();
   }
 }
