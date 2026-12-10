@@ -95,6 +95,7 @@ export class LabEngine {
     this.canvas=this.renderer.domElement; this.canvas.tabIndex=0;
     this.canvas.style.position="absolute";this.canvas.style.inset="0";this.canvas.style.zIndex="1";
     this.wallMedia=null;
+    this.opticalRigs=new Set();
     container.appendChild(this.canvas);
     this.keys=new Set(); this.selected=null; this.dialogOpen=false; this.motion={forward:0,back:0,left:0,right:0,look:0}; this.yaw=0; this.pitch=0; this.held=null;
     this.carryDistance=1.15; this.lockPending=false;
@@ -280,11 +281,36 @@ export class LabEngine {
     if(o.solid)this.solids.add(object);else this.solids.delete(object);
     return object;
   }
+  // Optische Weltobjekte sind nicht Teil der tragbaren Kollisionskörper.
+  // ?debugLight=1 zeigt die echten Three.js-Lichtkegel zur Kontrolle.
+  trackSpotLight(light, sync, {external=false}={}) {
+    if(external)this.scene.add(light,light.target);
+    const debug=new URLSearchParams(window.location.search).get('debugLight')==='1';
+    const helper=debug?new THREE.SpotLightHelper(light,0x65eaff):null;
+    if(helper)this.scene.add(helper);
+    const rig={light,sync,external,helper};this.opticalRigs.add(rig);
+    sync?.();return rig;
+  }
+  syncOptics() {
+    for(const rig of this.opticalRigs){
+      rig.sync?.();
+      rig.light.updateWorldMatrix(true,false);
+      rig.light.target.updateWorldMatrix(true,false);
+      if(rig.helper){rig.helper.visible=rig.light.intensity>0;rig.helper.update();}
+    }
+  }
+  clearOptics() {
+    for(const {light,external,helper} of this.opticalRigs){
+      if(helper){helper.removeFromParent();helper.dispose();}
+      if(external){light.removeFromParent();light.target.removeFromParent();light.dispose();}
+    }
+    this.opticalRigs.clear();
+  }
   setUpdate(fn) { this.levelUpdate=fn; }
   setCleanup(fn) { this.levelCleanup=fn; }
   clearLevel() {
     this.cancelPointer(); this.falling.clear(); this.rotations.clear(); this.setTask(null,'');
-    this.levelCleanup?.();this.levelCleanup=null;this.levelUpdate=null;
+    this.levelCleanup?.();this.levelCleanup=null;this.levelUpdate=null;this.clearOptics();
     this.objects.clear();this.solids.clear();this.furniture.length=0;this.furnitureParts.length=0;this.setMainTableSize();
     const geometries=new Set(),materials=new Set(),textures=new Set();
     this.levelRoot.traverse(o=>{
@@ -746,6 +772,7 @@ export class LabEngine {
       this.updateCrosshair();
     }
     if(this.state==='transitioning'&&now-this.transitionAt>=FADE_MS){this.state='won';this.onWin();}
+    this.syncOptics();
     this.renderer.render(this.scene,this.camera);
     this.wallMedia?.render();
   }
