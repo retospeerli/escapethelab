@@ -70,6 +70,7 @@ export class LabAudio {
     const t=(...args)=>this.tone(...args);
     switch(name) {
       case 'confirm': t(523,523,.10,.045,'triangle'); t(784,784,.16,.055,'triangle',.10); break;
+      case 'error': t(170,65,.28,.075,'triangle'); break;
       case 'key': t(510,390,.045,.024,'square'); break;
       case 'click': t(680,200,.065,.038,'triangle'); break;
       case 'drop': t(145,45,.14,.075,'triangle'); break;
@@ -103,7 +104,7 @@ export class LabEngine {
     this.captureHint=document.getElementById('captureHint');
     this.reachHint=document.getElementById('reachHint');
     this.levelRoot=new THREE.Group(); this.levelRoot.name='Level objects'; this.scene.add(this.levelRoot);
-    this.objects=new Map(); this.solids=new Set(); this.falling=new Map(); this.rotations=new Map(); this.ray=new THREE.Raycaster();
+    this.objects=new Map(); this.solids=new Set(); this.furniture=[]; this.falling=new Map(); this.rotations=new Map(); this.ray=new THREE.Raycaster();
     this.pointer=new THREE.Vector2(0,0);
     this.selectionBox=new THREE.Box3Helper(new THREE.Box3(),0x8ee7d8);
     this.selectionBox.visible=false; this.selectionBox.material.depthTest=true; this.scene.add(this.selectionBox);
@@ -180,12 +181,12 @@ export class LabEngine {
       ctx.font=`bold ${Math.floor(h*.52)}px sans-serif`;ctx.fillText(value,w/2,h/2);
     });
     this.sign.mesh.position.set(0,5.28,doorZ+.05);room.add(this.sign.mesh);
-    room.add(new THREE.HemisphereLight(0xdff4ff,0x48515b,2.0));
+    this.ambientLight=new THREE.HemisphereLight(0xdff4ff,0x48515b,2.0);room.add(this.ambientLight);
     const main=new THREE.SpotLight(0xf2faff,120,25,Math.PI/3,.7,1.5);
     main.position.set(-3,6.8,3);main.target.position.set(0,.8,0);main.castShadow=true;
     main.shadow.mapSize.set(1024,1024);main.shadow.bias=-.0003;main.shadow.normalBias=.025;
-    room.add(main,main.target);
-    const fill=new THREE.PointLight(0xcce5ff,55,20,1.5); fill.position.set(4,5,-4);room.add(fill);
+    this.mainLight=main;room.add(main,main.target);
+    const fill=new THREE.PointLight(0xcce5ff,55,20,1.5); fill.position.set(4,5,-4);this.fillLight=fill;room.add(fill);
     this.alarm=new THREE.PointLight(0xff0808,0,25,1.3); this.alarm.position.set(0,5.85,-5.9); room.add(this.alarm);
     this.alarmMaterial=mat(0x521313,{emissive:0xff0000,emissiveIntensity:.1});
     const beacon=new THREE.Mesh(new THREE.SphereGeometry(.17,24,16),this.alarmMaterial);
@@ -229,17 +230,19 @@ export class LabEngine {
       this.rotationHint.hidden=!visible;
       if(visible){
         const heading=this.rotationHint.querySelector('strong');
-        const text=`Objekt drehen · ${this.objects.get(this.selected).rotationStep}°`;
+        const option=this.objects.get(this.selected);
+        const text=`${option.rotationLabel||'Objekt drehen'} · ${option.rotationStep}°`;
+        const zLegend=this.rotationHint.querySelector('#rotationZ');if(zLegend)zLegend.hidden=!!option.rotationKeys&&!option.rotationKeys.includes('T');
         if(heading&&heading.textContent!==text)heading.textContent=text;
       }
     }
   }
-  requestCode({title='Türöffner',check}) {
-    if(this.state!=='playing'||this.dialogOpen)return;
+  requestCode({title='Türöffner',check,numeric=false,length=4,source=null}) {
+    if(this.state!=='playing'||this.dialogOpen||(source&&!this.withinReach(source)))return;
     this.dialogOpen=true;this.releaseMouse();this.syncHUD();
-    this.onCode({title,submit:value=>{
+    this.onCode({title,numeric,length,submit:value=>{
       if(!this.dialogOpen||this.state!=='playing')return false;
-      if(!check(value))return false;
+      if((source&&!this.withinReach(source))||!check(value)){this.audio.play('error');return false;}
       this.dialogOpen=false;return this.completeLevel();
     },cancel:()=>{this.dialogOpen=false;this.syncHUD();this.captureMouse();}});
   }
@@ -251,6 +254,10 @@ export class LabEngine {
     this.levelRoot.add(object);
     if(solid)this.solids.add(object);else this.solids.delete(object);
     return object;
+  }
+  // Zusätzliche feste Möbel: Spieler und Gegenstände kollidieren mit dem Möbel.
+  addFurniture(object, bounds) {
+    this.add(object,{solid:false});this.furniture.push(bounds.clone());return object;
   }
   register(object, options={}) {
     let ancestor=object;
@@ -272,7 +279,7 @@ export class LabEngine {
   clearLevel() {
     this.cancelPointer(); this.falling.clear(); this.rotations.clear(); this.setTask(null,'');
     this.levelCleanup?.();this.levelCleanup=null;this.levelUpdate=null;
-    this.objects.clear();this.solids.clear();
+    this.objects.clear();this.solids.clear();this.furniture.length=0;
     const geometries=new Set(),materials=new Set(),textures=new Set();
     this.levelRoot.traverse(o=>{
       if(o.geometry)geometries.add(o.geometry);
@@ -332,6 +339,7 @@ export class LabEngine {
     // Ausschliesslich Raum und Tisch blockieren den Spieler, niemals Level-Gegenstände.
     const blocked=(x,z)=>{
       if(Math.abs(x)<TABLE.x+PLAYER_RADIUS&&Math.abs(z)<TABLE.z+PLAYER_RADIUS)return true;
+      if(this.furniture.some(b=>b.max.y>.15&&x>b.min.x-PLAYER_RADIUS&&x<b.max.x+PLAYER_RADIUS&&z>b.min.z-PLAYER_RADIUS&&z<b.max.z+PLAYER_RADIUS))return true;
       const gateHalf=DOOR_W/2-.12-PLAYER_RADIUS;
       if(z < -edge && (!this.doorOpen||Math.abs(x)>gateHalf))return true;
       // Geschlossenes Türblatt steht vor der Wand; der Spieler darf es nicht durchlaufen.
@@ -461,7 +469,7 @@ export class LabEngine {
       if(t<.45||t>REACH)continue;
       const p=ray.at(t,v());
       if(Math.abs(p.x)>ROOM-.2||Math.abs(p.z)>ROOM-.2)continue;
-      const table=Math.abs(p.x)<=TABLE.x&&Math.abs(p.z)<=TABLE.z;
+      const table=(Math.abs(p.x)<=TABLE.x&&Math.abs(p.z)<=TABLE.z)||this.furniture.some(b=>Math.abs(b.max.y-TABLE.y)<.01&&p.x>=b.min.x&&p.x<=b.max.x&&p.z>=b.min.z&&p.z<=b.max.z);
       if((y===TABLE.y&&table)||(y===0&&!table))return p;
     }
     return null;
@@ -477,7 +485,7 @@ export class LabEngine {
     return false;
   }
   obstacles(obj) {
-    const list=[new THREE.Box3(v(-TABLE.x,0,-TABLE.z),v(TABLE.x,TABLE.y,TABLE.z))];
+    const list=[new THREE.Box3(v(-TABLE.x,0,-TABLE.z),v(TABLE.x,TABLE.y,TABLE.z)),...this.furniture];
     for(const other of (this.objects.get(obj)?.solid===false?[]:this.solids)){
       if(this.related(obj,other))continue;
       // Nur die oberste solide Gruppe verwenden (z.B. Lampe samt Schalter).
@@ -522,7 +530,7 @@ export class LabEngine {
     const b=this.bounds(obj),size=b.getSize(v()),rx=size.x/2,rz=size.z/2;
     x=clamp(x,-ROOM+.15+rx,ROOM-.15-rx);z=clamp(z,-ROOM+.15+rz,ROOM-.15-rz);
     const table=o.surface==='table'||(o.surface!=='floor'&&(preferTable||(Math.abs(x)<=TABLE.x&&Math.abs(z)<=TABLE.z)));
-    if(table){x=clamp(x,-TABLE.x+Math.min(rx,TABLE.x),TABLE.x-Math.min(rx,TABLE.x));z=clamp(z,-TABLE.z+Math.min(rz,TABLE.z),TABLE.z-Math.min(rz,TABLE.z));}
+    if(table){const extra=this.furniture.find(b=>x>=b.min.x&&x<=b.max.x&&z>=b.min.z&&z<=b.max.z);const limits=extra||new THREE.Box3(v(-TABLE.x,0,-TABLE.z),v(TABLE.x,TABLE.y,TABLE.z));const mx=Math.min(rx,(limits.max.x-limits.min.x)/2),mz=Math.min(rz,(limits.max.z-limits.min.z)/2);x=clamp(x,limits.min.x+mx,limits.max.x-mx);z=clamp(z,limits.min.z+mz,limits.max.z-mz);}
     return {x,z,y:table?TABLE.y:0};
   }
   moveHeld() {
@@ -561,7 +569,7 @@ export class LabEngine {
     if(!o||!this.withinReach(obj)||this.isRotating(obj))return false;
     // Kein Versetzen beim Loslassen: ab hier nur Schwerkraft und Kollisionen.
     const b=this.bounds(obj);
-    const overTable=b.max.x> -TABLE.x&&b.min.x<TABLE.x&&b.max.z> -TABLE.z&&b.min.z<TABLE.z;
+    const overTable=(b.max.x> -TABLE.x&&b.min.x<TABLE.x&&b.max.z> -TABLE.z&&b.min.z<TABLE.z)||this.furniture.some(f=>b.max.x>f.min.x&&b.min.x<f.max.x&&b.max.z>f.min.z&&b.min.z<f.max.z);
     if(o.surface==='table'&&!overTable||o.surface==='floor'&&overTable)return false;
     this.falling.set(obj,{velocity:0,o});return true;
   }
@@ -585,7 +593,7 @@ export class LabEngine {
     if(this.state!=='playing'||!o?.rotatable||!this.withinReach(obj)||this.isRotating(obj)||this.falling.has(obj))return false;
     // Auch ältere Aufrufer von 'away' verwenden jetzt eine feste Raumachse.
     if(mode==='away')mode='F';
-    if(!Object.hasOwn(WORLD_TURNS,mode))return false;
+    if(!Object.hasOwn(WORLD_TURNS,mode)||(o.rotationKeys&&!o.rotationKeys.includes(mode)))return false;
     const [x,y,z,sign]=WORLD_TURNS[mode];
     const worldAxis=v(x,y,z);
     const angle=THREE.MathUtils.degToRad(sign*o.rotationStep);
@@ -617,6 +625,7 @@ export class LabEngine {
       obj.quaternion.copy(obj.parent.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(world)).normalize();
     }else obj.quaternion.copy(world).normalize();
     obj.position.copy(a.position);
+    if(a.o.fixedPivot){obj.updateWorldMatrix(true,true);return;}
     const b=this.bounds(obj),c=b.getCenter(v());
     this.translateWorld(obj,v(a.center.x-c.x,a.carried?a.center.y-c.y:a.bottom-b.min.y,a.center.z-c.z));
   }

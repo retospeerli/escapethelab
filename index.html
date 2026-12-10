@@ -41,6 +41,9 @@
     #crosshair.hand, #crosshair.holding { width:27px; height:27px; }
     #captureHint { position:fixed; bottom:24px; left:50%; transform:translateX(-50%); z-index:2; max-width:90%; width:max-content; background:#111c24d9; color:white; border:1px solid #758a94; border-radius:8px; padding:10px 16px; font-size:.9rem; pointer-events:none; text-align:center; }
     #nextCode { display:block; text-align:center; letter-spacing:.15em; font:bold clamp(1.5rem,6vw,2.5rem) ui-monospace,monospace; color:var(--accent); padding:18px 8px; border:1px dashed #74aaab; border-radius:10px; user-select:all; overflow-wrap:anywhere; }
+    #numberPad { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; }
+    #numberPad button { background:#31434f; color:var(--ink); font-size:1.25rem; padding:12px; }
+    #doorCode.numeric { text-align:center; font: bold 2rem monospace; letter-spacing:.35em; }
     #over .panel { border-color:#db4b4b; }
     #taskBanner { position:fixed; z-index:3; top:16px; left:50%; transform:translateX(-50%); width:min(640px,calc(100% - 180px)); padding:12px 18px; background:#101e27e8; border:1px solid #87b2b9; border-radius:10px; box-shadow:0 8px 26px #0005; text-align:center; pointer-events:none; }
     #taskStep { display:block; font-size:.7rem; color:var(--accent); font-weight:750; letter-spacing:.12em; margin-bottom:5px; }
@@ -73,7 +76,7 @@
   <div id="blackout" aria-hidden="true"></div>
   <div id="captureHint" hidden>Ins Labor klicken, um die Maussteuerung zu aktivieren.</div>
   <aside id="taskBanner" role="status" aria-live="polite" hidden><span id="taskStep"></span><p id="taskText"></p></aside>
-  <aside id="rotationHint" hidden><strong>Objekt drehen · 90°</strong><br><kbd>Q / E</kbd> &nbsp; links / rechts (Y)<br><kbd>R / F</kbd> &nbsp; vorne / hinten (X)<br><kbd>T / G</kbd> &nbsp; seitlich links / rechts (Z)</aside>
+  <aside id="rotationHint" hidden><strong>Objekt drehen · 90°</strong><br><kbd>Q / E</kbd> &nbsp; links / rechts (Y)<br><kbd>R / F</kbd> &nbsp; vorne / hinten (X)<br><span id="rotationZ"><kbd>T / G</kbd> &nbsp; seitlich links / rechts (Z)</span></aside>
   <button id="reset" type="button" hidden title="Aktuelles Level neu starten">↻ Reset</button>
 
   <section class="overlay" id="start" aria-labelledby="startTitle">
@@ -113,8 +116,8 @@
         <li><strong>Pfeiltasten / WASD:</strong> Vorwärts, rückwärts und seitwärts gehen.</li>
         <li><strong>Linksklick:</strong> Geh nahe genug heran (max. 1,80 m), nimm den Gegenstand auf und klicke erneut zum Absetzen.</li>
         <li><strong>Klick auf einen Schalter:</strong> Gerät ein- oder ausschalten (bei beweglichen Geräten auch Rechtsklick).</li>
-        <li><strong>Q / E:</strong> Ausgewähltes Objekt horizontal um 90° drehen.</li>
-        <li><strong>R / F und T / G:</strong> Objekt um 90° nach vorne/hinten oder seitlich kippen. Warte jeweils, bis die Drehung beendet ist.</li>
+        <li><strong>Q / E:</strong> Ausgewähltes Objekt horizontal drehen (Schrittweite je nach Objekt).</li>
+        <li><strong>R / F und T / G:</strong> Objekt nach vorne/hinten oder seitlich kippen. Warte jeweils, bis die Drehung beendet ist.</li>
         <li><strong>Ausgang:</strong> Wenn die Tür offen ist, gehe selbst hindurch. Erst dann erhältst du deinen nächsten Code.</li>
         <li><strong>Mausrad:</strong> Gehaltenen Gegenstand näher heranholen oder weiter wegschieben.</li>
         <li><strong>Esc:</strong> Maus freigeben (z. B. für Reset); ins Labor klicken, um weiterzuspielen. Die Zeit läuft weiter.</li>
@@ -144,7 +147,7 @@
   </section>
   <section class="overlay" id="codeDialog" role="dialog" aria-modal="true" aria-labelledby="codeTitle" hidden>
     <div class="panel"><div class="tag">Türterminal</div><h2 id="codeTitle">Türöffner</h2>
-      <form id="doorForm" novalidate><label for="doorCode">Buchstabencode</label><input id="doorCode" autocomplete="off" spellcheck="false" maxlength="24" required><p id="doorError" class="error" role="alert"></p><button type="submit">Tür entriegeln</button><button type="button" id="doorCancel" class="secondary">Zurück ins Labor</button></form>
+      <form id="doorForm" novalidate><label id="doorLabel" for="doorCode">Buchstabencode</label><input id="doorCode" autocomplete="off" spellcheck="false" maxlength="24" required><div id="numberPad" hidden></div><p id="doorError" class="error" role="alert"></p><button type="submit">Tür entriegeln</button><button type="button" id="doorCancel" class="secondary">Zurück ins Labor</button></form>
     </div>
   </section>
   <section class="overlay" id="fatal" hidden><div class="panel"><h2>Das Labor konnte nicht geladen werden.</h2><p id="fatalText"></p><button onclick="location.reload()">Erneut laden</button></div></section>
@@ -181,28 +184,28 @@
         engine.setLevelNumber(levelNumber);
         LEVEL_BUILDERS[levelNumber](engine);
       }
-      let player = '', level = 0, activeCode = null, fadeRevision = 0;
+      let player = '', level = 0, activeCode = null, fadeRevision = 0, pendingBlack=false;
       const blackout=$('blackout');
       function clearFade(){fadeRevision++;blackout.classList.remove('black');}
       const engine = new LabEngine($('viewport'), {
         onWin: showSuccess,
         onExit: () => { $('reset').hidden=true; blackout.classList.add('black'); },
         onGameOver: () => { activeCode=null; show('over'); $('retry').focus(); },
-        onTask: (step,text) => { $('taskBanner').hidden=step===null; $('taskStep').textContent=step===null?'':step==='exit'?'AUSGANG':`TUTORIAL · ${step} / 8`; $('taskText').textContent=text; },
-        onCode: request => { activeCode=request; $('codeTitle').textContent=request.title; $('doorCode').value=''; $('doorError').textContent=''; show('codeDialog'); $('doorCode').focus(); }
+        onTask: (step,text) => { $('taskBanner').hidden=step===null; $('taskStep').textContent=step===null?'':step==='exit'?'AUSGANG':step==='lab'?'LABOR 1 · SCHATTENSPIEL':`TUTORIAL · ${step} / 8`; $('taskText').textContent=text; },
+        onCode: request => { activeCode=request; $('codeTitle').textContent=request.title; $('doorCode').value=''; $('doorError').textContent=''; $('doorLabel').textContent=request.numeric?'Vierstelliger Zahlencode':'Buchstabencode'; $('doorCode').maxLength=request.numeric?request.length:24; $('doorCode').inputMode=request.numeric?'numeric':'text'; $('doorCode').classList.toggle('numeric',!!request.numeric); $('numberPad').hidden=!request.numeric; show('codeDialog'); $('doorCode').focus(); }
       });
       // Vorschau des Raumes, ohne laufende Uhr.
       function home() {
-        clearFade(); activeCode=null; engine.stop(); engine.clearLevel(); engine.resetRoom();
+        clearFade(); pendingBlack=false; activeCode=null; engine.stop(); engine.clearLevel(); engine.resetRoom();
         $('newName').value = player;
         $('loginName').value = player;
         $('newError').textContent = $('loginError').textContent = '';
         show('start');
       }
-      function prepare(name, number) {
-        player = name; level = number;
+      function prepare(name, number, fromBlack=false) {
+        pendingBlack=fromBlack; player = name; level = number;
         $('instructionLevel').textContent = level===0?'Level 0 · Tutorial':`Labor ${level} von ${LEVEL_COUNT}`;
-        $('instructionIntro').textContent=level===0?'Lerne die Steuerung Schritt für Schritt. Das Tutorial hat kein Zeitlimit.':'Du hast pro Labor 3 Minuten Zeit. Löse das Rätsel, bevor die Zeit abläuft!';
+        $('instructionIntro').textContent=level===0?'Lerne die Steuerung Schritt für Schritt. Das Tutorial hat kein Zeitlimit.':level===1?'Finde vier Ziffern in den Schatten der Skulpturen. Station A liefert die ersten zwei, Station B die letzten zwei. Schalte die Lampen ein und richte sie aus (Q/E, R/F: 15°). Drehe die Skulpturen in 90°-Schritten. Station C könnte eine falsche Fährte sein. Du hast 3 Minuten.':'Du hast pro Labor 3 Minuten Zeit. Löse das Rätsel, bevor die Zeit abläuft!';
         show('instructions'); $('go').focus();
       }
       function startLevel(fromBlack=false) {
@@ -267,19 +270,24 @@
           prepare(name, target);
         } catch (err) { $('loginError').textContent = err.message; }
       });
-      $('doorCode').addEventListener('input',e=>{e.target.value=e.target.value.replace(/[a-z]/g,c=>c.toUpperCase());});
+      for(const key of ['1','2','3','4','5','6','7','8','9','C','0','⌫']){
+        const b=document.createElement('button');b.type='button';b.textContent=key;
+        b.addEventListener('click',()=>{if(!activeCode?.numeric)return;const input=$('doorCode');engine.audio.play('key');if(key==='C')input.value='';else if(key==='⌫')input.value=input.value.slice(0,-1);else if(input.value.length<activeCode.length)input.value+=key;input.focus();});$('numberPad').append(b);
+      }
+      $('doorCode').addEventListener('input',e=>{e.target.value=activeCode?.numeric?e.target.value.replace(/[^0-9]/g,'').slice(0,activeCode.length):e.target.value.replace(/[a-z]/g,c=>c.toUpperCase());});
       $('doorForm').addEventListener('submit',e=>{
         e.preventDefault(); if(!activeCode)return;
         if(activeCode.submit($('doorCode').value)){activeCode=null;show(null);engine.captureMouse();}
-        else {$('doorError').textContent='Falscher Code. Schau genau auf die Wand.';$('doorCode').select();}
+        else {$('doorError').textContent=activeCode.numeric?'Falscher Code. Prüfe die Schattenziffern.':'Falscher Code. Schau genau auf die Wand.';$('doorCode').select();}
       });
       function closeCode(){if(!activeCode)return;const request=activeCode;activeCode=null;show(null);request.cancel();}
       $('doorCancel').addEventListener('click',closeCode);
       document.addEventListener('keydown',e=>{if(e.key==='Escape'&&activeCode){e.preventDefault();closeCode();}});
-      $('go').addEventListener('click', startLevel);
-      $('retry').addEventListener('click', startLevel);
-      $('reset').addEventListener('click', startLevel);
-      $('next').addEventListener('click', () => { if (level < LEVEL_COUNT) { level++; startLevel(true); } });
+      $('go').addEventListener('click',()=>{const fromBlack=pendingBlack;pendingBlack=false;startLevel(fromBlack);});
+      const restart=()=>{engine.stop();if(level===1)prepare(player,level);else startLevel();};
+      $('retry').addEventListener('click',restart);
+      $('reset').addEventListener('click',restart);
+      $('next').addEventListener('click', () => { if (level < LEVEL_COUNT) { prepare(player,level+1,true); } });
       document.querySelectorAll('.home').forEach(b => b.addEventListener('click', home));
       show('start');
     } catch (err) {
