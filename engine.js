@@ -70,21 +70,18 @@ export class LabAudio {
     const t=(...args)=>this.tone(...args);
     switch(name) {
       case 'confirm': t(523,523,.10,.045,'triangle'); t(784,784,.16,.055,'triangle',.10); break;
-      case 'error': t(170,65,.28,.075,'triangle'); break;
+      case 'error': t(330,260,.13,.025,'sine'); break;
       case 'key': t(510,390,.045,.024,'square'); break;
       case 'click': t(680,200,.065,.038,'triangle'); break;
       case 'drop': t(145,45,.14,.075,'triangle'); break;
-      case 'tick': t(850,650,.045,.022); break;
-      case 'urgent': t(1250,900,.10,.04,'triangle'); break;
-      case 'alarm': t(430,940,.42,.08,'sawtooth'); break;
       case 'unlock': t(115,48,.19,.075,'triangle'); [392,523,659].forEach((f,i)=>t(f,f,.2,.045,'triangle',.13+i*.13)); break;
     }
   }
 }
 
 export class LabEngine {
-  constructor(container, {onWin=()=>{}, onExit=()=>{}, onGameOver=()=>{}, onTask=()=>{}, onCode=()=>{}}={}) {
-    this.container=container; this.onWin=onWin; this.onExit=onExit; this.onGameOver=onGameOver; this.onTask=onTask; this.onCode=onCode;
+  constructor(container, {onWin=()=>{}, onExit=()=>{}, onTask=()=>{}, onCode=()=>{}}={}) {
+    this.container=container; this.onWin=onWin; this.onExit=onExit; this.onTask=onTask; this.onCode=onCode;
     this.audio=new LabAudio(); this.scene=new THREE.Scene();
     this.scene.background=new THREE.Color(0x151d24);
     this.camera=new THREE.PerspectiveCamera(62,1,.06,70);
@@ -109,7 +106,7 @@ export class LabEngine {
     this.selectionBox=new THREE.Box3Helper(new THREE.Box3(),0x8ee7d8);
     this.selectionBox.visible=false; this.selectionBox.material.depthTest=true; this.scene.add(this.selectionBox);
     this.rotationHint=document.getElementById('rotationHint');
-    this.state='idle'; this.lastFrame=performance.now(); this.lastSecond=-1;
+    this.state='idle'; this.lastFrame=performance.now();
     this.buildRoom(); this.bindInput(); this.resetRoom();
     this.resizeObserver=new ResizeObserver(()=>this.resize());
     this.resizeObserver.observe(container); this.resize();
@@ -166,16 +163,17 @@ export class LabEngine {
     for(const y of [.6,1.8,3.05]) this.door.add(box(.17,.26,.31,trim,.08,y,.03));
     this.lockMaterial=mat(0x9a1818,{emissive:0xff2020,emissiveIntensity:1.3});
     this.door.add(box(.14,.14,.04,this.lockMaterial,doorW-.36,1.99,.25));
-    // Countdown als echte Textur auf einem 3D-Display, nicht als HUD.
+    // Ruhige Statusanzeige als echte Textur auf dem 3D-Display.
     room.add(box(2.78,.90,.24,trim,0,4.47,doorZ));
-    this.clock=textPanel(2.55,.70,(ctx,w,h,value)=>{
+    this.roomStatus=textPanel(2.55,.70,(ctx,w,h,value)=>{
       ctx.fillStyle='#0a0a0c'; ctx.fillRect(0,0,w,h);
       ctx.textAlign='center'; ctx.textBaseline='middle';
-      ctx.font=`bold ${Math.floor(h*.79)}px monospace`;
-      ctx.shadowColor='#ff2323'; ctx.shadowBlur=24; ctx.fillStyle='#ff3c3c';
-      ctx.fillText(value,w/2,h/2+4); ctx.shadowBlur=0;
+      ctx.font=`bold ${Math.floor(h*.56)}px monospace`;
+      const color=value==='ENTRIEGELT'?'#8de4b8':'#8bc9ec';
+      ctx.shadowColor=color; ctx.shadowBlur=9; ctx.fillStyle=color;
+      ctx.fillText(value,w/2,h/2,w*.92); ctx.shadowBlur=0;
     });
-    this.clock.mesh.position.set(0,4.47,doorZ+.13); room.add(this.clock.mesh);
+    this.roomStatus.mesh.position.set(0,4.47,doorZ+.13); room.add(this.roomStatus.mesh);
     this.sign=textPanel(2.55,.42,(ctx,w,h,value)=>{
       ctx.fillStyle='#17252e';ctx.fillRect(0,0,w,h);
       ctx.fillStyle='#d9e7e9';ctx.textAlign='center';ctx.textBaseline='middle';
@@ -188,10 +186,6 @@ export class LabEngine {
     main.shadow.mapSize.set(1024,1024);main.shadow.bias=-.0003;main.shadow.normalBias=.025;
     this.mainLight=main;room.add(main,main.target);
     const fill=new THREE.PointLight(0xcce5ff,55,20,1.5); fill.position.set(4,5,-4);this.fillLight=fill;room.add(fill);
-    this.alarm=new THREE.PointLight(0xff0808,0,25,1.3); this.alarm.position.set(0,5.85,-5.9); room.add(this.alarm);
-    this.alarmMaterial=mat(0x521313,{emissive:0xff0000,emissiveIntensity:.1});
-    const beacon=new THREE.Mesh(new THREE.SphereGeometry(.17,24,16),this.alarmMaterial);
-    beacon.position.set(0,5.85,doorZ+.2);room.add(beacon);
   }
 
   resize() {
@@ -206,17 +200,17 @@ export class LabEngine {
     this.camera.rotation.set(this.pitch,this.yaw,0,'YXZ');
     this.camera.updateMatrixWorld(true);
   }
-  faceDoor() {
-    this.camera.position.set(0,EYE,3.8);
-    this.yaw=0; this.pitch=.10; this.applyView();
-  }
   resetRoom() {
     this.stop(); this.resetView(); this.door.rotation.y=0; this.doorOpen=false;
     this.lockMaterial.color.setHex(0x9a1818);this.lockMaterial.emissive.setHex(0xff2020);
-    this.alarm.intensity=0;this.alarmMaterial.emissiveIntensity=.1;
-    this.clock.draw('03:00');this.sign.draw('OPTIK-LABOR');
+    this.levelNumber=null;
+    this.roomStatus.draw('BEREIT');this.sign.draw('OPTIK-LABOR');
   }
-  setLevelNumber(number) { this.levelNumber=number; this.sign.draw(number===0?'TUTORIAL':`LABOR ${number} / 5`); }
+  setLevelNumber(number) {
+    this.levelNumber=number;
+    this.sign.draw(number===0?'TUTORIAL':`LABOR ${number} / 5`);
+    this.roomStatus.draw(number===0?'TUTORIAL':`LABOR ${String(number).padStart(2,'0')}`);
+  }
   setTask(step,text) { this.onTask(step,text); }
   select(obj) {
     this.selected=this.objects.get(obj)?.rotatable?obj:null;
@@ -673,32 +667,21 @@ export class LabEngine {
     obj.updateWorldMatrix(true,true);
   }
 
-  start(seconds=180) {
-    this.state='playing';this.lastSecond=-1;this.dialogOpen=false;
+  start() {
+    this.state='playing';this.dialogOpen=false;
     this.motion={forward:0,back:0,left:0,right:0,look:0};
-    this.deadline=seconds===null?null:performance.now()+seconds*1000;
-    if(seconds===null)this.clock.draw('ÜBEN');this.updateTimer(performance.now());
+    this.lastFrame=performance.now();
     this.syncHUD();this.captureMouse();
   }
   stop() {
-    this.state='idle';this.dialogOpen=false;this.cancelPointer();this.releaseMouse();this.falling.clear();this.rotations.clear();this.deadline=0;
-    this.transitionAt=0;this.lastAlarm=-Infinity;
-  }
-  updateTimer(now) {
-    if(this.state!=='playing'||this.deadline===null)return;
-    const remaining=Math.max(0,Math.ceil((this.deadline-now)/1000));
-    if(remaining!==this.lastSecond){
-      this.clock.draw(`${String(Math.floor(remaining/60)).padStart(2,'0')}:${String(remaining%60).padStart(2,'0')}`);
-      if(this.lastSecond!==-1&&remaining>0)this.audio.play(remaining<=15?'urgent':'tick');
-      this.lastSecond=remaining;
-    }
-    if(now>=this.deadline)this.gameOver(now);
+    this.state='idle';this.dialogOpen=false;this.cancelPointer();this.releaseMouse();this.falling.clear();this.rotations.clear();
+    this.transitionAt=0;
   }
   completeLevel() {
     if(this.state!=='playing')return false;
-    const now=performance.now();if(this.deadline!==null&&now>=this.deadline){this.gameOver(now);return false;}
-    // Rätsel gelöst: Uhr anhalten, Tür öffnen, Spieler bleibt in Kontrolle.
-    this.state='escaping';this.deadline=null;
+    const now=performance.now();
+    // Rätsel gelöst: Tür öffnen, Spieler bleibt in Kontrolle.
+    this.state='escaping';this.roomStatus.draw('ENTRIEGELT');
     if(this.held&&!this.isRotating(this.held)){const obj=this.held;this.held=null;this.falling.set(obj,{velocity:0,o:this.objects.get(obj)});}
     this.select(null);this.crosshair?.classList.remove('hand','holding','distant');this.setReachHint();
     this.lockMaterial.color.setHex(0x16b96a);this.lockMaterial.emissive.setHex(0x1dff87);
@@ -710,15 +693,9 @@ export class LabEngine {
     this.state='transitioning';this.transitionAt=performance.now();this.cancelPointer();this.releaseMouse();
     this.setTask(null,'');this.onExit();
   }
-  gameOver(now=performance.now()) {
-    if(this.state!=='playing')return;
-    this.state='losing';this.clock.draw('00:00');this.cancelPointer();this.releaseMouse();this.falling.clear();this.rotations.clear();this.faceDoor();
-    this.transitionAt=now;this.lastAlarm=-Infinity;
-  }
   frame(now) {
     const elapsed=Math.max(0,(now-this.lastFrame)/1000);
     const dt=clamp(elapsed,0,.05);this.lastFrame=now;
-    if(this.state==='playing')this.updateTimer(now);
     if(this.canMove&&this.locked)this.movePlayer(dt);
     if(this.state==='playing'||this.state==='escaping')this.updateRotations(elapsed);
     if(this.state==='playing'){
@@ -735,11 +712,6 @@ export class LabEngine {
       this.updateCrosshair();
     }
     if(this.state==='transitioning'&&now-this.transitionAt>=FADE_MS){this.state='won';this.onWin();}
-    if(this.state==='losing'||this.state==='lost'){
-      const pulse=.5+.5*Math.sin(now*.012);this.alarm.intensity=35+150*pulse;this.alarmMaterial.emissiveIntensity=.4+4*pulse;
-      if(this.state==='losing'&&now-this.lastAlarm>530){this.audio.play('alarm');this.lastAlarm=now;}
-      if(this.state==='losing'&&now-this.transitionAt>=1450){this.state='lost';this.onGameOver();}
-    }
     this.renderer.render(this.scene,this.camera);
   }
 }

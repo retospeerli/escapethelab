@@ -44,8 +44,7 @@
     #numberPad { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; }
     #numberPad button { background:#31434f; color:var(--ink); font-size:1.25rem; padding:12px; }
     #doorCode.numeric { text-align:center; font: bold 2rem monospace; letter-spacing:.35em; }
-    #over .panel { border-color:#db4b4b; }
-    #taskBanner { position:fixed; z-index:3; top:16px; left:50%; transform:translateX(-50%); width:min(640px,calc(100% - 180px)); padding:12px 18px; background:#101e27e8; border:1px solid #87b2b9; border-radius:10px; box-shadow:0 8px 26px #0005; text-align:center; pointer-events:none; }
+    #taskBanner { position:fixed; z-index:3; top:16px; left:50%; transform:translateX(-50%); width:min(640px,calc(100% - 360px)); padding:12px 18px; background:#101e27e8; border:1px solid #87b2b9; border-radius:10px; box-shadow:0 8px 26px #0005; text-align:center; pointer-events:none; }
     #taskStep { display:block; font-size:.7rem; color:var(--accent); font-weight:750; letter-spacing:.12em; margin-bottom:5px; }
     #taskText { margin:0; line-height:1.35; font-size:clamp(.85rem,2vw,1.12rem); font-weight:600; }
     #rotationHint { position:fixed; z-index:3; bottom:16px; left:16px; padding:9px 12px; border-radius:8px; border:1px solid #72898d75; background:#10212bd9; color:#d8e8eb; font-size:.78rem; line-height:1.65; pointer-events:none; }
@@ -56,6 +55,7 @@
     #blackout.black { opacity:1; }
     #success { background:#000; backdrop-filter:none; }
     #fatal { background:#10171d; }
+    @media (max-width:760px) { #taskBanner { top:58px; width:calc(100% - 24px); } }
     @media (max-width:620px) { .forms { grid-template-columns:1fr; } }
   </style>
   <!-- Feste Three.js-Version; die Ego-Steuerung ist in engine.js implementiert. -->
@@ -77,13 +77,13 @@
   <div id="captureHint" hidden>Ins Labor klicken, um die Maussteuerung zu aktivieren.</div>
   <aside id="taskBanner" role="status" aria-live="polite" hidden><span id="taskStep"></span><p id="taskText"></p></aside>
   <aside id="rotationHint" hidden><strong>Objekt drehen · 90°</strong><br><kbd>Q / E</kbd> &nbsp; links / rechts (Y)<br><kbd>R / F</kbd> &nbsp; vorne / hinten (X)<br><span id="rotationZ"><kbd>T / G</kbd> &nbsp; seitlich links / rechts (Z)</span></aside>
-  <button id="reset" type="button" hidden title="Aktuelles Level neu starten">↻ Reset</button>
+  <button id="reset" type="button" hidden title="Gegenstände und Versuchsanordnung zurücksetzen">↻ Raum zurücksetzen</button>
 
   <section class="overlay" id="start" aria-labelledby="startTitle">
     <div class="panel start-panel">
-      <div class="tag">Escape Room · Tutorial + 5 Labore</div>
+      <div class="tag">Forschungslabor · Tutorial + 5 Labore</div>
       <h1 id="startTitle">Das verrückte<br>Optik-Labor</h1>
-      <p class="muted">Lerne zuerst die Steuerung im Tutorial. Danach warten fünf Rätsel-Labore auf dich.</p>
+      <p class="muted">Lerne zuerst die Steuerung im Tutorial. Danach warten fünf Forschungslabore auf dich. Beobachte, experimentiere und entdecke die Gesetzmässigkeiten des Lichts in deinem eigenen Tempo.</p>
       <div class="forms">
         <form id="newForm" novalidate>
           <h2>Neues Spiel starten</h2>
@@ -109,8 +109,9 @@
   <section class="overlay" id="instructions" role="dialog" aria-modal="true" aria-labelledby="instructionTitle" hidden>
     <div class="panel">
       <div class="tag" id="instructionLevel"></div>
-      <h2 id="instructionTitle">Dein Auftrag</h2>
-      <p id="instructionIntro">Du hast pro Labor 3 Minuten Zeit. Löse das Rätsel, bevor die Zeit abläuft!</p>
+      <h2 id="instructionTitle">Dein Forschungsauftrag</h2>
+      <p id="instructionIntro">Beobachte genau, stelle Vermutungen auf und überprüfe sie durch eigene Experimente.</p>
+      <p class="muted">Nutze die Lehrtafeln und, sofern vorhanden, die Lernvideos im Raum. Verändere möglichst nur eine Sache auf einmal und beobachte, was sich dadurch verändert.</p>
       <ul>
         <li><strong>Maus:</strong> Umsehen und mit dem Fadenkreuz zielen.</li>
         <li><strong>Pfeiltasten / WASD:</strong> Vorwärts, rückwärts und seitwärts gehen.</li>
@@ -120,7 +121,7 @@
         <li><strong>R / F und T / G:</strong> Objekt nach vorne/hinten oder seitlich kippen. Warte jeweils, bis die Drehung beendet ist.</li>
         <li><strong>Ausgang:</strong> Wenn die Tür offen ist, gehe selbst hindurch. Erst dann erhältst du deinen nächsten Code.</li>
         <li><strong>Mausrad:</strong> Gehaltenen Gegenstand näher heranholen oder weiter wegschieben.</li>
-        <li><strong>Esc:</strong> Maus freigeben (z. B. für Reset); ins Labor klicken, um weiterzuspielen. Die Zeit läuft weiter.</li>
+        <li><strong>Esc:</strong> Maus freigeben, etwa für «Raum zurücksetzen». Ins Labor klicken, um weiterzuforschen.</li>
       </ul>
       <p class="muted">Notiere nach jedem Labor den neuen Code zusammen mit deinem Spielernamen und der Levelnummer.</p>
       <div class="actions"><button id="go">Los geht’s!</button><button class="secondary home">Zurück</button></div>
@@ -137,14 +138,6 @@
     </div>
   </section>
 
-  <section class="overlay" id="over" role="dialog" aria-modal="true" aria-labelledby="overTitle" hidden>
-    <div class="panel">
-      <div class="tag">Alarm · Zeit abgelaufen</div>
-      <h2 id="overTitle">Die Tür bleibt verschlossen.</h2>
-      <p>Die Zeit ist um. Starte das aktuelle Labor erneut.</p>
-      <div class="actions"><button id="retry">Labor neu starten</button><button class="secondary home">Zum Startbildschirm</button></div>
-    </div>
-  </section>
   <section class="overlay" id="codeDialog" role="dialog" aria-modal="true" aria-labelledby="codeTitle" hidden>
     <div class="panel"><div class="tag">Türterminal</div><h2 id="codeTitle">Türöffner</h2>
       <form id="doorForm" novalidate><label id="doorLabel" for="doorCode">Buchstabencode</label><input id="doorCode" autocomplete="off" spellcheck="false" maxlength="24" required><div id="numberPad" hidden></div><p id="doorError" class="error" role="alert"></p><button type="submit">Tür entriegeln</button><button type="button" id="doorCancel" class="secondary">Zurück ins Labor</button></form>
@@ -156,7 +149,7 @@
   <script type="module">
     // Die HTML-Datei enthält nur die UI und die Ablaufsteuerung.
     const $ = id => document.getElementById(id);
-    const screens = ['start','instructions','success','over','fatal','codeDialog'];
+    const screens = ['start','instructions','success','fatal','codeDialog'];
     function show(screen) {
       for (const id of screens) $(id).hidden = id !== screen;
       $('reset').hidden = screen !== null;
@@ -190,11 +183,10 @@
       const engine = new LabEngine($('viewport'), {
         onWin: showSuccess,
         onExit: () => { $('reset').hidden=true; blackout.classList.add('black'); },
-        onGameOver: () => { activeCode=null; show('over'); $('retry').focus(); },
         onTask: (step,text) => { $('taskBanner').hidden=step===null; $('taskStep').textContent=step===null?'':step==='exit'?'AUSGANG':step==='lab'?'LABOR 1 · SCHATTENSPIEL':`TUTORIAL · ${step} / 8`; $('taskText').textContent=text; },
         onCode: request => { activeCode=request; $('codeTitle').textContent=request.title; $('doorCode').value=''; $('doorError').textContent=''; $('doorLabel').textContent=request.numeric?'Vierstelliger Zahlencode':'Buchstabencode'; $('doorCode').maxLength=request.numeric?request.length:24; $('doorCode').inputMode=request.numeric?'numeric':'text'; $('doorCode').classList.toggle('numeric',!!request.numeric); $('numberPad').hidden=!request.numeric; show('codeDialog'); $('doorCode').focus(); }
       });
-      // Vorschau des Raumes, ohne laufende Uhr.
+      // Zurück zur Startseite und zum leeren Labor.
       function home() {
         clearFade(); pendingBlack=false; activeCode=null; engine.stop(); engine.clearLevel(); engine.resetRoom();
         $('newName').value = player;
@@ -205,7 +197,7 @@
       function prepare(name, number, fromBlack=false) {
         pendingBlack=fromBlack; player = name; level = number;
         $('instructionLevel').textContent = level===0?'Level 0 · Tutorial':`Labor ${level} von ${LEVEL_COUNT}`;
-        $('instructionIntro').textContent=level===0?'Lerne die Steuerung Schritt für Schritt. Das Tutorial hat kein Zeitlimit.':level===1?'Finde vier Schattenziffern: Station A liefert die ersten zwei, Station B die letzten zwei. Linksklick: Lampe aufnehmen, verschieben und erneut klicken zum Absetzen. Rechtsklick: Licht ein/aus und Lampe auswählen. Verschiebe die Lampen für einen scharfen Schatten (Ringe auf den Tischen helfen beim Kalibrieren). Q/E, R/F, T/G richten den Lampenkopf in 15°-Schritten aus; Skulpturen drehen sich in 90°-Schritten. An den anderen Stationen gibt es falsche Fährten. Du hast 3 Minuten.':'Du hast pro Labor 3 Minuten Zeit. Löse das Rätsel, bevor die Zeit abläuft!';
+        $('instructionIntro').textContent=levelModules[number].INSTRUCTIONS ?? 'Erkunde das Labor und überprüfe deine Beobachtungen durch eigene Versuche.';
         show('instructions'); $('go').focus();
       }
       function startLevel(fromBlack=false) {
@@ -215,7 +207,7 @@
           engine.audio.unlock(); activeCode=null;
           engine.stop(); engine.resetRoom();
           loadLevel(level, engine);
-          show(null); engine.start(level===0?null:180); engine.canvas.focus({preventScroll:true});
+          show(null); engine.start(); engine.canvas.focus({preventScroll:true});
           if(fromBlack===true){
             // Erst nach einem gerenderten Frame des neuen Raums aufblenden.
             requestAnimationFrame(()=>requestAnimationFrame(()=>{
@@ -228,7 +220,7 @@
         const last = level === LEVEL_COUNT;
         $('successTag').textContent = level===0?'Tutorial geschafft':`Labor ${level} von ${LEVEL_COUNT} geschafft`;
         $('successTitle').textContent = last ? 'Du hast alle Labore geschafft!' : 'Du hast das Labor verlassen!';
-        $('successText').textContent = last ? 'Das Optik-Labor ist bezwungen.' : `Dein Zugangscode für Labor ${level + 1}:`;
+        $('successText').textContent = last ? 'Du hast alle fünf Forschungslabore erfolgreich erkundet.' : `Dein Zugangscode für Labor ${level + 1}:`;
         $('codeBlock').hidden = last;
         $('nextCode').textContent = last ? '' : codeForLevel(level + 1, player);
         $('codeHint').textContent = last ? '' : `Notiere: Labor ${level + 1}, Code und Spielername ${player}.`;
@@ -278,14 +270,13 @@
       $('doorForm').addEventListener('submit',e=>{
         e.preventDefault(); if(!activeCode)return;
         if(activeCode.submit($('doorCode').value)){activeCode=null;show(null);engine.captureMouse();}
-        else {$('doorError').textContent=activeCode.numeric?'Falscher Code. Prüfe die Schattenziffern.':'Falscher Code. Schau genau auf die Wand.';$('doorCode').select();}
+        else {$('doorError').textContent=activeCode.numeric?'Der Code stimmt noch nicht. Prüfe deine Beobachtungen und versuche es erneut.':'Der Code stimmt noch nicht. Schau nochmals genau auf die Wand.';$('doorCode').select();}
       });
       function closeCode(){if(!activeCode)return;const request=activeCode;activeCode=null;show(null);request.cancel();}
       $('doorCancel').addEventListener('click',closeCode);
       document.addEventListener('keydown',e=>{if(e.key==='Escape'&&activeCode){e.preventDefault();closeCode();}});
       $('go').addEventListener('click',()=>{const fromBlack=pendingBlack;pendingBlack=false;startLevel(fromBlack);});
       const restart=()=>{engine.stop();if(level===1)prepare(player,level);else startLevel();};
-      $('retry').addEventListener('click',restart);
       $('reset').addEventListener('click',restart);
       $('next').addEventListener('click', () => { if (level < LEVEL_COUNT) { prepare(player,level+1,true); } });
       document.querySelectorAll('.home').forEach(b => b.addEventListener('click', home));

@@ -1,7 +1,9 @@
 // LABOR 1 – DAS 3D-SCHATTENSPIEL
-// Eigenständiges Modul für V5.3. Keine Codebilder: alle Schatten entstehen
+// Eigenständiges Modul für V5.4. Keine Codebilder: alle Schatten entstehen
 // durch tatsächliche, perspektivisch konstruierte 3D-Körper und SpotLights.
 import {THREE,TABLE,box,glassMaterial} from './engine.js';
+
+export const INSTRUCTIONS = "Untersuche, wie sich Schatten verändern, wenn du die Lichtquelle verschiebst oder die Skulpturen drehst. Finde vier Schattenziffern: Station A liefert die ersten zwei, Station B die letzten zwei. Nimm die Lampe per Linksklick auf und setze sie mit einem zweiten Klick ab. Schalte das Licht per Rechtsklick ein oder aus. Die Ringe auf den Tischen helfen beim Kalibrieren. Mit Q/E, R/F und T/G richtest du den Lampenkopf in 15°-Schritten aus; die Skulpturen drehen sich in 90°-Schritten. Vergleiche auch die anderen Stationen: Nicht jeder Schatten enthält einen Code.";
 const V=(x=0,y=0,z=0)=>new THREE.Vector3(x,y,z);
 const M=(color,extra={})=>new THREE.MeshStandardMaterial({color,roughness:.55,...extra});
 const Y=V(0,1,0), X=V(1,0,0), Z=V(0,0,1), FORWARD=V(0,0,-1);

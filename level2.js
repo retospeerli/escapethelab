@@ -1,10 +1,12 @@
 // Das verrückte Optik-Labor – Level 2 / Test-Szenario
 // Eigenständiges ES-Modul. Nur diese Datei bearbeiten, um das Level zu ändern.
-// Vertrag: export function buildLevel(engine). Synchron aufbauen; kein Timerstart,
-// kein Szenenreset und kein Levelwechsel hier. Das übernimmt index.html.
+// Vertrag: export function buildLevel(engine). Synchron aufbauen; kein Szenenreset
+// und kein Levelwechsel hier. Das übernimmt index.html.
 // engine.completeLevel() entriegelt die Tür; der Spieler muss selbst hinauslaufen.
-// Für laufende Logik engine.setUpdate(fn), für eigene Listener/Timer engine.setCleanup(fn).
+// Für laufende Logik engine.setUpdate(fn), für eigene Listener und Ressourcen engine.setCleanup(fn).
 import {THREE, TABLE, box, glassMaterial} from './engine.js';
+
+export const INSTRUCTIONS = "Erkunde die Gegenstände, beobachte ihre Eigenschaften und probiere verschiedene Anordnungen aus. Das aktuelle Test-Szenario lässt sich lösen, indem du den roten Würfel auf das grüne Zielfeld stellst.";
 
 const material=(color,extra={})=>new THREE.MeshStandardMaterial({color,...extra});
 

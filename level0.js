@@ -1,17 +1,19 @@
 // Das verrückte Optik-Labor – Level 0 / Tutorial
 // Eigenständiges ES-Modul. Nur diese Datei bearbeiten, um das Level zu ändern.
-// Vertrag: export function buildLevel(engine). Synchron aufbauen; kein Timerstart,
-// kein Szenenreset und kein Levelwechsel hier. Das übernimmt index.html.
+// Vertrag: export function buildLevel(engine). Synchron aufbauen; kein Szenenreset
+// und kein Levelwechsel hier. Das übernimmt index.html.
 // engine.completeLevel() entriegelt die Tür; der Spieler muss selbst hinauslaufen.
-// Für laufende Logik engine.setUpdate(fn), für eigene Listener/Timer engine.setCleanup(fn).
+// Für laufende Logik engine.setUpdate(fn), für eigene Listener und Ressourcen engine.setCleanup(fn).
 import {THREE, TABLE, box} from './engine.js';
+
+export const INSTRUCTIONS = "Lerne die Steuerung Schritt für Schritt. Probiere jede Bewegung und jede Drehung in Ruhe aus.";
 
 const material=(color,extra={})=>new THREE.MeshStandardMaterial({color,...extra});
 
 /** Tutorial: alle Prüfungen laufen über den Zustand der echten 3D-Szene. */
 export function buildLevel(engine) {
   const tasks=[
-    'Schaue dich mit der Maus um und bewege dich mit den Pfeiltasten nach vorn, hinten, links und rechts.',
+    'Schaue dich in Ruhe mit der Maus um und bewege dich mit den Pfeiltasten nach vorn, hinten, links und rechts.',
     'Gehe auf die andere Seite des Tisches.',
     'Verschiebe den Würfel per Drag-and-Drop auf das grüne Zielfeld.',
     'Klicke den Würfel an und drehe ihn viermal nach rechts (E).',
