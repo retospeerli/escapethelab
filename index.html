@@ -159,10 +159,28 @@
       $('reset').hidden = screen !== null;
     }
     try {
+      // Alle sechs Level-Module sind unabhängig. Vorladen erhält die synchrone
+      // Startsequenz (wichtig für Pointer Lock und Audio nach einem Benutzerklick).
       const [{normalizeName, validateName, codeForLevel, levelFromCode, LEVEL_COUNT},
-             {LabEngine}, {loadLevel}] = await Promise.all([
-        import('./crypto.js'), import('./engine.js'), import('./levels.js')
+             {LabEngine}, ...levelModules] = await Promise.all([
+        import('./crypto.js'), import('./engine.js'),
+        import('./level0.js'), import('./level1.js'), import('./level2.js'),
+        import('./level3.js'), import('./level4.js'), import('./level5.js')
       ]);
+      const LEVEL_BUILDERS = Object.freeze(levelModules.map((module, number) => {
+        if (typeof module.buildLevel !== 'function') {
+          throw new Error(`level${number}.js: export function buildLevel(engine) fehlt.`);
+        }
+        return module.buildLevel;
+      }));
+      function loadLevel(levelNumber, engine) {
+        if (!Number.isInteger(levelNumber) || !LEVEL_BUILDERS[levelNumber]) {
+          throw new Error(`Unbekanntes Level: ${levelNumber}`);
+        }
+        engine.clearLevel();
+        engine.setLevelNumber(levelNumber);
+        LEVEL_BUILDERS[levelNumber](engine);
+      }
       let player = '', level = 0, activeCode = null, fadeRevision = 0;
       const blackout=$('blackout');
       function clearFade(){fadeRevision++;blackout.classList.remove('black');}

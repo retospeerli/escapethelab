@@ -3,11 +3,18 @@ export { THREE };
 
 // 1 Welt-Einheit = 1 Meter. Y ist die Höhe.
 const ROOM = 8.5, CEILING = 7.5;
-export const EYE = 1.70, WALK_SPEED = 4.0, REACH = 1.80, ROTATION_MS = 280;
+export const EYE = 1.70, WALK_SPEED = 4.0, REACH = 1.80, ROTATION_MS = 250;
+const CONTACT_EPS = 1e-6;
 const PLAYER_RADIUS = .30, DOOR_W = 2.65, DOOR_H = 3.65, DOOR_Z = -ROOM+.24;
 const EXIT_Z = -ROOM-.45, FADE_MS = 1000;
 // x und z sind Halbausdehnungen: 3.80 × 1.70 m, Oberkante 0.80 m.
 export const TABLE = Object.freeze({ x: 1.90, z: .85, y: .80 });
+// Unveränderliche Raumachsen; niemals aus Kamera oder Objekt ableiten.
+const WORLD_TURNS = Object.freeze({
+  Q: Object.freeze([0,1,0, 1]), E: Object.freeze([0,1,0,-1]),
+  R: Object.freeze([1,0,0, 1]), F: Object.freeze([1,0,0,-1]),
+  T: Object.freeze([0,0,1, 1]), G: Object.freeze([0,0,1,-1])
+});
 const clamp = THREE.MathUtils.clamp;
 const v = (x=0,y=0,z=0) => new THREE.Vector3(x,y,z);
 const mat = (color, extra={}) => new THREE.MeshStandardMaterial({color, ...extra});
@@ -16,6 +23,12 @@ export function box(w,h,d,material,x=0,y=0,z=0) {
   const mesh = new THREE.Mesh(new THREE.BoxGeometry(w,h,d),material);
   mesh.position.set(x,y,z); mesh.castShadow = mesh.receiveShadow = true;
   return mesh;
+}
+
+// Sichtbares Glas; optische Strahlenrechnung ist unabhängig von der Kollisionsphysik.
+export function glassMaterial({color=0xc4e7ee, transmission=.78, roughness=.12, ior=1.5, thickness=.12}={}) {
+  return new THREE.MeshPhysicalMaterial({color, transmission:clamp(transmission,0,.98),
+    roughness, ior, thickness, metalness:0, opacity:1, transparent:false});
 }
 
 function textPanel(width,height,paint) {
@@ -90,7 +103,7 @@ export class LabEngine {
     this.captureHint=document.getElementById('captureHint');
     this.reachHint=document.getElementById('reachHint');
     this.levelRoot=new THREE.Group(); this.levelRoot.name='Level objects'; this.scene.add(this.levelRoot);
-    this.objects=new Map(); this.falling=new Map(); this.rotations=new Map(); this.ray=new THREE.Raycaster();
+    this.objects=new Map(); this.solids=new Set(); this.falling=new Map(); this.rotations=new Map(); this.ray=new THREE.Raycaster();
     this.pointer=new THREE.Vector2(0,0);
     this.selectionBox=new THREE.Box3Helper(new THREE.Box3(),0x8ee7d8);
     this.selectionBox.visible=false; this.selectionBox.material.depthTest=true; this.scene.add(this.selectionBox);
@@ -212,7 +225,14 @@ export class LabEngine {
     const visible=!!this.selected&&this.state==='playing'&&!this.dialogOpen;
     this.selectionBox.visible=visible;
     if(visible)this.selectionBox.box.copy(this.bounds(this.selected)).expandByScalar(.035);
-    if(this.rotationHint)this.rotationHint.hidden=!visible;
+    if(this.rotationHint){
+      this.rotationHint.hidden=!visible;
+      if(visible){
+        const heading=this.rotationHint.querySelector('strong');
+        const text=`Objekt drehen · ${this.objects.get(this.selected).rotationStep}°`;
+        if(heading&&heading.textContent!==text)heading.textContent=text;
+      }
+    }
   }
   requestCode({title='Türöffner',check}) {
     if(this.state!=='playing'||this.dialogOpen)return;
@@ -225,22 +245,34 @@ export class LabEngine {
   }
 
   // Öffentliche Level-Schnittstelle. Objektursprung am Boden des Objekts.
-  add(object) { this.levelRoot.add(object);return object; }
+  // Statische Gegenstände sind standardmässig solide. Bodenmarkierungen und
+  // Lichtstrahlen ausdrücklich mit {solid:false} hinzufügen.
+  add(object,{solid=true}={}) {
+    this.levelRoot.add(object);
+    if(solid)this.solids.add(object);else this.solids.delete(object);
+    return object;
+  }
   register(object, options={}) {
     let ancestor=object;
     while(ancestor&&ancestor!==this.levelRoot)ancestor=ancestor.parent;
     if(!ancestor)this.levelRoot.add(object);
     const o={draggable:false,rotatable:false,interactive:false,radius:.2,
-      lift:.24,surface:'both',
+      lift:.24,surface:'both',rotationStep:90,solid:true,lightTransmission:0,
       onClick:null,onDrop:null,onRotate:null,...options};
-    this.objects.set(object,o);return object;
+    // Winkel in Grad. Unter 180°, damit Slerp eindeutig dem befohlenen Drehsinn folgt.
+    if(o.rotatable&&(!Number.isFinite(o.rotationStep)||o.rotationStep<=0||o.rotationStep>=180)){
+      throw new RangeError('rotationStep muss in Grad angegeben werden: 0 < rotationStep < 180');
+    }
+    this.objects.set(object,o);
+    if(o.solid)this.solids.add(object);else this.solids.delete(object);
+    return object;
   }
   setUpdate(fn) { this.levelUpdate=fn; }
   setCleanup(fn) { this.levelCleanup=fn; }
   clearLevel() {
     this.cancelPointer(); this.falling.clear(); this.rotations.clear(); this.setTask(null,'');
     this.levelCleanup?.();this.levelCleanup=null;this.levelUpdate=null;
-    this.objects.clear();
+    this.objects.clear();this.solids.clear();
     const geometries=new Set(),materials=new Set(),textures=new Set();
     this.levelRoot.traverse(o=>{
       if(o.geometry)geometries.add(o.geometry);
@@ -297,6 +329,7 @@ export class LabEngine {
     const r=v(Math.cos(this.yaw),0,-Math.sin(this.yaw));
     const step=f.clone().multiplyScalar(forward).addScaledVector(r,strafe).normalize().multiplyScalar(WALK_SPEED*dt);
     const pos=this.camera.position, before=pos.clone(), edge=ROOM-.14-PLAYER_RADIUS;
+    // Ausschliesslich Raum und Tisch blockieren den Spieler, niemals Level-Gegenstände.
     const blocked=(x,z)=>{
       if(Math.abs(x)<TABLE.x+PLAYER_RADIUS&&Math.abs(z)<TABLE.z+PLAYER_RADIUS)return true;
       const gateHalf=DOOR_W/2-.12-PLAYER_RADIUS;
@@ -383,7 +416,7 @@ export class LabEngine {
         e.preventDefault();this.keys.add(e.code);return;
       }
       if(this.state!=='playing')return;
-      const rotations={KeyQ:'Q',KeyE:'E',KeyR:'R',KeyF:'F',KeyT:'T',KeyG:'G',Space:'E',ControlLeft:'away',ControlRight:'away'};
+      const rotations={KeyQ:'Q',KeyE:'E',KeyR:'R',KeyF:'F',KeyT:'T',KeyG:'G',Space:'E',ControlLeft:'F',ControlRight:'F'};
       if(rotations[e.code]){
         e.preventDefault();if(e.repeat)return;
         const selected=this.withinReach(this.selected)?this.selected:null;
@@ -433,23 +466,67 @@ export class LabEngine {
     }
     return null;
   }
-  placement(obj,o,x,z,preferTable=false) {
-    const b=this.bounds(obj),size=b.getSize(v());
-    const rx=Math.max(.05,size.x/2),rz=Math.max(.05,size.z/2);
-    x=clamp(x,-ROOM+.15+rx,ROOM-.15-rx);z=clamp(z,-ROOM+.15+rz,ROOM-.15-rz);
-    let table=o.surface==='table'||(o.surface!=='floor'&&(preferTable||(Math.abs(x)<=TABLE.x&&Math.abs(z)<=TABLE.z)));
-    if(table){
-      x=clamp(x,-TABLE.x+Math.min(rx,TABLE.x),TABLE.x-Math.min(rx,TABLE.x));
-      z=clamp(z,-TABLE.z+Math.min(rz,TABLE.z),TABLE.z-Math.min(rz,TABLE.z));
-    } else if(Math.abs(x)<TABLE.x+rx&&Math.abs(z)<TABLE.z+rz){
-      // Do not let an object fall through the side of the tabletop.
-      if(TABLE.x+rx-Math.abs(x)<TABLE.z+rz-Math.abs(z))x=(Math.sign(x)||1)*(TABLE.x+rx);
-      else z=(Math.sign(z)||1)*(TABLE.z+rz);
+  // Konservative AABB-Kollisionen: Sichtmaterial und Physik sind unabhängig.
+  // Berührung ist erlaubt, eine positive Überlappung in allen drei Achsen nicht.
+  overlaps(a,b) {
+    return ['x','y','z'].every(k=>a.max[k]>b.min[k]+CONTACT_EPS&&a.min[k]<b.max[k]-CONTACT_EPS);
+  }
+  related(a,b) {
+    for(let n=a;n;n=n.parent)if(n===b)return true;
+    for(let n=b;n;n=n.parent)if(n===a)return true;
+    return false;
+  }
+  obstacles(obj) {
+    const list=[new THREE.Box3(v(-TABLE.x,0,-TABLE.z),v(TABLE.x,TABLE.y,TABLE.z))];
+    for(const other of (this.objects.get(obj)?.solid===false?[]:this.solids)){
+      if(this.related(obj,other))continue;
+      // Nur die oberste solide Gruppe verwenden (z.B. Lampe samt Schalter).
+      let nested=false;
+      for(let n=other.parent;n;n=n.parent)if(this.solids.has(n)&&!this.related(obj,n)){nested=true;break;}
+      if(nested)continue;
+      const b=this.rotations.get(other)?.reserve||this.bounds(other);
+      if(!b.isEmpty())list.push(b);
     }
+    return list;
+  }
+  roomLimits() {return new THREE.Box3(v(-ROOM+.15,0,-ROOM+.15),v(ROOM-.15,CEILING-.15,ROOM-.15));}
+  validBounds(b,obstacles) {
+    const room=this.roomLimits();
+    return ['x','y','z'].every(k=>b.min[k]>=room.min[k]-CONTACT_EPS&&b.max[k]<=room.max[k]+CONTACT_EPS)
+      &&!obstacles.some(other=>this.overlaps(b,other));
+  }
+  // Swept AABB je Achse: auch grosse Bewegungen können kein Hindernis überspringen.
+  moveSolid(obj,delta) {
+    const b=this.bounds(obj), obstacles=this.obstacles(obj), room=this.roomLimits(), moved=v();
+    const axes=delta.y>0?['y','x','z']:['x','z','y'];
+    for(const axis of axes){
+      const amount=delta[axis];if(Math.abs(amount)<CONTACT_EPS)continue;
+      let d=amount>0?Math.min(amount,Math.max(0,room.max[axis]-b.max[axis])):
+        Math.max(amount,Math.min(0,room.min[axis]-b.min[axis]));
+      for(const other of obstacles){
+        const lateral=['x','y','z'].filter(k=>k!==axis);
+        if(!lateral.every(k=>b.max[k]>other.min[k]+CONTACT_EPS&&b.min[k]<other.max[k]-CONTACT_EPS))continue;
+        if(d>0&&b.max[axis]<=other.min[axis]+CONTACT_EPS)d=Math.min(d,Math.max(0,other.min[axis]-b.max[axis]));
+        else if(d<0&&b.min[axis]>=other.max[axis]-CONTACT_EPS)d=Math.max(d,Math.min(0,other.max[axis]-b.min[axis]));
+        else if(this.overlaps(b,other)){
+          // Bei fehlerhaft platzierten Startobjekten nur Bewegung aus der Überlappung zulassen.
+          const bc=(b.min[axis]+b.max[axis])/2,oc=(other.min[axis]+other.max[axis])/2;
+          if((bc-oc)*d<=0)d=0;
+        }
+      }
+      if(d){const shift=v();shift[axis]=d;this.translateWorld(obj,shift);b.translate(shift);moved[axis]=d;}
+    }
+    return moved;
+  }
+  placement(obj,o,x,z,preferTable=false) {
+    const b=this.bounds(obj),size=b.getSize(v()),rx=size.x/2,rz=size.z/2;
+    x=clamp(x,-ROOM+.15+rx,ROOM-.15-rx);z=clamp(z,-ROOM+.15+rz,ROOM-.15-rz);
+    const table=o.surface==='table'||(o.surface!=='floor'&&(preferTable||(Math.abs(x)<=TABLE.x&&Math.abs(z)<=TABLE.z)));
+    if(table){x=clamp(x,-TABLE.x+Math.min(rx,TABLE.x),TABLE.x-Math.min(rx,TABLE.x));z=clamp(z,-TABLE.z+Math.min(rz,TABLE.z),TABLE.z-Math.min(rz,TABLE.z));}
     return {x,z,y:table?TABLE.y:0};
   }
   moveHeld() {
-    const obj=this.held;if(!obj)return;
+    const obj=this.held;if(!obj||this.isRotating(obj))return;
     const o=this.objects.get(obj);if(!o)return;
     this.setRay();const b=this.bounds(obj),center=b.getCenter(v()),size=b.getSize(v());
     let desired=this.ray.ray.at(this.carryDistance,v());
@@ -471,8 +548,9 @@ export class LabEngine {
       if(horizontal>maxXZ&&horizontal>0){offset.x*=maxXZ/horizontal;offset.z*=maxXZ/horizontal;}
       desired.copy(eye).add(offset);
     }
-    obj.position.add(desired.sub(center));
-    obj.updateWorldMatrix(true,true);
+    this.moveSolid(obj,desired.sub(center));
+    // Ein an einem Hindernis hängen gebliebenes Objekt nicht aus der Ferne festhalten.
+    if(!this.withinReach(obj)){this.held=null;this.falling.set(obj,{velocity:0,o});return;}
     o.onMove?.(obj,this);
   }
   cancelPointer() {
@@ -481,50 +559,80 @@ export class LabEngine {
   }
   drop(obj,o) {
     if(!o||!this.withinReach(obj)||this.isRotating(obj))return false;
-    const b=this.bounds(obj),center=b.getCenter(v());
-    const p=this.placement(obj,o,center.x,center.z);
-    // Kein Ablegen durch Fernversetzen auf eine erzwungene Ablagefläche.
-    const finalBounds=b.clone().translate(v(p.x-center.x,p.y-b.min.y,p.z-center.z));
-    if(finalBounds.distanceToPoint(this.camera.position)>REACH)return false;
-    obj.position.x+=p.x-center.x;obj.position.z+=p.z-center.z;
-    // Rotation may move the bottom below/above the object's origin.
-    // Land using the bounding box, not the origin.
-    const y=obj.position.y+p.y-b.min.y;
-    obj.position.y=Math.max(obj.position.y,y);
-    this.falling.set(obj,{y,velocity:0,o});return true;
+    // Kein Versetzen beim Loslassen: ab hier nur Schwerkraft und Kollisionen.
+    const b=this.bounds(obj);
+    const overTable=b.max.x> -TABLE.x&&b.min.x<TABLE.x&&b.max.z> -TABLE.z&&b.min.z<TABLE.z;
+    if(o.surface==='table'&&!overTable||o.surface==='floor'&&overTable)return false;
+    this.falling.set(obj,{velocity:0,o});return true;
+  }
+  updateGravity(dt) {
+    if(dt<=0)return;
+    for(const [obj,o] of this.objects){
+      if(!o.draggable||obj===this.held||this.isRotating(obj))continue;
+      const f=this.falling.get(obj)||{velocity:0,o};
+      f.velocity+=9.81*dt;
+      const distance=f.velocity*dt;
+      const moved=this.moveSolid(obj,v(0,-distance,0));
+      if(-moved.y<distance-CONTACT_EPS){
+        if(this.falling.delete(obj)){
+          this.audio.play('drop');if(this.state==='playing')o.onDrop?.(obj,this);
+        }
+      }else this.falling.set(obj,f);
+    }
   }
   rotate(obj,mode) {
     const o=this.objects.get(obj);
     if(this.state!=='playing'||!o?.rotatable||!this.withinReach(obj)||this.isRotating(obj)||this.falling.has(obj))return false;
-    const rotations={Q:[v(0,1,0),1],E:[v(0,1,0),-1],R:[v(1,0,0),1],F:[v(1,0,0),-1],T:[v(0,0,1),1],G:[v(0,0,1),-1],away:[v(Math.cos(this.yaw),0,-Math.sin(this.yaw)),-1]};
-    const [axis,sign]=rotations[mode]||rotations.E;
-    const from=obj.quaternion.clone();
-    // Weltachse in den Koordinatenraum des Elternobjekts umrechnen.
-    if(obj.parent)axis.applyQuaternion(obj.parent.getWorldQuaternion(new THREE.Quaternion()).invert());
-    const to=new THREE.Quaternion().setFromAxisAngle(axis,sign*Math.PI/2).multiply(from).normalize();
+    // Auch ältere Aufrufer von 'away' verwenden jetzt eine feste Raumachse.
+    if(mode==='away')mode='F';
+    if(!Object.hasOwn(WORLD_TURNS,mode))return false;
+    const [x,y,z,sign]=WORLD_TURNS[mode];
+    const worldAxis=v(x,y,z);
+    const angle=THREE.MathUtils.degToRad(sign*o.rotationStep);
+    obj.updateWorldMatrix(true,false);
+    const from=obj.getWorldQuaternion(new THREE.Quaternion()).normalize();
+    // Vor-Multiplikation: neue Drehung wirkt auf die WELT-Ausrichtung.
+    const to=new THREE.Quaternion().setFromAxisAngle(worldAxis,angle).multiply(from).normalize();
     const b=this.bounds(obj);
-    this.rotations.set(obj,{from,to,elapsed:0,center:b.getCenter(v()),bottom:b.min.y,o,mode});
-    this.audio.play('click');return true;
+    const a={from,to,elapsed:0,center:b.getCenter(v()),bottom:b.min.y,o,mode,
+      carried:this.held===obj,position:obj.position.clone(),local:obj.quaternion.clone(),reserve:b.clone()};
+    const obstacles=this.obstacles(obj);
+    // Vorprüfung aller Zwischenstellungen, nicht nur der 90°-Endstellung.
+    // Der reservierte Raum verhindert, dass andere Objekte währenddessen hineinfallen.
+    const samples=Math.max(2,Math.ceil(o.rotationStep/.5));
+    let valid=true;
+    for(let i=1;i<=samples;i++){
+      this.rotationPose(obj,a,i/samples);
+      const bounds=this.bounds(obj);a.reserve.union(bounds);
+      if(!this.validBounds(bounds,obstacles)){valid=false;break;}
+    }
+    obj.position.copy(a.position);obj.quaternion.copy(a.local);obj.updateWorldMatrix(true,true);
+    if(!valid){this.audio.play('key');return false;}
+    this.rotations.set(obj,a);this.audio.play('click');return true;
+  }
+  rotationPose(obj,a,t) {
+    const world=t===1?a.to.clone():a.from.clone().slerp(a.to,t).normalize();
+    if(obj.parent){
+      obj.parent.updateWorldMatrix(true,false);
+      obj.quaternion.copy(obj.parent.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(world)).normalize();
+    }else obj.quaternion.copy(world).normalize();
+    obj.position.copy(a.position);
+    const b=this.bounds(obj),c=b.getCenter(v());
+    this.translateWorld(obj,v(a.center.x-c.x,a.carried?a.center.y-c.y:a.bottom-b.min.y,a.center.z-c.z));
   }
   updateRotations(dt) {
     for(const [obj,a] of this.rotations){
-      if(this.held===obj)a.center.copy(this.bounds(obj).getCenter(v()));
       a.elapsed+=dt*1000;
       const t=clamp(a.elapsed/ROTATION_MS,0,1), smooth=t*t*(3-2*t);
-      obj.quaternion.copy(a.from).slerp(a.to,smooth).normalize();
-      if(t===1)obj.quaternion.copy(a.to);
-      const b=this.bounds(obj), center=b.getCenter(v());
-      if(this.held!==obj){
-        // Beim Kippen bleibt die Unterkante auf der Ablage, auch zwischen den Endstellungen.
-        const p=this.placement(obj,a.o,a.center.x,a.center.z,a.bottom>=TABLE.y-.04);
-        const support=p.y===TABLE.y?Math.max(TABLE.y,a.bottom):0;
-        this.translateWorld(obj,v(p.x-center.x,support-b.min.y,p.z-center.z));
-      } else this.translateWorld(obj,a.center.clone().sub(center));
+      this.rotationPose(obj,a,smooth);
+      if(!this.validBounds(this.bounds(obj),this.obstacles(obj))){
+        obj.position.copy(a.position);obj.quaternion.copy(a.local);obj.updateWorldMatrix(true,true);
+        this.rotations.delete(obj);this.audio.play('key');continue;
+      }
       if(t===1){
         this.rotations.delete(obj);
-        // Die Level-Logik sieht erst jetzt die endgültige 90°-Orientierung.
         if(this.state==='playing')a.o.onRotate?.(obj,this,a.mode);
-        else if(this.held===obj){this.held=null;this.drop(obj,a.o);}
+        else if(this.held===obj){this.held=null;this.falling.set(obj,{velocity:0,o:a.o});}
       }
     }
   }
@@ -562,7 +670,7 @@ export class LabEngine {
     const now=performance.now();if(this.deadline!==null&&now>=this.deadline){this.gameOver(now);return false;}
     // Rätsel gelöst: Uhr anhalten, Tür öffnen, Spieler bleibt in Kontrolle.
     this.state='escaping';this.deadline=null;
-    if(this.held&&!this.isRotating(this.held)){const obj=this.held;this.held=null;this.drop(obj,this.objects.get(obj));}
+    if(this.held&&!this.isRotating(this.held)){const obj=this.held;this.held=null;this.falling.set(obj,{velocity:0,o:this.objects.get(obj)});}
     this.select(null);this.crosshair?.classList.remove('hand','holding','distant');this.setReachHint();
     this.lockMaterial.color.setHex(0x16b96a);this.lockMaterial.emissive.setHex(0x1dff87);
     this.audio.play('unlock');this.transitionAt=now;
@@ -588,12 +696,7 @@ export class LabEngine {
       if(this.locked&&!this.dialogOpen){this.moveHeld();this.updateCrosshair();}
       this.updateSelection();
     }
-    if(this.state==='playing'||this.state==='escaping'){
-      for(const [obj,f] of this.falling){
-        f.velocity+=9.81*dt;obj.position.y=Math.max(f.y,obj.position.y-f.velocity*dt);
-        if(obj.position.y<=f.y){this.falling.delete(obj);this.audio.play('drop');if(this.state==='playing')f.o.onDrop?.(obj,this);}
-      }
-    }
+    if(this.state==='playing'||this.state==='escaping')this.updateGravity(dt);
     if(this.state==='playing'&&!this.dialogOpen)this.levelUpdate?.(dt,this);
     if(this.state==='escaping'){
       const t=clamp((now-this.transitionAt)/1150,0,1),smooth=t*t*(3-2*t);
