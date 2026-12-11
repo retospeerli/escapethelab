@@ -1,7 +1,7 @@
-// Level 3 – Sonne, Erde und Mond. Eigenständiges Modul für V5.14.
+// Level 3 – Sonne, Erde und Mond. Eigenständiges Modul für V5.15.
 import {THREE,TABLE,EYE,box,glassMaterial} from './engine.js';
 import {installWallVideo} from './wall-video.js';
-export const INSTRUCTIONS='Erkunde das Planetarium. Beginne am beleuchteten Auftragsmonitor beim Eingang. Trage Schilder und Mondmodelle mit Linksklick zu den Halterungen und klicke zum Befestigen erneut. Untersuche das grosse Himmelsmodell, die Finsternisse und den Mitfahr-Modus. Löse die Forschungsaufträge in deinem Tempo; die gesammelten vier Ziffern öffnen die Tür.';
+export const INSTRUCTIONS='Erkunde das Planetarium. Beginne am beleuchteten Wandmonitor neben der Modellsteuerung. Hänge die Schilder an die Deckenhalterungen. Sortiere die Mondmodelle auf dem Wandtablar durch Aufnehmen und Tauschen; prüfe die Reihe am Knopf. Untersuche das grosse Himmelsmodell, die Finsternisse und den Mitfahr-Modus. Löse die Forschungsaufträge in deinem Tempo; die gesammelten vier Ziffern öffnen die Tür.';
 export const MEDIA=Object.freeze({videoSrc:'./assets/video3.mp4',videoTitle:'SONNE · ERDE · MOND',sky:'./textures/milkyway.jpg',constellations:'./textures/constellations.jpg',sun:'./textures/sun.jpg',earth:'./textures/earth_day.jpg',clouds:'./textures/earth_clouds.jpg',moon:'./textures/moon.jpg'});
 const PI=Math.PI,TAU=2*PI, RAD=PI/180;
 export const MODEL=Object.freeze({height:2.25,sunRadius:.36,earthRadius:.16,moonRadius:.05,earthOrbit:3.80,moonOrbit:.95,tilt:23.5*RAD,inclination:THREE.MathUtils.degToRad(14),year:365.256,earthSpin:.9972696,moonMonth:27.3217,dayPerSecond:.25});
@@ -55,7 +55,12 @@ const quiz=[
  choice('Welche Jahreszeit herrscht gleichzeitig auf der Südhalbkugel?',['Ebenfalls Winter, denn die Entfernung zur Sonne ist für beide Halbkugeln gleich.','Sommer, weil die Südhalbkugel stärker zur Sonne geneigt ist.','Herbst, weil die Erdrotation dort entgegengesetzt ist.'],1,'Die Südhalbkugel ist im Januar zur Sonne hin geneigt. Dort sind die Tage länger und die Sonne steht höher; die Jahreszeiten sind gegenüber der Nordhalbkugel umgekehrt.')]}
 ];
 export function verifyStationCode(digits,done,value){return done.length===4&&done.every(Boolean)&&typeof value==='string'&&/^\d{4}$/.test(value)&&value===digits.join('');}
-export function checkQuiz(station,answers){const items=quiz[station]?.items;if(!items||!Array.isArray(answers)||answers.length!==items.length)return {ok:false,message:'Beantworte alle Aufgaben.'};const errors=items.flatMap((item,i)=>JSON.stringify(item.correct)===JSON.stringify(answers[i])?[]:[`${i+1}. ${item.explain}`]);return {ok:!errors.length,message:errors.length?'Überprüfe deine Antworten:\n'+errors.join('\n'):'Richtig! '+items.map(item=>item.explain).join('\n')};}
+export function checkQuiz(station,answers){
+ const items=quiz[station]?.items;
+ if(!items||!Array.isArray(answers)||answers.length!==items.length||items.some((item,i)=>!item.options.some(o=>o.id===answers[i])))return {ok:false,message:'Beantworte zuerst alle Aufgaben.'};
+ const correct=items.filter((item,i)=>item.correct===answers[i]).length;
+ return {ok:correct===items.length,message:correct===items.length?'Alle Antworten richtig! '+items.map(item=>item.explain).join('\n'):`Noch nicht ganz richtig (${correct} von ${items.length} korrekt) – überprüfe deine Überlegungen anhand des Modells!`};
+}
 function shuffle(a){a=[...a];for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]];}return a;}
 function makePanel(w,h,draw){const canvas=document.createElement('canvas');canvas.width=1200;canvas.height=Math.max(100,Math.round(1200*h/w));const c=canvas.getContext('2d'),tex=new THREE.CanvasTexture(canvas);tex.colorSpace=THREE.SRGBColorSpace;const mesh=new THREE.Mesh(new THREE.PlaneGeometry(w,h),new THREE.MeshBasicMaterial({map:tex,toneMapped:false}));mesh.castShadow=mesh.receiveShadow=false;const refresh=(...args)=>{c.clearRect(0,0,canvas.width,canvas.height);draw(c,canvas.width,canvas.height,...args);tex.needsUpdate=true;};refresh();return {mesh,refresh};}
 function textPanel(w,h,text='',bg='#172b36',fg='#e9f5f5'){const p=makePanel(w,h,(c,W,H,t=text,b=bg,f=fg)=>{c.fillStyle=b;c.fillRect(0,0,W,H);c.fillStyle=f;c.font=`bold ${Math.round(H*.50)}px system-ui`;c.textAlign='center';c.textBaseline='middle';c.fillText(t,W/2,H/2,W*.94);});return p;}
@@ -161,21 +166,21 @@ function worldAt(g,x,y,z){return g.localToWorld(V(x,y,z));}
 function poseQuaternion(yaw,pitch=0){return new THREE.Quaternion().setFromEuler(new THREE.Euler(pitch,yaw,0,'YXZ'));}
 function installResearchPuzzle(engine,earthMap){
  const digits=Array.from({length:4},()=>String(Math.floor(Math.random()*10))),done=Array(4).fill(false);
- const sockets=[],pieces=[],animations=new Map(),postLights=[],seasonSlots=[],moonSlots=[],terms=[];
+ const sockets=[],pieces=[],animations=new Map(),postLights=[],seasonSlots=[],moonSlots=[],terms=[],pieceByObject=new WeakMap();
  let calendarDone=false,moonDone=false,lastStatus='';
  const metal=M(0x415561,{metalness:.5,emissive:0x192a34,emissiveIntensity:.35});
  const backing=M(0x182e3b,{emissive:0x142a36,emissiveIntensity:.45});
- // Der Bildschirm ist ein physischer CanvasTexture-Monitor auf einem Pult.
- const desk=orientGroup(V(-1.55,0,-3.0),PI/2);
- desk.add(box(.75,.09,.46,metal,0,.10,0),box(.16,1.28,.17,metal,0,.75,0),box(1.55,.99,.13,metal,0,1.66,0));
- const monitor=attachText(desk,multiPanel(1.46,.90,['FORSCHUNGSAUFTRAG']),0,1.66,.073);
- engine.addFurniture(desk,new THREE.Box3().setFromObject(desk));
+ // Flacher Wandmonitor an der Ostwand gleich neben dem Nord-Steuerfeld. Kein Bodenmöbel.
+ const desk=orientGroup(V(5.29,2.17,-3.85),-PI/2);
+ desk.add(box(2.52,2.00,.10,backing,0,-.32,-.11),box(2.42,1.22,.12,metal));
+ const monitor=attachText(desk,multiPanel(2.30,1.10,['FORSCHUNGSAUFTRAG']),0,0,.067);
+ engine.add(desk,{solid:false});
  function refreshMonitor(exit=false){
-  const placed=seasonSlots.filter(s=>s.piece).length,moonPlaced=moonSlots.filter(s=>s.piece).length;
+  const placed=seasonSlots.filter(s=>s.piece).length;
   let lines;
   if(exit)lines=['SCHRITT 4 / 4 · AUSGANG','Tür entriegelt.','Gehe durch die offene Tür.'];
-  else if(!calendarDone)lines=['SCHRITT 1 / 4 · ERDUMLAUF','Ordne 12 Monate und 4 Jahreszeiten.','Ablagetisch: nordwestlich.','Jeweils ungefähr der 21. des Monats.','Wintersonnenwende: Dezember. Folge den Pfeilen.','Befestigt: '+placed+' / 16'];
-  else if(!moonDone)lines=['SCHRITT 2 / 4 · MONDPHASEN','Setze 8 Mondmodelle in das Brett.','Brett: südöstlicher Tisch.','Beachte Sonne und Blick von der Erde.','Eingesetzt: '+moonPlaced+' / 8'];
+  else if(!calendarDone)lines=['SCHRITT 1 / 4 · ERDUMLAUF','Ordne 12 Monate und 4 Jahreszeiten.','Ablagetisch: nordwestlich. Blick nach oben.','Jeweils ungefähr der 21. des Monats.','Beobachte die Erdachse. Folge den Pfeilen.','Befestigt: '+placed+' / 16'];
+  else if(!moonDone)lines=['SCHRITT 2 / 4 · MONDPHASEN','Sortiere die 8 Monde auf dem Wandtablar.','Tablar: südöstlicher Tisch.','Links Neumond, rechts abnehmende Sichel.','Tauschen, dann Mondphasen prüfen.'];
   else if(!done.every(Boolean))lines=['SCHRITT 3 / 4 · TRANSFERQUIZ','Untersuche das Modell und löse','die drei Lernterminals im Raum.','Ziffern: '+digits.map((d,i)=>done[i]?d:'–').join('  ')];
   else lines=['SCHRITT 4 / 4 · AUSGANG','Alle Forschungsaufträge gelöst.','Türcode (Ziffer 1 bis 4):',digits.join('  '),'Gehe zum Türterminal.'];
   const key=lines.join('|');if(key!==lastStatus){monitor.refresh(lines);lastStatus=key;}
@@ -186,76 +191,98 @@ function installResearchPuzzle(engine,earthMap){
   for(const h of engine.ray.intersectObjects(engine.scene.children,true)){
    if(!h.object.isMesh||engine.related(h.object,obj))continue;
    let visible=true;for(let n=h.object;n;n=n.parent)if(!n.visible){visible=false;break;}if(!visible)continue;
-   const s=h.object.userData.mountSocket;if(!s)return null;
+   let s=null;for(let n=h.object;n&&!s;n=n.parent)s=n.userData.mountSocket||pieceByObject.get(n)?.socket;
+   if(!s)return null;
    return h.distance<=engine.interactionReach&&engine.withinReach(obj)&&s.position.distanceTo(engine.camera.position)<=engine.interactionReach+.001?s:null;
   }return null;
  }
- function registerPiece(g,kind,id){const p={g,kind,id,socket:null,locked:false};pieces.push(p);
+ function mount(p,s,arc=0){p.socket=s;s.piece=p;animations.set(p,{elapsed:0,arc,position:p.g.position.clone(),quaternion:p.g.quaternion.clone()});}
+ function registerPiece(g,kind,id){const p={g,kind,id,socket:null,origin:null,locked:false};pieces.push(p);pieceByObject.set(g,p);
   engine.register(g,{draggable:true,solid:true,rotatable:false,surface:'both',lift:.12,
    isMounted:()=>!!p.socket,
-   onGrab(){if(p.locked||animations.has(p))return false;if(p.socket){p.socket.piece=null;p.socket=null;refreshMonitor();}return true;},
-   onHeldPlace(){const s=aimedSocket(g);if(!s)return null;if(s.kind!==p.kind||s.piece||(p.kind==='moon'&&!calendarDone)||p.locked)return false;
-    p.socket=s;s.piece=p;animations.set(p,{elapsed:0,position:g.position.clone(),quaternion:g.quaternion.clone()});refreshMonitor();return true;}
+   onGrab(){if(p.locked||animations.has(p))return false;p.origin=p.socket;if(p.socket){p.socket.piece=null;p.socket=null;refreshMonitor();}return true;},
+   onCarryLost(){if(kind==='moon'&&p.origin&&!p.origin.piece){mount(p,p.origin);p.origin=null;return true;}return false;},
+   onHeldPlace(){const s=aimedSocket(g);if(!s)return kind==='moon'?false:null;
+    if(s.kind!==kind||p.locked||(kind==='moon'&&!calendarDone))return false;
+    if(s.piece){
+     if(kind!=='moon'||!p.origin||p.origin.piece||animations.has(s.piece)||s.piece.locked)return false;
+     const other=s.piece;mount(other,p.origin,.26);
+    }
+    mount(p,s);p.origin=null;
+    if(kind==='moon')boardTitle.refresh(['MONDPHASEN · NEUMOND BIS SICHEL','Reihe sortieren, danach prüfen.']);
+    refreshMonitor();return true;}
   });return p;
  }
  function lockGroup(list){for(const s of list){s.piece.locked=true;engine.objects.get(s.piece.g).draggable=false;if(s.indicator){s.indicator.color.setHex(0x31c989);s.indicator.emissive.setHex(0x32de96);s.indicator.emissiveIntensity=1.25;}}}
  function update(dt){
-  for(const [p,a] of animations){a.elapsed+=dt;const t=Math.min(1,a.elapsed/.25),u=t*t*(3-2*t);p.g.position.lerpVectors(a.position,p.socket.position,u);p.g.quaternion.slerpQuaternions(a.quaternion,p.socket.quaternion,u);if(t===1)animations.delete(p);}
-  if(!calendarDone&&seasonSlots.every(s=>s.piece?.id===s.id&&!animations.has(s.piece))){calendarDone=true;lockGroup(seasonSlots);postLights.forEach(m=>{m.color.setHex(0x42c68c);m.emissive.setHex(0x36dd90);m.emissiveIntensity=1.3;});for(const p of pieces.filter(p=>p.kind==='moon'))engine.objects.get(p.g).draggable=true;boardTitle.refresh(['MONDPHASEN · Blick von der Erde','Setze die Modelle ein. Die Sonne steht rechts.']);terms.forEach(t=>t.unlock());engine.audio.play('confirm');}
-  if(calendarDone&&!moonDone&&moonSlots.every(s=>s.piece?.id===s.id&&!animations.has(s.piece))){moonDone=true;done[0]=true;lockGroup(moonSlots);boardTitle.refresh(['RICHTIG · ALLE 8 MONDPHASEN',`ZIFFER 1: ${digits[0]}`],'#103c2b','#b8ffda');engine.audio.play('confirm');}
+  for(const [p,a] of animations){a.elapsed+=dt;const t=Math.min(1,a.elapsed/.25),u=t*t*(3-2*t);p.g.position.lerpVectors(a.position,p.socket.position,u);p.g.position.y+=Math.sin(Math.PI*t)*a.arc;p.g.quaternion.slerpQuaternions(a.quaternion,p.socket.quaternion,u);if(t===1)animations.delete(p);}
+  if(!calendarDone&&seasonSlots.every(s=>s.piece?.id===s.id&&!animations.has(s.piece))){calendarDone=true;lockGroup(seasonSlots);postLights.forEach(m=>{m.color.setHex(0x42c68c);m.emissive.setHex(0x36dd90);m.emissiveIntensity=1.3;});for(const p of pieces.filter(p=>p.kind==='moon'))engine.objects.get(p.g).draggable=true;boardTitle.refresh(['MONDPHASEN · NEUMOND BIS SICHEL','Reihe sortieren, danach prüfen.']);terms.forEach(t=>t.unlock());engine.audio.play('confirm');}
+
   refreshMonitor();
  }
- // Zwölf Pfosten auf Radius 4,60 m; Dezember, März, Juni, September
- // stehen näherungsweise am 21. des Monats an den Sonnenwenden/Äquinoktien.
+ // Zwölf von der Kuppel abgehängte Halterungen. Keine Bodenpfosten.
  for(let i=0;i<12;i++){
-  const a=i*TAU/12,x=4.60*Math.cos(a),z=-4.60*Math.sin(a),yaw=Math.atan2(-x,-z),main=i%3===0;
+  const a=i*TAU/12,x=4.50*Math.cos(a),z=-4.50*Math.sin(a),yaw=Math.atan2(-x,-z),main=i%3===0;
   const g=orientGroup(V(x,0,z),yaw),led=M(0x547c87,{emissive:0x1e5965,emissiveIntensity:.55});
-  g.add(box(.24,.06,.24,metal,0,.03,0),box(.055,main?2.12:1.55,.055,metal,0,main?1.06:.775,0),box(.12,.12,.12,led,0,main?2.15:1.58,0));postLights.push(led);
-  function holder(kind,id,y,w,h){const ind=M(0x527883,{emissive:0x294c58,emissiveIntensity:.45});g.add(box(w+.06,h+.06,.055,metal,0,y,.044));const p=attachText(g,textPanel(w,h,kind==='month'?'MONAT':'JAHRESZEIT','#233e4b','#b9dce4'),0,y,.075);g.updateMatrixWorld(true);const s=makeSocket(kind,id,p.mesh,worldAt(g,0,y,.105),poseQuaternion(yaw),ind);g.add(box(.08,.04,.025,ind,w/2+.018,y,.077));seasonSlots.push(s);}
-  holder('month',MONTH_AT(i),1.22,.46,.15);
-  if(main){holder('season',i/3,1.79,.46,.15);attachText(g,multiPanel(.80,.29,['Welche Jahreszeit hat die','Nordhalbkugel, wenn die','Erde hier steht?']),0,2.38,.05);}
-  engine.register(g,{solid:true,compoundCollider:true});
+  const top=.05+Math.sqrt(10.8**2-4.50**2),bottom=main?2.40:2.05;
+  for(const dx of [-.18,.18])g.add(box(.012,top-bottom,.012,metal,dx,(top+bottom)/2,0));
+  g.add(box(.12,.055,.055,led,0,2.16,0));postLights.push(led);
+  function holder(kind,id,y,w,h){const ind=M(0x527883,{emissive:0x294c58,emissiveIntensity:.45});g.add(box(w+.06,h+.035,.055,metal,0,y,.044));const p=attachText(g,textPanel(w,h,kind==='month'?'MONAT':'JAHRESZEIT','#233e4b','#b9dce4'),0,y,.075);g.updateMatrixWorld(true);const s=makeSocket(kind,id,p.mesh,worldAt(g,0,y,.105),poseQuaternion(yaw),ind);g.add(box(.08,.04,.025,ind,w/2+.018,y,.077));seasonSlots.push(s);}
+  holder('month',MONTH_AT(i),1.85,.46,.15);
+  if(main){holder('season',i/3,2.05,.46,.15);attachText(g,multiPanel(.80,.25,['Welche Jahreszeit hat die','Nordhalbkugel, wenn die','Erde hier steht?']),0,2.35,.05);}
+  // Dünne Träger verbinden auch die unteren Halterungen, ohne Bodenkontakt.
+  for(const dx of [-.18,.18])g.add(box(.012,bottom-1.85,.012,metal,dx,(bottom+1.85)/2,0));
+  g.traverse(o=>{if(o.isMesh)o.castShadow=false;});engine.register(g,{solid:false});
   const tangent=V(-Math.sin(a),0,-Math.cos(a));const arrow=new THREE.ArrowHelper(tangent,V(4.19*Math.cos(a),.035,-4.19*Math.sin(a)),.31,0x7bced0,.105,.09);engine.add(arrow,{solid:false});
  }
  // Ablagetisch: 16 eigenständige Schilder, zufällig gemischt.
  const storage=table(engine,-3.65,-4.65,0);storage.updateMatrixWorld(true);
  const signList=shuffle([...MONTHS.map((label,id)=>({kind:'month',id,label})),...seasonNames.map((label,id)=>({kind:'season',id,label}))]);
  signList.forEach(({kind,id,label},i)=>{const g=new THREE.Group();g.name=label;g.position.copy(worldAt(storage,-.78+(i%4)*.52,TABLE.y+.015,-.30+Math.floor(i/4)*.20));g.quaternion.copy(poseQuaternion(0,-PI/2));g.add(box(.46,.15,.03,M(kind==='month'?0x425d73:0x916e36)));attachText(g,textPanel(.45,.145,label,kind==='month'?'#23485e':'#765529','#ffffff'),0,0,.016);registerPiece(g,kind,id);});
- // Mondbrett und separate, greifbare Modelle. Die zweifarbigen Hemisphären
- // sind eine explizite didaktische Lichtdarstellung (kein zweites Sonnenlicht).
- const moonTable=table(engine,3.65,4.65,PI);moonTable.updateMatrixWorld(true);
- const board=orientGroup(worldAt(moonTable,-.49,TABLE.y,0),PI);board.add(box(1.02,.035,.82,backing,0,.0175,0));
- const boardTitle=attachText(board,multiPanel(.99,.22,['MONDPHASEN · NOCH GESPERRT','Ordne zuerst die Schilder am Erdumlauf.']),0,.19,-.40); // senkrechter Bildschirm am hinteren Rand
- const smallEarth=sphere(.083,M(0xffffff,{map:earthMap,emissive:0x101b20,emissiveIntensity:.25}));smallEarth.position.set(0,.13,0);board.add(smallEarth);
- const ring=line(Array.from({length:97},(_,i)=>V(.285*Math.cos(i*TAU/96),.038,-.285*Math.sin(i*TAU/96))),0x77a7ac,.9);board.add(ring);
- const sunDisk=new THREE.Mesh(new THREE.SphereGeometry(.047,24,16),new THREE.MeshBasicMaterial({color:0xffe7a4}));sunDisk.position.set(.445,.11,0);board.add(sunDisk);
- const sunTag=attachText(board,textPanel(.18,.09,'SONNE','#655028','#fff4b9'),.42,.04,.17);sunTag.mesh.rotation.x=-PI/2;
- for(const z of [-.13,0,.13])board.add(new THREE.ArrowHelper(V(-1,0,0),V(.46,.04,z),.095,0xffd67f,.035,.025));
- board.updateMatrixWorld(true);
+ // Wandtablar: Oberkante exakt 1,70 m, frontal zur Raumseite (-Z).
+ const moonTable=table(engine,3.65,4.65,PI);
+ const shelf=orientGroup(V(3.65,1.70,5.12),PI);
+ const shelfMat=M(0x42616c,{emissive:0x25414a,emissiveIntensity:.35});
+ shelf.add(box(2.50,.055,.36,shelfMat,0,-.0275,0),box(2.50,1.55,.10,backing,0,.025,-.28),box(2.50,.64,.045,backing,0,.24,-.18));
+ for(const x of [-1.05,1.05])shelf.add(box(.045,.23,.22,metal,x,-.14,-.06));
+ const boardTitle=attachText(shelf,multiPanel(2.38,.23,['MONDPHASEN · NOCH GESPERRT','Ordne zuerst die Decken-Tafeln.']),0,.43,-.148);
+ shelf.updateMatrixWorld(true);
  for(let i=0;i<8;i++){
-  const a=i*TAU/8,x=.285*Math.cos(a),z=-.285*Math.sin(a),yaw=Math.atan2(-x,-z);
-  const material=M(0x54828b,{emissive:0x35606b,emissiveIntensity:.7});const pad=cylinder(.077,.013,material);pad.position.set(x,.043,z);pad.castShadow=false;board.add(pad);
-  const n=attachText(board,textPanel(.105,.058,String(i+1)),x,.051,z);n.mesh.rotation.x=-PI/2;board.updateMatrixWorld(true);
-  // Das Pad und die Nummer sind zwei anklickbare Flächen derselben Halterung.
-  const s=makeSocket('moon',i,pad,worldAt(board,x,.050,z),poseQuaternion(PI+yaw),material);n.mesh.userData.mountSocket=s;moonSlots.push(s);
+  const x=-1.085+i*.31,material=M(0x54828b,{emissive:0x35606b,emissiveIntensity:.7});
+  // Nummer auf der Vorderkante, auch mit besetztem Stellplatz erreichbar.
+  const pad=box(.245,.013,.24,material,x,.0065,0);pad.castShadow=false;shelf.add(pad);
+  const n=attachText(shelf,textPanel(.24,.055,String(i+1)),x,-.027,.184);
+  shelf.updateMatrixWorld(true);
+  const s=makeSocket('moon',i,pad,worldAt(shelf,x,.013,0),poseQuaternion(PI),material);n.mesh.userData.mountSocket=s;moonSlots.push(s);
  }
- engine.register(board,{solid:true,compoundCollider:true});
- // Jedes Modell hat eine feste Vorderseite: der Pfeil auf der Basis zeigt zur Erde.
- // Die helle Hemisphäre richtet sich nach der Sonne, sobald die richtige Kugel
- // im Steckplatz sitzt; die Basis wird beim Einrasten radial ausgerichtet.
- shuffle(Array.from({length:8},(_,i)=>i)).forEach((id,j)=>{
-  const g=orientGroup(worldAt(moonTable,.15+(j%4)*.23,TABLE.y,-.20+Math.floor(j/4)*.40),PI);g.name='Mondmodell';
-  g.add(box(.145,.022,.145,metal,0,.011,0));
-  const arrow=attachText(g,textPanel(.135,.037,'ERDE ↓','#183240','#e1f4f4'),0,.024,.048);arrow.mesh.rotation.x=-PI/2;
-  const localYaw=Math.atan2(-Math.cos(id*TAU/8),Math.sin(id*TAU/8));
-  const lit=V(1,0,0).applyAxisAngle(Y,-localYaw);
-  const globe=new THREE.Group();globe.position.y=.09;globe.quaternion.setFromUnitVectors(Y,lit);
-  for(const [start,color] of [[0,0xf4eee0],[PI/2,0x17232f]]){const half=new THREE.Mesh(new THREE.SphereGeometry(.065,40,24,0,TAU,start,PI/2),new THREE.MeshBasicMaterial({color}));half.castShadow=true;globe.add(half);}g.add(globe);
-  const p=registerPiece(g,'moon',id);engine.objects.get(p.g).draggable=false;
+ engine.add(shelf,{solid:false});
+ // Nie zufällig mit einer bereits richtigen Reihenfolge beginnen.
+ let order=shuffle(Array.from({length:8},(_,i)=>i));if(order.every((id,i)=>id===i))[order[0],order[1]]=[order[1],order[0]];
+ order.forEach((id,j)=>{
+  const slot=moonSlots[j],g=orientGroup(slot.position,PI);g.name='Mondmodell';
+  g.add(box(.20,.020,.20,metal,0,.010,0));
+  // Lokale Vorderseite +Z zum Betrachter. Zunehmend rechts, abnehmend links.
+  const theta=id*TAU/8,viewTilt=5.5*RAD;
+  const lit=V(Math.sin(theta),Math.cos(theta)*Math.sin(viewTilt),-Math.cos(theta)*Math.cos(viewTilt));
+  const globe=new THREE.Group();globe.position.y=.105;globe.quaternion.setFromUnitVectors(Y,lit);
+  for(const [start,color] of [[0,0xf4eee0],[PI/2,0x202731]]){
+   const half=new THREE.Mesh(new THREE.SphereGeometry(.085,48,32,0,TAU,start,PI/2),new THREE.MeshBasicMaterial({color,toneMapped:false}));half.castShadow=false;globe.add(half);
+  }g.add(globe);
+  const p=registerPiece(g,'moon',id);p.socket=slot;slot.piece=p;engine.objects.get(g).draggable=false;
  });
+ button(engine,worldAt(shelf,0,.70,-.11),PI,'Mondphasen prüfen',()=>{
+  if(!calendarDone){boardTitle.refresh(['MONDPHASEN · NOCH GESPERRT','Ordne zuerst alle Decken-Tafeln.']);return;}
+  if(moonDone)return;
+  if(animations.size||engine.held)return;
+  if(!moonSlots.every(s=>s.piece?.id===s.id)){
+   boardTitle.refresh(['REIHENFOLGE NOCH NICHT RICHTIG','Beobachte die Mondphasen und versuche es erneut.']);engine.audio.play('error');return;
+  }
+  moonDone=true;done[0]=true;lockGroup(moonSlots);shelfMat.color.setHex(0x31c989);shelfMat.emissive.setHex(0x32de96);shelfMat.emissiveIntensity=1.1;
+  boardTitle.refresh(['RICHTIG · ALLE 8 MONDPHASEN',`ZIFFER 1: ${digits[0]}`],'#103c2b','#b8ffda');engine.audio.play('confirm');refreshMonitor();
+ },{w:1.40,h:.23});
  // Drei Transferstationen, freigegeben nach dem Kalenderauftrag.
  const stations=[{x:4.65,z:-2.9,yaw:-PI/2},{x:-4.65,z:2.7,yaw:PI/2},{x:-3.65,z:4.65,yaw:PI}];
- stations.forEach(({x,z,yaw},i)=>{table(engine,x,z,yaw);const g=orientGroup(V(x,1.14,z),yaw),led=M(0x657481,{emissive:0x36505c,emissiveIntensity:.5});g.add(box(1.13,.64,.17,metal),box(.08,.06,.025,led,.49,.25,.10));const face=attachText(g,multiPanel(1.06,.58,[`STATION ${i+2}`, 'Bitte ordne zuerst alle','Jahreszeiten und Monate','an den Bahn-Pfosten zu.']),0,0,.091);const q=quiz[i];let completed=false;
+ stations.forEach(({x,z,yaw},i)=>{table(engine,x,z,yaw);const g=orientGroup(V(x,1.14,z),yaw),led=M(0x657481,{emissive:0x36505c,emissiveIntensity:.5});g.add(box(1.13,.64,.17,metal),box(.08,.06,.025,led,.49,.25,.10));const face=attachText(g,multiPanel(1.06,.58,[`STATION ${i+2}`, 'Bitte ordne zuerst alle','Jahreszeiten und Monate','an den Deckenhalterungen zu.']),0,0,.091);const q=quiz[i];let completed=false;
   engine.register(g,{interactive:true,onClick(){if(!calendarDone)return;engine.requestQuiz({title:q.title,description:q.description,items:q.items.map(item=>({...item,options:shuffle(item.options)})),source:g,completed:completed?{ok:true,station:i+2,digit:digits[i+1],message:'Diese Station ist bereits gelöst.'}:null,check:answers=>{const result=checkQuiz(i,answers);if(result.ok){completed=true;done[i+1]=true;led.color.setHex(0x39c98b);led.emissive.setHex(0x40db9a);face.refresh([`STATION ${i+2} · GELÖST`,`ZIFFER ${i+2}: ${digits[i+1]}`],'#12382b','#b7ffdb');refreshMonitor();return {...result,station:i+2,digit:digits[i+1]};}return result;}});}});
   terms.push({unlock(){face.refresh([`STATION ${i+2}`,q.short,'ANKLICKEN · QUIZ ÖFFNEN']);}});
   const off=V(.83,0,-.08).applyAxisAngle(Y,yaw);addDecor(engine,x+off.x,z+off.z,yaw,earthMap,i);
@@ -282,8 +309,8 @@ export function buildLevel(engine){
  const clouds=sphere(MODEL.earthRadius+.003,M(0xffffff,{alphaMap:maps.clouds,transparent:true,depthWrite:false,opacity:.45}));clouds.castShadow=false;clouds.receiveShadow=true;axis.add(clouds);
  const pole=line([V(0,-.26,0),V(0,.26,0)],0x7fe6e0,1),eq=line(Array.from({length:129},(_,i)=>V((MODEL.earthRadius+.005)*Math.cos(i*TAU/128),0,(MODEL.earthRadius+.005)*Math.sin(i*TAU/128))),0xffdc81,.8);axis.add(pole,eq);const north=sphere(.011,new THREE.MeshBasicMaterial({color:0x63eee0}));north.position.y=.26;axis.add(north);engine.add(earth,{solid:false});
  const moon=new THREE.Group(),moonBall=sphere(MODEL.moonRadius,M(0xffffff,{map:maps.moon,bumpMap:maps.bump,bumpScale:.0018,roughness:1}));moonBall.castShadow=moonBall.receiveShadow=true;moon.add(moonBall);const dot=sphere(.004,new THREE.MeshBasicMaterial({color:0x79dcd8}));dot.position.z=MODEL.moonRadius+.001;moon.add(dot);engine.add(moon,{solid:false});
- engine.registerRideTarget(earth,{anchor:spin,radius:MODEL.earthRadius,name:'Erde',reach:2.20,eye:.04});
- engine.registerRideTarget(moon,{anchor:moon,radius:MODEL.moonRadius,name:'Mond',reach:2.20,eye:.04});
+ engine.registerRideTarget(earth,{anchor:spin,radius:MODEL.earthRadius,name:'Erde',reach:2.20,eye:.008,latitude:.5,longitude:0,heading:-PI/2,horizon:'earth',onEnter:()=>{observing=true;pole.visible=eq.visible=north.visible=false;updateModel();},onLeave:()=>{observing=false;pole.visible=eq.visible=north.visible=true;updateModel();}});
+ engine.registerRideTarget(moon,{anchor:moon,radius:MODEL.moonRadius,name:'Mond',reach:2.20,eye:.008,latitude:.67,longitude:23.47,heading:PI/2,initialPitch:PI/4,horizon:'moon',onEnter:()=>{observing=true;dot.visible=false;updateModel();},onLeave:()=>{observing=false;dot.visible=true;updateModel();}});
  // Ekliptik und Mondbahn in ihrer tatsächlichen gemeinsamen 3D-Referenzebene.
  const earthOrbit=line(Array.from({length:241},(_,i)=>earthPosition(i*TAU/240)),0x63aeb7,.52);engine.add(earthOrbit,{solid:false});
  const floorOrbit=line(Array.from({length:241},(_,i)=>{const p=earthPosition(i*TAU/240);p.y=.012;return p;}),0x447880,.48);engine.add(floorOrbit,{solid:false});
@@ -294,8 +321,8 @@ export function buildLevel(engine){
  const sunLabel=put(engine,textPanel(.95,.18,'SONNE'),0,.018,0);sunLabel.mesh.rotation.x=-PI/2;
  const earthLabel=put(engine,textPanel(.80,.17,'ERDBAHN'),0,.019,4.05);earthLabel.mesh.rotation.x=-PI/2;
  const yearPanel=put(engine,textPanel(2.5,.26,'MODELLZEIT'),3.65,2.39,-5.33),phasePanel=put(engine,textPanel(2.5,.26,'MONDPHASE'),3.65,2.08,-5.33);
- let a=PI/2,b=phaseAngleFor(a,2),daySpin=0,cloudSpin=0,speed=1,bright=true,lastReadout='',research=null;const seasonButtons=[];
- function updateModel(){earth.position.copy(earthPosition(a));spin.rotation.y=daySpin;clouds.rotation.y=cloudSpin;moon.position.copy(moonPosition(earth.position,b));moon.lookAt(earth.position);moonOrbit.position.copy(earth.position);const season=seasonNames[Math.floor((wrap(a)+PI/4)/(PI/2))%4],phase=phaseNames[phaseIndex(a,b)];const fraction=Math.round(100*illuminatedFraction(a,b));const {solar,lunar}=eclipseState(a,b);const eclipseName=solar!=='none'?'SONNENFINSTERNIS':lunar==='total'?'MONDFINSTERNIS · TOTAL':lunar==='partial'?'MONDFINSTERNIS · PARTIELL':'';const seasonLabel=research?.calendarDone()?season.toUpperCase():`ERDBAHN · ${Math.round(wrap(a)/RAD)}°`;const key=`${seasonLabel}|${phase}|${fraction}|${speed}|${eclipseName}`;if(lastReadout!==key){yearPanel.refresh(`${seasonLabel} · ${speed===0?'PAUSE':speed+'×'}`);phasePanel.refresh(eclipseName||`${phase} · ca. ${fraction}%`);lastReadout=key;}}
+ let a=PI/2,b=phaseAngleFor(a,2),daySpin=0,cloudSpin=0,speed=1,bright=true,lastReadout='',research=null;let observing=false;
+ function updateModel(){earth.position.copy(earthPosition(a));spin.rotation.y=daySpin;clouds.rotation.y=cloudSpin;moon.position.copy(moonPosition(earth.position,b));moon.lookAt(earth.position);moonOrbit.position.copy(earth.position);const season=seasonNames[Math.floor(wrap(a)/(PI/2))%4],phase=phaseNames[phaseIndex(a,b)];const fraction=Math.round(100*illuminatedFraction(a,b));const {solar,lunar}=eclipseState(a,b);const eclipseName=solar!=='none'?'SONNENFINSTERNIS':lunar==='total'?'MONDFINSTERNIS · TOTAL':lunar==='partial'?'MONDFINSTERNIS · PARTIELL':'';const seasonLabel=research?.calendarDone()?season.toUpperCase():`ERDBAHN · ${Math.round(wrap(a)/RAD)}°`;const key=`${seasonLabel}|${phase}|${fraction}|${speed}|${observing}|${eclipseName}`;if(lastReadout!==key){yearPanel.refresh(`${seasonLabel} · ${observing?'30 s / Erdrotation':speed===0?'PAUSE':speed+'×'}`);phasePanel.refresh(eclipseName||`${phase} · ca. ${fraction}%`);lastReadout=key;}}
  // Gemeinsames Bedienfeld an der Nordwand, neben dem Eingang.
  put(engine,textPanel(2.8,.24,'MODELL-STEUERUNG'),3.65,2.73,-5.33);
  const lightBtn=button(engine,V(3.65,1.78,-5.27),0,'RAUMLICHT AN',()=>{bright=!bright;ambient.intensity=bright?.65:.04;lightBtn.face.refresh(bright?'RAUMLICHT AN':'RAUMLICHT AUS','#164751','#a5f5d7');},{w:1.45,h:.26});
@@ -304,10 +331,6 @@ export function buildLevel(engine){
  function eclipse(kind){a=0;b=kind==='solar'?PI:0;speed=0;updateButtons();updateModel();engine.audio.play('click');}
  button(engine,V(2.98,1.10,-5.27),0,'Sonnenfinsternis ansteuern',()=>eclipse('solar'),{w:1.28,h:.25});
  button(engine,V(4.34,1.10,-5.27),0,'Mondfinsternis ansteuern',()=>eclipse('lunar'),{w:1.28,h:.25});
- put(engine,textPanel(2.85,.15,'JAHRESZEITEN · Vorwahl hält Modell an'),3.65,.83,-5.33);
- seasonNames.forEach((name,i)=>seasonButtons.push(button(engine,V(2.59+i*.71,.60,-5.27),0,['OST','NORD','WEST','SÜD'][i],()=>{const rel=b-a;a=seasonAngle(i);b=a+rel;speed=0;updateButtons();updateModel();},{w:.63,h:.20})));
- put(engine,textPanel(2.8,.25,'MONDPHASEN · Vorwahl hält Modell an'),5.33,2.27,2.8,-PI/2);
- phaseNames.forEach((name,i)=>button(engine,V(5.27,1.87-Math.floor(i/2)*.29,2.1+(i%2)*1.4),-PI/2,name,()=>{b=phaseAngleFor(a,i);speed=0;updateButtons();updateModel();},{w:1.30,h:.24}));
  updateButtons();updateModel();
  // Physische Forschungsaufträge ersetzen alle bisherigen Lehrtafeln.
  research=installResearchPuzzle(engine,earthMap);let calendarShown=false;
@@ -318,6 +341,6 @@ export function buildLevel(engine){
  for(const obj of engine.levelRoot.children)if(!beforeVideo.has(obj))obj.position.z-=3;
  engine.levelRoot.updateMatrixWorld(true);
  keypad(engine,value=>research.verify(value));
- engine.setUpdate(dt=>{research.update(dt);if(research.calendarDone()&&!calendarShown){calendarShown=true;seasonButtons.forEach((btn,i)=>btn.face.refresh(seasonNames[i]));updateModel();}if(speed===0)return;const days=dt*speed*MODEL.dayPerSecond;a=wrap(a+TAU*days/MODEL.year);b=wrap(b+TAU*days/MODEL.moonMonth);daySpin=wrap(daySpin+TAU*days/MODEL.earthSpin);cloudSpin=wrap(cloudSpin+1.025*TAU*days/MODEL.earthSpin);updateModel();});
+ engine.setUpdate(dt=>{research.update(dt);if(research.calendarDone()&&!calendarShown){calendarShown=true;updateModel();}if(speed===0&&!observing)return;const days=dt*(observing?MODEL.earthSpin/30:speed*MODEL.dayPerSecond);a=wrap(a+TAU*days/MODEL.year);b=wrap(b+TAU*days/MODEL.moonMonth);daySpin=wrap(daySpin+TAU*days/MODEL.earthSpin);cloudSpin=wrap(cloudSpin+1.025*TAU*days/MODEL.earthSpin);updateModel();});
 
 }

@@ -136,6 +136,7 @@ export class LabEngine {
     this.opticalRigs=new Set();
     this.rideTargets=new Map(); this.ride=null;
     this.rideBanner=document.getElementById('rideBanner');
+    this.rideHorizon=document.getElementById('rideHorizon');this.horizonToken=0;
     container.appendChild(this.canvas);
     this.keys=new Set(); this.selected=null; this.dialogOpen=false; this.motion={forward:0,back:0,left:0,right:0,look:0}; this.yaw=0; this.pitch=0; this.held=null;
     this.carryDistance=1.15; this.lockPending=false; this.interactionReach=REACH;
@@ -392,9 +393,9 @@ export class LabEngine {
   }
   // Mitbewegtes Bezugssystem. Der Anker muss die sichtbare Eigenrotation
   // des Himmelskörpers enthalten (Erde: spin, Mond: moon).
-  registerRideTarget(object,{anchor=object,radius,name,reach=2.20,eye=.04}={}) {
+  registerRideTarget(object,{anchor=object,radius,name,reach=2.20,eye=.04,latitude=null,longitude=0,heading=0,initialPitch=0,horizon=null,onEnter=null,onLeave=null}={}) {
     if(!Number.isFinite(radius)||radius<=0||!Number.isFinite(eye)||eye<=0)throw new RangeError('Ungültige Körpermasse');
-    this.rideTargets.set(object,{anchor,radius,name,reach,eye});
+    this.rideTargets.set(object,{anchor,radius,name,reach,eye,latitude,longitude,heading,initialPitch,horizon,onEnter,onLeave});
   }
   rideReach(hit) {
     if(!hit?.ride)return false;
@@ -406,18 +407,33 @@ export class LabEngine {
     if(this.ride||this.held||this.state!=='playing'||!this.rideReach(hit))return false;
     const target=hit.ride;
     target.anchor.updateWorldMatrix(true,false);
-    const up=target.anchor.worldToLocal(hit.point.clone()).normalize();
+    const lat=THREE.MathUtils.degToRad(target.latitude??0),lon=THREE.MathUtils.degToRad(target.longitude);
+    const up=target.latitude===null?target.anchor.worldToLocal(hit.point.clone()).normalize():v(Math.cos(lat)*Math.sin(lon),Math.sin(lat),Math.cos(lat)*Math.cos(lon));
     if(up.lengthSq()<.99)return false;
     // Tangente in Richtung Körper-Nordpol; an den Polen eine Ersatzrichtung.
     const north=v(0,1,0).addScaledVector(up,-up.y);
     if(north.lengthSq()<1e-8)north.set(0,0,1).addScaledVector(up,-up.z);
     north.normalize();
     this.ride={...target,up,north,position:this.camera.position.clone(),yaw:this.yaw,pitch:this.pitch,near:this.camera.near};
-    this.keys.clear();this.select(null);this.yaw=0;this.pitch=0;
-    this.camera.near=.001;this.camera.updateProjectionMatrix();
+    this.keys.clear();this.select(null);this.yaw=target.heading;this.pitch=target.initialPitch;
+    this.camera.near=.0008;this.camera.updateProjectionMatrix();
     this.setReachHint();this.crosshair?.classList.remove('hand','holding','distant');
     if(this.rideBanner){this.rideBanner.textContent=`Standort: ${target.name} (Mitbewegtes Bezugssystem) – LEERTASTE oder ESC: zurück ins Labor`;this.rideBanner.hidden=false;}
-    this.updateRideCamera();this.syncHUD();return true;
+    target.onEnter?.();this.showRideHorizon(target.horizon);this.updateRideCamera();this.syncHUD();return true;
+  }
+  showRideHorizon(kind) {
+    const el=this.rideHorizon,token=++this.horizonToken;if(!el)return;
+    el.hidden=!kind;el.removeAttribute('src');if(!kind)return;
+    const moon=kind==='moon';
+    const land=moon?'#77736e':'#426248',light=moon?'#a39b90':'#78936a',dark=moon?'#4c4948':'#233e33';
+    let marks='';for(let i=0;i<48;i++){
+      const x=(i*137+23)%1200,y=300+(i*73)%95,rx=12+(i*19)%48;
+      if(moon)marks+=`<ellipse cx="${x}" cy="${y}" rx="${rx}" ry="${rx*.24}" fill="${dark}" stroke="${light}" stroke-width="2" opacity=".62"/>`;
+      else marks+=`<path d="M${x} ${y}l${rx} -${8+i%12} ${rx} 12z" fill="${i%2?dark:light}" opacity=".55"/>`;
+    }
+    const svg=`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 400" preserveAspectRatio="none"><defs><linearGradient id="g" x2="0" y2="1"><stop stop-color="${light}"/><stop offset="1" stop-color="${dark}"/></linearGradient><clipPath id="c"><path d="M0 330 Q600 218 1200 330 V400 H0Z"/></clipPath></defs><g clip-path="url(#c)"><rect width="1200" height="400" fill="url(#g)"/><path d="M0 340L130 308 230 330 350 290 490 320 650 283 800 318 950 305 1200 345V400H0Z" fill="${land}"/>${marks}</g></svg>`;
+    el.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(svg);
+    const img=new Image();img.onload=()=>{if(token===this.horizonToken&&this.ride)el.src=img.src;};img.onerror=()=>{};img.src=`./textures/horizon_${kind}.png`;
   }
   updateRideCamera() {
     const r=this.ride;if(!r)return;
@@ -447,7 +463,7 @@ export class LabEngine {
   }
   leaveRide() {
     const r=this.ride;if(!r)return false;
-    this.ride=null;this.keys.clear();this.camera.near=r.near;this.camera.updateProjectionMatrix();
+    this.ride=null;r.onLeave?.();this.showRideHorizon(null);this.keys.clear();this.camera.near=r.near;this.camera.updateProjectionMatrix();
     this.camera.position.copy(r.position);this.camera.position.y=EYE;
     this.yaw=r.yaw;this.pitch=r.pitch;this.applyView();
     if(this.rideBanner){this.rideBanner.hidden=true;this.rideBanner.textContent='';}
@@ -774,7 +790,7 @@ export class LabEngine {
     }
     this.moveSolid(obj,desired.sub(center));
     // Ein an einem Hindernis hängen gebliebenes Objekt nicht aus der Ferne festhalten.
-    if(!this.withinReach(obj)){this.held=null;this.falling.set(obj,{velocity:0,o});return;}
+    if(!this.withinReach(obj)){this.held=null;if(!o.onCarryLost?.(obj,this))this.falling.set(obj,{velocity:0,o});return;}
     o.onMove?.(obj,this);
   }
   cancelPointer() {

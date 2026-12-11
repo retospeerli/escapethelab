@@ -32,6 +32,7 @@
     button.secondary { background:transparent; border-color:#657b83; color:var(--ink); }
     .actions { display:grid; gap:10px; margin-top:22px; }
     .error { min-height:1.3em; margin:0; color:#ffadad; font-size:.86rem; }
+    #rideHorizon { position:fixed; inset:0; z-index:2; width:100%; height:100%; object-fit:fill; pointer-events:none; }
     #rideBanner { position:fixed; z-index:4; top:16px; left:50%; transform:translateX(-50%); width:min(720px,calc(100% - 340px)); padding:12px 18px; background:#122632eb; border:1px solid #78b8c2; border-radius:10px; color:#e1f6f5; text-align:center; font-size:.88rem; pointer-events:none; }
     @media(max-width:760px){#rideBanner{top:58px;width:calc(100% - 24px);}}
     #reset { position:fixed; z-index:3; top:16px; right:16px; background:#0f1c24b8; color:#e0ecef; border:1px solid #7c909980; font-size:.8rem; padding:8px 12px; font-weight:500; }
@@ -64,6 +65,7 @@
     #quizDialog .quizQuestion { padding:20px; border-color:#78949e; }
     #quizDialog .quizQuestion legend { font-size:1.35rem; line-height:1.5; }
     #quizDialog .quizQuestion label { font-size:1.25rem; line-height:1.6; padding:12px; background:#233946; border-radius:8px; align-items:flex-start; }
+    #quizDialog .quizQuestion label:has(input:checked) { background:#345565; outline:2px solid #9abfc9; }
     #quizDialog .quizQuestion input { flex:none; width:1.25rem; height:1.25rem; margin-top:.32em; }
     #quizDialog .choiceExplanation { padding:12px; border-left:3px solid #84e6d3; color:#e7f3f5; }
     #quizDialog .panel, #quizDialog .panel * { cursor:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 32 32'%3E%3Cpath d='M3 29l3-10L23 2l7 7L13 26z' fill='%23ffe08a' stroke='%2316222c' stroke-width='2'/%3E%3Cpath d='M3 29l3-10 7 7z' fill='%23fff1d3' stroke='%2316222c'/%3E%3Cpath d='M23 2l7 7-4 4-7-7z' fill='%23f39c9c'/%3E%3C/svg%3E") 3 29, pointer; }
@@ -97,6 +99,7 @@
     <svg class="holdIcon" viewBox="0 0 24 24" fill="white" stroke="#16232b" stroke-width="1.25" stroke-linejoin="round"><path d="M5 12V9a2 2 0 0 1 4 0V7a2 2 0 0 1 4 0v1a2 2 0 0 1 4 0v2a2 2 0 0 1 4 0v5c0 5-3 7-7 7h-2c-3 0-5-2-6-4L3 14a2 2 0 0 1 2-2Z"/><path d="M9 9v4m4-5v5m4-3v3" fill="none"/></svg>
   </div>
   <div id="reachHint" hidden></div>
+  <img id="rideHorizon" alt="" aria-hidden="true" hidden>
   <aside id="rideBanner" role="status" aria-live="polite" hidden></aside>
   <div id="blackout" aria-hidden="true"></div>
   <div id="captureHint" hidden>Ins Labor klicken, um die Maussteuerung zu aktivieren.</div>
@@ -146,7 +149,7 @@
         <li><strong>Q / E:</strong> Ausgewähltes Objekt horizontal drehen (Schrittweite je nach Objekt).</li>
         <li><strong>R / F und T / G:</strong> Objekt nach vorne/hinten oder seitlich kippen. Warte jeweils, bis die Drehung beendet ist.</li>
         <li><strong>Ausgang:</strong> Wenn die Tür offen ist, gehe selbst hindurch. Erst dann erhältst du deinen nächsten Code.</li>
-        <li id="rideInstruction" hidden><strong>Mitfahren (Erde / Mond):</strong> Aus maximal 2,20 m anklicken. Mit Maus umsehen, WASD über die Kugeloberfläche gehen. Leertaste oder Esc führt ins Labor zurück.</li>
+        <li id="rideInstruction" hidden><strong>Mitfahren (Erde / Mond):</strong> Aus maximal 2,20 m anklicken. Mit Maus umsehen, WASD über die Kugeloberfläche gehen. Eine Erdrotation dauert beim Mitfahren 30 Sekunden. Leertaste oder Esc führt ins Labor zurück.</li>
         <li><strong>Mausrad:</strong> Gehaltenen Gegenstand näher heranholen oder weiter wegschieben.</li>
         <li><strong>Esc:</strong> Maus freigeben, etwa für «Raum zurücksetzen». Ins Labor klicken, um weiterzuforschen.</li>
       </ul>
@@ -244,9 +247,7 @@
             }
             const clear=document.createElement('button');clear.type='button';clear.className='secondary';clear.textContent='Reihenfolge zurücksetzen';clear.onclick=()=>{quizAnswers[i]=[];draw();};field.append(p,ordered,pool,clear);draw();
           }else {
-            const feedback=document.createElement('p');feedback.className='choiceExplanation';feedback.hidden=true;feedback.setAttribute('role','status');
-            for(const option of item.options){const label=document.createElement('label'),radio=document.createElement('input');radio.type='radio';radio.name=`quiz-${i}`;radio.value=option.id;radio.onchange=()=>{quizAnswers[i]=option.id;if(level===3){feedback.hidden=false;feedback.textContent=(option.id===item.correct?'Richtig. ':'Noch nicht richtig. ')+item.explain;}};label.append(radio,document.createTextNode(option.label));field.append(label);}
-            field.append(feedback);
+            for(const option of item.options){const label=document.createElement('label'),radio=document.createElement('input');radio.type='radio';radio.name=`quiz-${i}`;radio.value=option.id;radio.onchange=()=>{quizAnswers[i]=option.id;$('quizFeedback').textContent='';};label.append(radio,document.createTextNode(option.label));field.append(label);}
           }
           $('quizItems').append(field);
         });
