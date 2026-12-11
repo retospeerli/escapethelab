@@ -118,8 +118,8 @@ export class LabAudio {
 }
 
 export class LabEngine {
-  constructor(container, {onWin=()=>{}, onExit=()=>{}, onTask=()=>{}, onCode=()=>{}}={}) {
-    this.container=container; this.onWin=onWin; this.onExit=onExit; this.onTask=onTask; this.onCode=onCode;
+  constructor(container, {onWin=()=>{}, onExit=()=>{}, onTask=()=>{}, onCode=()=>{}, onQuiz=()=>{}}={}) {
+    this.container=container; this.onWin=onWin; this.onExit=onExit; this.onTask=onTask; this.onCode=onCode; this.onQuiz=onQuiz;
     this.audio=new LabAudio(); this.scene=new THREE.Scene();
     this.scene.background=new THREE.Color(0x151d24);
     this.camera=new THREE.PerspectiveCamera(62,1,.06,70);
@@ -174,7 +174,7 @@ export class LabEngine {
     room.add(box(ROOM*2,.22,.10,trim,0,.11,ROOM-.16));
     for(const sign of [-1,1])room.add(box(wing,.22,.10,trim,sign*(opening/2+wing/2),.11,-ROOM+.16));
     for(const x of [-ROOM+.16,ROOM-.16]) room.add(box(.10,.22,ROOM*2,trim,x,.11,0));
-    const lightMat=mat(0xe4faff,{emissive:0xc6f4ff,emissiveIntensity:1.3});
+    const lightMat=mat(0xe4faff,{emissive:0xc6f4ff,emissiveIntensity:1.3}); this.ceilingLightMaterial=lightMat;
     for(const z of [-3,3]) {
       room.add(box(4.7,.18,.45,trim,0,CEILING-.12,z));
       room.add(box(4.4,.09,.30,lightMat,0,CEILING-.24,z));
@@ -283,6 +283,17 @@ export class LabEngine {
     },cancel:()=>{this.dialogOpen=false;this.syncHUD();this.captureMouse();}});
   }
 
+  // Lernterminals: gleiche Interaktionsdistanz und Pointer-Lock-Logik wie Türterminal.
+  requestQuiz({title,description='',items,source,check,completed=null}) {
+    if(this.state!=='playing'||this.dialogOpen||this.held||!source||!this.withinReach(source))return;
+    this.dialogOpen=true;this.releaseMouse();this.syncHUD();
+    let open=true;
+    this.onQuiz({title,description,items,completed,submit:answers=>{
+      if(!open||!this.dialogOpen||this.state!=='playing'||!this.withinReach(source))return {ok:false,message:'Gehe wieder zum Lernterminal.'};
+      const result=check(answers);this.audio.play(result.ok?'confirm':'error');return result;
+    },cancel:()=>{if(!open)return;open=false;this.dialogOpen=false;this.syncHUD();this.captureMouse();}});
+  }
+
   // Öffentliche Level-Schnittstelle. Objektursprung am Boden des Objekts.
   // Statische Gegenstände sind standardmässig solide. Bodenmarkierungen und
   // Lichtstrahlen ausdrücklich mit {solid:false} hinzufügen.
@@ -298,8 +309,9 @@ export class LabEngine {
     this.mainTable.scale.set(width/(2*TABLE.x),1,depth/(2*TABLE.z));
     this.mainTable.updateWorldMatrix(true,true);
   }
+  setMainTableVisible(visible) { this.mainTable.visible=!!visible; }
   mainTableBounds() {const {x,z}=this.mainTableHalf;return new THREE.Box3(v(-x,0,-z),v(x,TABLE.y,z));}
-  tableSurfaces() {return [this.mainTableBounds(),...this.furniture.filter(b=>Math.abs(b.max.y-TABLE.y)<.01)];}
+  tableSurfaces() {return [...(this.mainTable.visible?[this.mainTableBounds()]:[]),...this.furniture.filter(b=>Math.abs(b.max.y-TABLE.y)<.01)];}
   addFurniture(object, bounds) {
     this.add(object,{solid:false});this.furniture.push(bounds.clone());
     this.furnitureParts.push(...this.meshBounds(object));return object;
@@ -349,7 +361,7 @@ export class LabEngine {
   clearLevel() {
     this.cancelPointer(); this.falling.clear(); this.rotations.clear(); this.setTask(null,'');
     this.levelCleanup?.();this.levelCleanup=null;this.levelUpdate=null;this.clearOptics();
-    this.objects.clear();this.solids.clear();this.furniture.length=0;this.furnitureParts.length=0;this.setMainTableSize();this.interactionReach=REACH;
+    this.objects.clear();this.solids.clear();this.furniture.length=0;this.furnitureParts.length=0;this.setMainTableSize();this.setMainTableVisible(true);this.interactionReach=REACH;
     const geometries=new Set(),materials=new Set(),textures=new Set();
     this.levelRoot.traverse(o=>{
       if(o.geometry)geometries.add(o.geometry);
@@ -409,7 +421,7 @@ export class LabEngine {
     // Ausschliesslich Raum und Tisch blockieren den Spieler, niemals Level-Gegenstände.
     const blocked=(x,z)=>{
       // Runder Spielerkörper gegen sichtbare Tischgrundrisse: keine unsichtbaren Eckquader.
-      if([this.mainTableBounds(),...this.furniture].some(b=>{
+      if([...(this.mainTable.visible?[this.mainTableBounds()]:[]),...this.furniture].some(b=>{
         const dx=x-clamp(x,b.min.x,b.max.x),dz=z-clamp(z,b.min.z,b.max.z);
         return dx*dx+dz*dz<PLAYER_RADIUS*PLAYER_RADIUS;
       }))return true;
@@ -440,6 +452,8 @@ export class LabEngine {
     // Der nächste sichtbare Mesh-Treffer entscheidet; auch entfernte Ziele erkennen.
     for(const hit of this.ray.intersectObjects(this.scene.children,true)){
       if(!hit.object.isMesh)continue;
+      let visible=true;for(let n=hit.object;n;n=n.parent)if(!n.visible){visible=false;break;}
+      if(!visible)continue;
       let node=hit.object;
       while(node){
         if(this.objects.has(node)){
@@ -573,7 +587,7 @@ export class LabEngine {
     return false;
   }
   obstacles(obj) {
-    const list=[...this.meshBounds(this.mainTable),...this.furnitureParts];
+    const list=[...(this.mainTable.visible?this.meshBounds(this.mainTable):[]),...this.furnitureParts];
     for(const other of (this.objects.get(obj)?.solid===false?[]:this.solids)){
       if(this.related(obj,other))continue;
       // Nur die oberste solide Gruppe verwenden (z.B. Lampe samt Schalter).

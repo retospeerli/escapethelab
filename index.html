@@ -56,6 +56,18 @@
     #blackout.black { opacity:1; }
     #success { background:#000; backdrop-filter:none; }
     #fatal { background:#10171d; }
+    #quizDialog .panel { width:min(100%,780px); }
+    #quizItems { display:grid; gap:14px; }
+    .quizQuestion { border:1px solid #43555d; border-radius:10px; padding:13px; margin:0; min-width:0; }
+    .quizQuestion legend { font-weight:650; padding:0 7px; color:var(--ink); }
+    .quizQuestion label { display:flex; align-items:center; gap:9px; margin:8px 0; color:var(--ink); cursor:pointer; }
+    .quizQuestion input { width:auto; accent-color:var(--accent); }
+    .quizPhasePool,.quizPhaseOrder { display:flex; gap:8px; flex-wrap:wrap; margin:12px 0; }
+    .quizPhasePool button,.quizPhaseOrder button { display:grid; justify-items:center; gap:5px; background:#263944; border:1px solid #73858b; color:var(--ink); padding:8px; min-width:95px; font-size:.8rem; }
+    .quizPhasePool svg,.quizPhaseOrder svg { width:52px; height:52px; }
+    .quizFeedback { white-space:pre-line; color:#bfe2dc; line-height:1.5; }
+    #quizReward { text-align:center; font:bold 2rem monospace; color:var(--accent); }
+
     @media (max-width:760px) { #taskBanner { top:58px; width:calc(100% - 24px); } }
     @media (max-width:620px) { .forms { grid-template-columns:1fr; } }
   </style>
@@ -145,13 +157,19 @@
       <form id="doorForm" novalidate><label id="doorLabel" for="doorCode">Buchstabencode</label><input id="doorCode" autocomplete="off" spellcheck="false" maxlength="24" required><div id="numberPad" hidden></div><p id="doorError" class="error" role="alert"></p><button type="submit">Tür entriegeln</button><button type="button" id="doorCancel" class="secondary">Zurück ins Labor</button></form>
     </div>
   </section>
+  <section class="overlay" id="quizDialog" role="dialog" aria-modal="true" aria-labelledby="quizTitle" hidden>
+    <div class="panel"><div class="tag">Forschungsstation</div><h2 id="quizTitle"></h2><p id="quizDescription"></p>
+      <div id="quizItems"></div><p id="quizFeedback" class="quizFeedback" role="status"></p><div id="quizReward" hidden></div>
+      <div class="actions"><button id="quizCheck" type="button">Antworten überprüfen</button><button id="quizClose" type="button" class="secondary">Zurück ins Labor</button></div>
+    </div>
+  </section>
   <section class="overlay" id="fatal" hidden><div class="panel"><h2>Das Labor konnte nicht geladen werden.</h2><p id="fatalText"></p><button onclick="location.reload()">Erneut laden</button></div></section>
   <noscript>Bitte aktiviere JavaScript, um das Labor zu spielen.</noscript>
 
   <script type="module">
     // Die HTML-Datei enthält nur die UI und die Ablaufsteuerung.
     const $ = id => document.getElementById(id);
-    const screens = ['start','instructions','success','fatal','codeDialog'];
+    const screens = ['start','instructions','success','fatal','codeDialog','quizDialog'];
     function show(screen) {
       for (const id of screens) $(id).hidden = id !== screen;
       $('reset').hidden = screen !== null;
@@ -179,18 +197,57 @@
         engine.setLevelNumber(levelNumber);
         LEVEL_BUILDERS[levelNumber](engine);
       }
-      let player = '', level = 0, activeCode = null, fadeRevision = 0, pendingBlack=false;
+      let player = '', level = 0, activeCode = null, activeQuiz = null, fadeRevision = 0, pendingBlack=false;
       const blackout=$('blackout');
       function clearFade(){fadeRevision++;blackout.classList.remove('black');}
       const engine = new LabEngine($('viewport'), {
         onWin: showSuccess,
         onExit: () => { $('reset').hidden=true; blackout.classList.add('black'); },
-        onTask: (step,text) => { $('taskBanner').hidden=step===null; $('taskStep').textContent=step===null?'':step==='exit'?'AUSGANG':step==='lab'?'LABOR 1 · SCHATTENSPIEL':`TUTORIAL · ${step} / 8`; $('taskText').textContent=text; },
+        onTask: (step,text) => { $('taskBanner').hidden=step===null; $('taskStep').textContent=step===null?'':step==='exit'?'AUSGANG':step==='lab'?`LABOR ${level} · FORSCHUNG`:`TUTORIAL · ${step} / 8`; $('taskText').textContent=text; },
+        onQuiz: openQuiz,
         onCode: request => { activeCode=request; $('codeTitle').textContent=request.title; $('doorCode').value=''; $('doorError').textContent=''; $('doorLabel').textContent=request.numeric?`${request.length}-stelliger Zahlencode`:'Buchstabencode'; $('doorCode').maxLength=request.numeric?request.length:24; $('doorCode').inputMode=request.numeric?'numeric':'text'; $('doorCode').classList.toggle('numeric',!!request.numeric); $('doorCode').classList.toggle('longPin',!!request.numeric&&request.length>6); $('numberPad').hidden=!request.numeric; show('codeDialog'); $('doorCode').focus(); }
       });
+      // Generische Quiz-Oberfläche. Antwortreihenfolge bleibt in der Level-Datei.
+      let quizAnswers=[];
+      function phaseIcon(fraction,waxing) {
+        const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg');svg.setAttribute('viewBox','0 0 100 100');svg.setAttribute('aria-hidden','true');
+        const circle=document.createElementNS(ns,'circle');circle.setAttribute('cx','50');circle.setAttribute('cy','50');circle.setAttribute('r','44');circle.setAttribute('fill','#18232d');circle.setAttribute('stroke','#aab8be');svg.append(circle);
+        if(fraction>0){const path=document.createElementNS(ns,'path');const rx=44*Math.abs(2*fraction-1);const sweep=waxing?1:0;const terminator=fraction>=.5?sweep:1-sweep;
+          path.setAttribute('d',fraction>=.999?'M50 6 A44 44 0 1 1 49.99 6 Z':`M50 6 A44 44 0 0 ${sweep} 50 94 A${rx} 44 0 0 ${terminator} 50 6 Z`);path.setAttribute('fill','#f2eedc');svg.append(path);}
+        return svg;
+      }
+      function openQuiz(request){
+        activeQuiz=request;quizAnswers=request.items.map(item=>item.type==='order'?[]:null);
+        $('quizTitle').textContent=request.title;$('quizDescription').textContent=request.description;
+        $('quizItems').replaceChildren();$('quizFeedback').textContent='';$('quizReward').hidden=true;$('quizCheck').hidden=false;
+        request.items.forEach((item,i)=>{
+          const field=document.createElement('fieldset');field.className='quizQuestion';const legend=document.createElement('legend');legend.textContent=item.prompt;field.append(legend);
+          if(item.type==='order'){
+            const pool=document.createElement('div'),ordered=document.createElement('div'),p=document.createElement('p');pool.className='quizPhasePool';ordered.className='quizPhaseOrder';
+            function draw(){pool.replaceChildren();ordered.replaceChildren();p.textContent=`Reihenfolge: ${quizAnswers[i].length} / ${item.options.length}`;
+              const button=(option,chosen,index)=>{const b=document.createElement('button');b.type='button';if(option.phase)b.append(phaseIcon(option.phase[0],option.phase[1]));const t=document.createElement('span');t.textContent=(chosen?`${index+1}. `:'')+option.label;b.append(t);b.addEventListener('click',()=>{if(chosen)quizAnswers[i].splice(index,1);else quizAnswers[i].push(option.id);draw();});return b;};
+              for(const option of item.options)if(!quizAnswers[i].includes(option.id))pool.append(button(option,false,0));
+              quizAnswers[i].forEach((id,j)=>ordered.append(button(item.options.find(o=>o.id===id),true,j)));
+            }
+            const clear=document.createElement('button');clear.type='button';clear.className='secondary';clear.textContent='Reihenfolge zurücksetzen';clear.onclick=()=>{quizAnswers[i]=[];draw();};field.append(p,ordered,pool,clear);draw();
+          }else for(const option of item.options){const label=document.createElement('label'),radio=document.createElement('input');radio.type='radio';radio.name=`quiz-${i}`;radio.value=option.id;radio.onchange=()=>quizAnswers[i]=option.id;label.append(radio,document.createTextNode(option.label));field.append(label);}
+          $('quizItems').append(field);
+        });
+        if(request.completed)showQuizReward(request.completed);
+        show('quizDialog');$('quizClose').focus();
+      }
+      function showQuizReward(result){$('quizFeedback').textContent=result.message||'Richtig!';$('quizReward').textContent=`Ziffer ${result.station}: ${result.digit}`;$('quizReward').hidden=false;$('quizCheck').hidden=true;$('quizItems').querySelectorAll('button,input').forEach(el=>el.disabled=true);}
+      $('quizCheck').addEventListener('click',()=>{
+        if(!activeQuiz)return;
+        if(quizAnswers.some((a,i)=>a===null||(Array.isArray(a)&&a.length!==activeQuiz.items[i].options.length))){$('quizFeedback').textContent='Beantworte zuerst alle Aufgaben.';return;}
+        const result=activeQuiz.submit(quizAnswers);if(result.ok)showQuizReward(result);else $('quizFeedback').textContent=result.message;
+      });
+      function closeQuiz(){if(!activeQuiz)return;const request=activeQuiz;activeQuiz=null;show(null);request.cancel();}
+      $('quizClose').addEventListener('click',closeQuiz);
+      document.addEventListener('keydown',e=>{if(e.key==='Escape'&&activeQuiz){e.preventDefault();closeQuiz();}});
       // Zurück zur Startseite und zum leeren Labor.
       function home() {
-        clearFade(); pendingBlack=false; activeCode=null; engine.stop(); engine.clearLevel(); engine.resetRoom();
+        clearFade(); pendingBlack=false; activeCode=null; activeQuiz=null; engine.stop(); engine.clearLevel(); engine.resetRoom();
         $('newName').value = player;
         $('loginName').value = player;
         $('newError').textContent = $('loginError').textContent = '';
@@ -199,7 +256,7 @@
       function prepare(name, number, fromBlack=false) {
         pendingBlack=fromBlack; player = name; level = number;
         $('instructionLevel').textContent = level===0?'Level 0 · Tutorial':`Labor ${level} von ${LEVEL_COUNT}`;
-        $('reachValue').textContent=number===2?'1,80':'2,40';
+        $('reachValue').textContent=(number===2||number===3)?'1,80':'2,40';
         $('instructionIntro').textContent=levelModules[number].INSTRUCTIONS ?? 'Erkunde das Labor und überprüfe deine Beobachtungen durch eigene Versuche.';
         show('instructions'); $('go').focus();
       }
@@ -207,7 +264,7 @@
         try {
           const revision=++fadeRevision;
           if(fromBlack!==true)blackout.classList.remove('black');
-          engine.audio.unlock(); activeCode=null;
+          engine.audio.unlock(); activeCode=null; activeQuiz=null;
           engine.stop(); engine.resetRoom();
           loadLevel(level, engine);
           show(null); engine.start(); engine.canvas.focus({preventScroll:true});
