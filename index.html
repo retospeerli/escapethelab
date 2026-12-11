@@ -195,7 +195,7 @@
              {LabEngine}, ...levelModules] = await Promise.all([
         import('./crypto.js'), import('./engine.js'),
         import('./level0.js'), import('./level1.js'), import('./level2.js'),
-        import('./level3.js'), import('./level4.js'), import('./level5.js')
+        import('./level3.js?v=5.19'), import('./level4.js'), import('./level5.js')
       ]);
       const LEVEL_BUILDERS = Object.freeze(levelModules.map((module, number) => {
         if (typeof module.buildLevel !== 'function') {
