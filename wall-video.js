@@ -17,21 +17,21 @@ function messageTexture(title,lines,playIcon=false){
  const tex=new THREE.CanvasTexture(c);tex.colorSpace=THREE.SRGBColorSpace;return tex;
 }
 
-export function installWallVideo(engine,{videoSrc='./assets/video1.mp4'}={}){
+export function installWallVideo(engine,{videoSrc='./assets/video1.mp4',videoTitle='LICHT UND SCHATTEN'}={}){
  const width=3.20,height=width*9/16,center=new THREE.Vector3(0,2.0,8.30),yaw=Math.PI;
  const panel=new THREE.Group();panel.name='Beamer-Leinwand';panel.position.copy(center);panel.rotation.y=yaw;
  const frame=M(0x26343a), white=M(0xd8dedc);
  panel.add(box(width+.14,height+.14,.075,frame,0,0,-.025));
  const idle=new THREE.MeshBasicMaterial({color:0xd4dad8,toneMapped:false});
- const ready=new THREE.MeshBasicMaterial({map:messageTexture('LICHT UND SCHATTEN',['Leinwand anklicken: Video starten','Erneut anklicken: Pause / Fortsetzen','Beamer an/aus: Schalter neben der Leinwand'],true),toneMapped:false});
- const failed=new THREE.MeshBasicMaterial({map:messageTexture('VIDEO NICHT VERFÜGBAR',['Datei assets/video1.mp4 prüfen.','MP4 mit H.264-Video und AAC-Ton verwenden.','Leinwand anklicken: erneut versuchen.']),toneMapped:false});
+ const ready=new THREE.MeshBasicMaterial({map:messageTexture(videoTitle,['Leinwand anklicken: Video starten','Erneut anklicken: Pause / Fortsetzen','Beamer an/aus: Schalter neben der Leinwand'],true),toneMapped:false});
+ const failed=new THREE.MeshBasicMaterial({map:messageTexture('VIDEO NICHT VERFÜGBAR',[`Datei ${videoSrc.replace(/^\.\//,'')} prüfen.`,'MP4 mit H.264-Video und AAC-Ton verwenden.','Leinwand anklicken: erneut versuchen.']),toneMapped:false});
  const denied=new THREE.MeshBasicMaterial({map:messageTexture('WIEDERGABE NICHT GESTARTET',['Leinwand nochmals anklicken.','Bei Bedarf Browser-Medienfreigabe prüfen.'],true),toneMapped:false});
  const loading=new THREE.MeshBasicMaterial({map:messageTexture('VIDEO WIRD GELADEN',['Das Lernvideo wird vorbereitet.']),toneMapped:false});
  const black=new THREE.MeshBasicMaterial({color:0x000000,toneMapped:false});
  const screen=new THREE.Mesh(new THREE.PlaneGeometry(width,height),idle);screen.position.z=.023;screen.castShadow=false;screen.receiveShadow=false;panel.add(screen);
  const picture=new THREE.Mesh(new THREE.PlaneGeometry(width,height),black);picture.position.z=.025;picture.castShadow=false;picture.receiveShadow=false;picture.visible=false;panel.add(picture);
  engine.register(panel,{solid:true,interactive:true,onClick:togglePlayback});
- const title=label('LERNVIDEO · LICHT UND SCHATTEN',3.34,.20);title.position.set(0,1.12,.025);panel.add(title);
+ const title=label('LERNVIDEO · '+videoTitle,3.34,.20);title.position.set(0,1.12,.025);panel.add(title);
  // Schalter an derselben Wand, auf bequemer Greifhöhe.
  const sw=new THREE.Group();sw.name='Beamer an/aus';sw.position.set(-2.08,1.24,8.28);sw.rotation.y=yaw;
  const led=M(0x743d35,{emissive:0x9b3229,emissiveIntensity:.4});

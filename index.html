@@ -44,6 +44,7 @@
     #numberPad { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; }
     #numberPad button { background:#31434f; color:var(--ink); font-size:1.25rem; padding:12px; }
     #doorCode.numeric { text-align:center; font: bold 2rem monospace; letter-spacing:.35em; }
+    #doorCode.longPin { font-size:clamp(1.15rem,4.5vw,1.75rem); letter-spacing:.10em; }
     #taskBanner { position:fixed; z-index:3; top:16px; left:50%; transform:translateX(-50%); width:min(640px,calc(100% - 360px)); padding:12px 18px; background:#101e27e8; border:1px solid #87b2b9; border-radius:10px; box-shadow:0 8px 26px #0005; text-align:center; pointer-events:none; }
     #taskStep { display:block; font-size:.7rem; color:var(--accent); font-weight:750; letter-spacing:.12em; margin-bottom:5px; }
     #taskText { margin:0; line-height:1.35; font-size:clamp(.85rem,2vw,1.12rem); font-weight:600; }
@@ -116,7 +117,7 @@
       <ul>
         <li><strong>Maus:</strong> Umsehen und mit dem Fadenkreuz zielen.</li>
         <li><strong>Pfeiltasten / WASD:</strong> Vorwärts, rückwärts und seitwärts gehen.</li>
-        <li><strong>Linksklick:</strong> Geh nahe genug heran (max. 2,40 m), nimm den Gegenstand auf und klicke erneut zum Absetzen.</li>
+        <li><strong>Linksklick:</strong> Geh nahe genug heran (max. <span id="reachValue">2,40</span> m), nimm den Gegenstand auf und klicke erneut zum Absetzen.</li>
         <li><strong>Klick auf einen Schalter:</strong> Gerät ein- oder ausschalten (bei beweglichen Geräten auch Rechtsklick).</li>
         <li><strong>Q / E:</strong> Ausgewähltes Objekt horizontal drehen (Schrittweite je nach Objekt).</li>
         <li><strong>R / F und T / G:</strong> Objekt nach vorne/hinten oder seitlich kippen. Warte jeweils, bis die Drehung beendet ist.</li>
@@ -185,7 +186,7 @@
         onWin: showSuccess,
         onExit: () => { $('reset').hidden=true; blackout.classList.add('black'); },
         onTask: (step,text) => { $('taskBanner').hidden=step===null; $('taskStep').textContent=step===null?'':step==='exit'?'AUSGANG':step==='lab'?'LABOR 1 · SCHATTENSPIEL':`TUTORIAL · ${step} / 8`; $('taskText').textContent=text; },
-        onCode: request => { activeCode=request; $('codeTitle').textContent=request.title; $('doorCode').value=''; $('doorError').textContent=''; $('doorLabel').textContent=request.numeric?'Vierstelliger Zahlencode':'Buchstabencode'; $('doorCode').maxLength=request.numeric?request.length:24; $('doorCode').inputMode=request.numeric?'numeric':'text'; $('doorCode').classList.toggle('numeric',!!request.numeric); $('numberPad').hidden=!request.numeric; show('codeDialog'); $('doorCode').focus(); }
+        onCode: request => { activeCode=request; $('codeTitle').textContent=request.title; $('doorCode').value=''; $('doorError').textContent=''; $('doorLabel').textContent=request.numeric?`${request.length}-stelliger Zahlencode`:'Buchstabencode'; $('doorCode').maxLength=request.numeric?request.length:24; $('doorCode').inputMode=request.numeric?'numeric':'text'; $('doorCode').classList.toggle('numeric',!!request.numeric); $('doorCode').classList.toggle('longPin',!!request.numeric&&request.length>6); $('numberPad').hidden=!request.numeric; show('codeDialog'); $('doorCode').focus(); }
       });
       // Zurück zur Startseite und zum leeren Labor.
       function home() {
@@ -198,6 +199,7 @@
       function prepare(name, number, fromBlack=false) {
         pendingBlack=fromBlack; player = name; level = number;
         $('instructionLevel').textContent = level===0?'Level 0 · Tutorial':`Labor ${level} von ${LEVEL_COUNT}`;
+        $('reachValue').textContent=number===2?'1,80':'2,40';
         $('instructionIntro').textContent=levelModules[number].INSTRUCTIONS ?? 'Erkunde das Labor und überprüfe deine Beobachtungen durch eigene Versuche.';
         show('instructions'); $('go').focus();
       }

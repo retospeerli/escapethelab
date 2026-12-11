@@ -98,7 +98,7 @@ export class LabEngine {
     this.opticalRigs=new Set();
     container.appendChild(this.canvas);
     this.keys=new Set(); this.selected=null; this.dialogOpen=false; this.motion={forward:0,back:0,left:0,right:0,look:0}; this.yaw=0; this.pitch=0; this.held=null;
-    this.carryDistance=1.15; this.lockPending=false;
+    this.carryDistance=1.15; this.lockPending=false; this.interactionReach=REACH;
     this.camera.rotation.order='YXZ';
     this.crosshair=document.getElementById('crosshair');
     this.captureHint=document.getElementById('captureHint');
@@ -311,7 +311,7 @@ export class LabEngine {
   clearLevel() {
     this.cancelPointer(); this.falling.clear(); this.rotations.clear(); this.setTask(null,'');
     this.levelCleanup?.();this.levelCleanup=null;this.levelUpdate=null;this.clearOptics();
-    this.objects.clear();this.solids.clear();this.furniture.length=0;this.furnitureParts.length=0;this.setMainTableSize();
+    this.objects.clear();this.solids.clear();this.furniture.length=0;this.furnitureParts.length=0;this.setMainTableSize();this.interactionReach=REACH;
     const geometries=new Set(),materials=new Set(),textures=new Set();
     this.levelRoot.traverse(o=>{
       if(o.geometry)geometries.add(o.geometry);
@@ -325,7 +325,7 @@ export class LabEngine {
   // First-person camera: horizontal movement, no flying and no walking through the table.
   get locked() { return document.pointerLockElement===this.canvas; }
   get canMove() { return (this.state==='playing'||this.state==='escaping')&&!this.dialogOpen; }
-  withinReach(obj) { return !!obj&&this.bounds(obj).distanceToPoint(this.camera.position)<=REACH+1e-6; }
+  withinReach(obj) { return !!obj&&this.bounds(obj).distanceToPoint(this.camera.position)<=this.interactionReach+1e-6; }
   isRotating(obj) { return this.rotations.has(obj)||this.rotations.has(this.objects.get(obj)?.rotationTarget); }
   setReachHint(text='') { if(this.reachHint){this.reachHint.textContent=text;this.reachHint.hidden=!text;} }
   syncHUD() {
@@ -416,7 +416,7 @@ export class LabEngine {
   }
   pick() {
     const hit=this.aimTarget();
-    return hit&&hit.distance<=REACH&&this.withinReach(hit.object)?hit.object:null;
+    return hit&&hit.distance<=this.interactionReach&&this.withinReach(hit.object)?hit.object:null;
   }
   bindInput() {
     const c=this.canvas;
@@ -428,7 +428,7 @@ export class LabEngine {
       if(this.state!=='playing')return;
       const obj=this.held||this.pick(),o=this.objects.get(obj);
       if(e.button===0){
-        if(this.held){if(this.isRotating(this.held))return;this.moveHeld();const held=this.held;if(this.drop(held,this.objects.get(held)))this.held=null;}
+        if(this.held){if(this.isRotating(this.held))return;this.moveHeld(true);const held=this.held;if(this.drop(held,this.objects.get(held)))this.held=null;}
         else if(o?.draggable&&!this.isRotating(obj)){this.select(obj);this.grab(obj);}
         else if(o?.interactive){this.select(obj);this.audio.play('click');o.onClick?.(obj,this);}
         else this.select(obj);
@@ -451,7 +451,7 @@ export class LabEngine {
     document.addEventListener('pointerlockerror',()=>this.captureFailed());
     c.addEventListener('wheel',e=>{
       if(this.state!=='playing'||this.dialogOpen||!this.locked||!this.held)return;
-      e.preventDefault();this.carryDistance=clamp(this.carryDistance+Math.sign(e.deltaY)*.15,.65,REACH-.15);
+      e.preventDefault();this.carryDistance=clamp(this.carryDistance+Math.sign(e.deltaY)*.15,.65,this.interactionReach-.15);
     },{passive:false});
     window.addEventListener('keydown',e=>{
       if(!this.canMove||!this.locked)return;
@@ -477,7 +477,7 @@ export class LabEngine {
   updateCrosshair() {
     if(!this.crosshair||!this.locked)return;
     const hit=this.state==='playing'&&!this.held?this.aimTarget():null;
-    const distant=!!hit&&(hit.distance>REACH||!this.withinReach(hit.object));
+    const distant=!!hit&&(hit.distance>this.interactionReach||!this.withinReach(hit.object));
     this.crosshair.classList.toggle('hand',!!hit&&!distant);
     this.crosshair.classList.toggle('holding',this.state==='playing'&&!!this.held);
     this.crosshair.classList.toggle('distant',distant);
@@ -485,7 +485,7 @@ export class LabEngine {
   }
   bounds(obj) {
     obj.updateWorldMatrix(true,true);
-    return new THREE.Box3().setFromObject(obj);
+    return new THREE.Box3().setFromObject(this.objects.get(obj)?.boundsMesh||obj,!!this.objects.get(obj)?.boundsMesh);
   }
   // Einzelne sichtbare Bauteile statt einer grossen Hüllbox um leere Luft.
   meshBounds(obj) {
@@ -505,7 +505,7 @@ export class LabEngine {
   grab(obj) {
     if(!this.withinReach(obj)||this.isRotating(obj))return;
     this.falling.delete(obj);this.held=obj;
-    this.carryDistance=clamp(this.bounds(obj).getCenter(v()).distanceTo(this.camera.position),.65,REACH-.15);
+    this.carryDistance=clamp(this.bounds(obj).getCenter(v()).distanceTo(this.camera.position),.65,this.interactionReach-.15);
     this.audio.play('click');this.moveHeld();
   }
   // Aiming at an accessible floor/table surface previews a placement there.
@@ -516,7 +516,7 @@ export class LabEngine {
     for(const y of [TABLE.y,0]){
       if(y===0&&o.surface==='table'||y===TABLE.y&&o.surface==='floor')continue;
       const t=(y-ray.origin.y)/ray.direction.y;
-      if(t<.45||t>REACH)continue;
+      if(t<.45||t>this.interactionReach)continue;
       const p=ray.at(t,v());
       if(Math.abs(p.x)>ROOM-.2||Math.abs(p.z)>ROOM-.2)continue;
       const table=this.tableSurfaces().some(b=>p.x>=b.min.x&&p.x<=b.max.x&&p.z>=b.min.z&&p.z<=b.max.z);
@@ -586,7 +586,7 @@ export class LabEngine {
     if(table){const limits=extra||surfaces.reduce((a,b)=>a.distanceToPoint(v(x,TABLE.y,z))<=b.distanceToPoint(v(x,TABLE.y,z))?a:b);const mx=Math.min(rx,(limits.max.x-limits.min.x)/2),mz=Math.min(rz,(limits.max.z-limits.min.z)/2);x=clamp(x,limits.min.x+mx,limits.max.x-mx);z=clamp(z,limits.min.z+mz,limits.max.z-mz);}
     return {x,z,y:table?TABLE.y:0};
   }
-  moveHeld() {
+  moveHeld(final=false) {
     const obj=this.held;if(!obj||this.isRotating(obj))return;
     const o=this.objects.get(obj);if(!o)return;
     this.setRay();const b=this.bounds(obj),center=b.getCenter(v()),size=b.getSize(v());
@@ -611,10 +611,18 @@ export class LabEngine {
       const aboveTable=this.tableSurfaces().some(b=>desired.x>b.min.x-size.x/2&&desired.x<b.max.x+size.x/2&&desired.z>b.min.z-size.z/2&&desired.z<b.max.z+size.z/2);
       desired.y=clamp(desired.y,(aboveTable?TABLE.y:0)+size.y/2+o.lift,CEILING-.15-size.y/2);
     }
+    // Optionaler, level-spezifischer Stellplatz: nie durch Hindernisse teleportieren.
+    const snap=o.snapPlacement?.(obj,this,this.ray.ray);
+    if(snap){
+      desired.set(snap.x,snap.y+size.y/2+o.lift,snap.z);
+      // Sanftes Einrasten während des Tragens; beim Absetzen exakte Position.
+      if(!final)desired.copy(center.clone().lerp(desired,.42));
+    }
+    if(Number.isFinite(o.carryMinBottom))desired.y=Math.max(desired.y,o.carryMinBottom+size.y/2);
     // Auch bei angehobenen Gegenständen bleibt die Mitte innerhalb der Greifdistanz.
     const eye=this.camera.position;
-    if(desired.distanceTo(eye)>REACH){
-      const offset=desired.clone().sub(eye), maxXZ=Math.sqrt(Math.max(0,REACH*REACH-offset.y*offset.y));
+    if(desired.distanceTo(eye)>this.interactionReach){
+      const offset=desired.clone().sub(eye), maxXZ=Math.sqrt(Math.max(0,this.interactionReach*this.interactionReach-offset.y*offset.y));
       const horizontal=Math.hypot(offset.x,offset.z);
       if(horizontal>maxXZ&&horizontal>0){offset.x*=maxXZ/horizontal;offset.z*=maxXZ/horizontal;}
       desired.copy(eye).add(offset);
