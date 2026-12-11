@@ -134,6 +134,8 @@ export class LabEngine {
     this.canvas.style.position="absolute";this.canvas.style.inset="0";this.canvas.style.zIndex="1";
     this.wallMedia=null;
     this.opticalRigs=new Set();
+    this.rideTargets=new Map(); this.ride=null;
+    this.rideBanner=document.getElementById('rideBanner');
     container.appendChild(this.canvas);
     this.keys=new Set(); this.selected=null; this.dialogOpen=false; this.motion={forward:0,back:0,left:0,right:0,look:0}; this.yaw=0; this.pitch=0; this.held=null;
     this.carryDistance=1.15; this.lockPending=false; this.interactionReach=REACH;
@@ -242,6 +244,7 @@ export class LabEngine {
     this.yaw=0; this.pitch=-.25; this.applyView();
   }
   applyView() {
+    if(this.ride){this.updateRideCamera();return;}
     this.camera.rotation.set(this.pitch,this.yaw,0,'YXZ');
     this.camera.updateMatrixWorld(true);
   }
@@ -373,6 +376,7 @@ export class LabEngine {
   setUpdate(fn) { this.levelUpdate=fn; }
   setCleanup(fn) { this.levelCleanup=fn; }
   clearLevel() {
+    this.leaveRide();this.rideTargets.clear();
     this.cancelPointer(); this.falling.clear(); this.rotations.clear(); this.setTask(null,'');
     this.levelCleanup?.();this.levelCleanup=null;this.levelUpdate=null;this.clearOptics();
     this.objects.clear();this.solids.clear();this.furniture.length=0;this.furnitureParts.length=0;this.setMainTableSize();this.setMainTableVisible(true);this.setPlanetariumMode(false);this.interactionReach=REACH;
@@ -386,6 +390,69 @@ export class LabEngine {
     });
     this.levelRoot.clear();textures.forEach(t=>t.dispose());materials.forEach(m=>m.dispose());geometries.forEach(g=>g.dispose());
   }
+  // Mitbewegtes Bezugssystem. Der Anker muss die sichtbare Eigenrotation
+  // des Himmelskörpers enthalten (Erde: spin, Mond: moon).
+  registerRideTarget(object,{anchor=object,radius,name,reach=2.20,eye=.04}={}) {
+    if(!Number.isFinite(radius)||radius<=0||!Number.isFinite(eye)||eye<=0)throw new RangeError('Ungültige Körpermasse');
+    this.rideTargets.set(object,{anchor,radius,name,reach,eye});
+  }
+  rideReach(hit) {
+    if(!hit?.ride)return false;
+    const {anchor,radius,reach}=hit.ride;
+    const center=anchor.getWorldPosition(v());
+    return hit.distance<=reach+1e-6 && this.camera.position.distanceTo(center)-radius<=reach+1e-6;
+  }
+  enterRide(hit) {
+    if(this.ride||this.held||this.state!=='playing'||!this.rideReach(hit))return false;
+    const target=hit.ride;
+    target.anchor.updateWorldMatrix(true,false);
+    const up=target.anchor.worldToLocal(hit.point.clone()).normalize();
+    if(up.lengthSq()<.99)return false;
+    // Tangente in Richtung Körper-Nordpol; an den Polen eine Ersatzrichtung.
+    const north=v(0,1,0).addScaledVector(up,-up.y);
+    if(north.lengthSq()<1e-8)north.set(0,0,1).addScaledVector(up,-up.z);
+    north.normalize();
+    this.ride={...target,up,north,position:this.camera.position.clone(),yaw:this.yaw,pitch:this.pitch,near:this.camera.near};
+    this.keys.clear();this.select(null);this.yaw=0;this.pitch=0;
+    this.camera.near=.001;this.camera.updateProjectionMatrix();
+    this.setReachHint();this.crosshair?.classList.remove('hand','holding','distant');
+    if(this.rideBanner){this.rideBanner.textContent=`Standort: ${target.name} (Mitbewegtes Bezugssystem) – LEERTASTE oder ESC: zurück ins Labor`;this.rideBanner.hidden=false;}
+    this.updateRideCamera();this.syncHUD();return true;
+  }
+  updateRideCamera() {
+    const r=this.ride;if(!r)return;
+    r.anchor.updateWorldMatrix(true,false);
+    const east=r.north.clone().cross(r.up).normalize();
+    const basis=new THREE.Matrix4().makeBasis(east,r.up,r.north.clone().negate());
+    const localFrame=new THREE.Quaternion().setFromRotationMatrix(basis);
+    const look=new THREE.Quaternion().setFromEuler(new THREE.Euler(this.pitch,this.yaw,0,'YXZ'));
+    this.camera.position.copy(r.anchor.localToWorld(r.up.clone().multiplyScalar(r.radius+r.eye)));
+    this.camera.quaternion.copy(r.anchor.getWorldQuaternion(new THREE.Quaternion())).multiply(localFrame).multiply(look).normalize();
+    this.camera.updateMatrixWorld(true);
+  }
+  moveRide(dt) {
+    const r=this.ride;if(!r)return;
+    const down=(...codes)=>codes.some(code=>this.keys.has(code));
+    const f=Number(down('ArrowUp','KeyW'))-Number(down('ArrowDown','KeyS'));
+    const s=Number(down('ArrowRight','KeyD'))-Number(down('ArrowLeft','KeyA'));
+    if(!f&&!s)return;
+    const east=r.north.clone().cross(r.up).normalize();
+    const forward=r.north.clone().multiplyScalar(Math.cos(this.yaw)).addScaledVector(east,-Math.sin(this.yaw));
+    const right=east.clone().multiplyScalar(Math.cos(this.yaw)).addScaledVector(r.north,Math.sin(this.yaw));
+    const travel=forward.multiplyScalar(f).addScaledVector(right,s).normalize();
+    // Geodätische Bewegung: auf der Kugel, nicht durch sie hindurch.
+    const axis=r.up.clone().cross(travel).normalize();
+    const turn=new THREE.Quaternion().setFromAxisAngle(axis,.55*dt);
+    r.up.applyQuaternion(turn).normalize();r.north.applyQuaternion(turn).addScaledVector(r.up,-r.north.dot(r.up)).normalize();
+  }
+  leaveRide() {
+    const r=this.ride;if(!r)return false;
+    this.ride=null;this.keys.clear();this.camera.near=r.near;this.camera.updateProjectionMatrix();
+    this.camera.position.copy(r.position);this.camera.position.y=EYE;
+    this.yaw=r.yaw;this.pitch=r.pitch;this.applyView();
+    if(this.rideBanner){this.rideBanner.hidden=true;this.rideBanner.textContent='';}
+    this.setReachHint();this.syncHUD();return true;
+  }
   // First-person camera: horizontal movement, no flying and no walking through the table.
   get locked() { return document.pointerLockElement===this.canvas; }
   get canMove() { return (this.state==='playing'||this.state==='escaping')&&!this.dialogOpen; }
@@ -395,8 +462,8 @@ export class LabEngine {
   syncHUD() {
     const playing=this.canMove;
     this.updateSelection();
-    if(this.crosshair) this.crosshair.hidden=!playing || !this.locked;
-    if(this.captureHint) this.captureHint.hidden=!playing || this.locked;
+    if(this.crosshair) this.crosshair.hidden=!!this.ride || !playing || !this.locked;
+    if(this.captureHint) this.captureHint.hidden=!!this.ride || !playing || this.locked;
     if(!playing || !this.locked) {this.crosshair?.classList.remove('hand','holding','distant');this.setReachHint();}
   }
   captureMouse() {
@@ -470,6 +537,7 @@ export class LabEngine {
       if(!visible)continue;
       let node=hit.object;
       while(node){
+        if(this.rideTargets.has(node))return {object:node,distance:hit.distance,point:hit.point.clone(),ride:this.rideTargets.get(node)};
         if(this.objects.has(node)){
           const o=this.objects.get(node);
           return o.draggable||o.interactive||o.rotatable?{object:node,distance:hit.distance}:null;
@@ -482,7 +550,7 @@ export class LabEngine {
   }
   pick() {
     const hit=this.aimTarget();
-    return hit&&hit.distance<=this.interactionReach&&this.withinReach(hit.object)?hit.object:null;
+    return hit&&!hit.ride&&hit.distance<=this.interactionReach&&this.withinReach(hit.object)?hit.object:null;
   }
   bindInput() {
     const c=this.canvas;
@@ -491,7 +559,8 @@ export class LabEngine {
       if(!this.canMove)return;
       e.preventDefault();this.audio.unlock();
       if(!this.locked){if(e.button===0)this.captureMouse();return;}
-      if(this.state!=='playing')return;
+      if(this.state!=='playing'||this.ride)return;
+      if(e.button===0&&!this.held&&this.rideTargets.size){const hit=this.aimTarget();if(hit?.ride){this.enterRide(hit);this.updateCrosshair();return;}}
       const obj=this.held||this.pick(),o=this.objects.get(obj);
       if(e.button===0){
         if(this.held){if(this.isRotating(this.held))return;this.moveHeld(true);const held=this.held;if(this.drop(held,this.objects.get(held)))this.held=null;}
@@ -511,7 +580,7 @@ export class LabEngine {
     document.addEventListener('pointerlockchange',()=>{
       this.lockPending=false;
       if(this.locked&&!this.canMove){this.releaseMouse();return;}
-      if(!this.locked)this.keys.clear();
+      if(!this.locked){this.keys.clear();if(this.ride)this.leaveRide();}
       this.syncHUD();
     });
     document.addEventListener('pointerlockerror',()=>this.captureFailed());
@@ -520,11 +589,12 @@ export class LabEngine {
       e.preventDefault();this.carryDistance=clamp(this.carryDistance+Math.sign(e.deltaY)*.15,.65,this.interactionReach-.15);
     },{passive:false});
     window.addEventListener('keydown',e=>{
+      if(this.ride&&(e.code==='Space'||e.code==='Escape'||e.key==='Escape')){e.preventDefault();if(!e.repeat)this.leaveRide();return;}
       if(!this.canMove||!this.locked)return;
       if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','KeyW','KeyA','KeyS','KeyD'].includes(e.code)){
         e.preventDefault();this.keys.add(e.code);return;
       }
-      if(this.state!=='playing')return;
+      if(this.state!=='playing'||this.ride)return;
       const rotations={KeyQ:'Q',KeyE:'E',KeyR:'R',KeyF:'F',KeyT:'T',KeyG:'G',Space:'E',ControlLeft:'F',ControlRight:'F'};
       if(rotations[e.code]){
         e.preventDefault();if(e.repeat)return;
@@ -542,12 +612,13 @@ export class LabEngine {
   }
   updateCrosshair() {
     if(!this.crosshair||!this.locked)return;
+    if(this.ride){this.crosshair.classList.remove('hand','holding','distant');this.setReachHint();return;}
     const hit=this.state==='playing'&&!this.held?this.aimTarget():null;
-    const distant=!!hit&&(hit.distance>this.interactionReach||!this.withinReach(hit.object));
+    const distant=!!hit&&(hit.ride?!this.rideReach(hit):(hit.distance>this.interactionReach||!this.withinReach(hit.object)));
     this.crosshair.classList.toggle('hand',!!hit&&!distant);
     this.crosshair.classList.toggle('holding',this.state==='playing'&&!!this.held);
     this.crosshair.classList.toggle('distant',distant);
-    this.setReachHint(distant?'Zu weit entfernt – geh näher heran':'');
+    this.setReachHint(distant?'Zu weit entfernt – geh näher heran':hit?.ride?`${hit.ride.name} · Linksklick zum Mitfahren`:'');
   }
   bounds(obj) {
     obj.updateWorldMatrix(true,true);
@@ -806,6 +877,7 @@ export class LabEngine {
     this.syncHUD();this.captureMouse();
   }
   stop() {
+    this.leaveRide();
     this.wallMedia?.powerOff();
     this.state='idle';this.dialogOpen=false;this.cancelPointer();this.releaseMouse();this.falling.clear();this.rotations.clear();
     this.transitionAt=0;
@@ -830,7 +902,7 @@ export class LabEngine {
   frame(now) {
     const elapsed=Math.max(0,(now-this.lastFrame)/1000);
     const dt=clamp(elapsed,0,.05);this.lastFrame=now;
-    if(this.canMove&&this.locked)this.movePlayer(dt);
+    if(this.canMove&&this.locked){if(this.ride)this.moveRide(dt);else this.movePlayer(dt);}
     if(this.state==='playing'||this.state==='escaping')this.updateRotations(elapsed);
     if(this.state==='playing'){
       if(this.locked&&!this.dialogOpen){this.moveHeld();this.updateCrosshair();}
@@ -846,6 +918,7 @@ export class LabEngine {
       this.updateCrosshair();
     }
     if(this.state==='transitioning'&&now-this.transitionAt>=FADE_MS){this.state='won';this.onWin();}
+    if(this.ride)this.updateRideCamera(); // nach der Modellbewegung, ohne Frame-Verzögerung
     this.syncOptics();
     this.renderer.render(this.scene,this.camera);
   }

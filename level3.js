@@ -1,10 +1,10 @@
-// Level 3 – Sonne, Erde und Mond. Eigenständiges Modul für V5.12.
+// Level 3 – Sonne, Erde und Mond. Eigenständiges Modul für V5.13.
 import {THREE,TABLE,EYE,box,glassMaterial} from './engine.js';
 import {installWallVideo} from './wall-video.js';
-export const INSTRUCTIONS='Erforsche Sonne, Erde und Mond im Planetarium. Beobachte die beleuchtete und die dunkle Seite der Erde, die geneigte Erdachse und die Mondphasen. Schalte das Raumlicht aus, halte das Modell an oder stelle eine Konstellation ein. Steuere Sonnen- und Mondfinsternisse am Bedienfeld an und untersuche die beiden Bahnknoten. Löse die vier Lernstationen und notiere ihre Ziffern in der Reihenfolge 1 bis 4.';
+export const INSTRUCTIONS='Erforsche Sonne, Erde und Mond im Planetarium. Beobachte die beleuchtete und die dunkle Seite der Erde, die geneigte Erdachse und die Mondphasen. Schalte das Raumlicht aus, halte das Modell an oder stelle eine Konstellation ein. Steuere Sonnen- und Mondfinsternisse am Bedienfeld an und untersuche die beiden Bahnknoten. Klicke aus höchstens 2,20 m Entfernung auf Erde oder Mond, um mitzufahren. Bewege dich mit WASD über die Oberfläche und kehre mit Leertaste oder Esc zurück. Die Mondbahn ist im Modell bewusst auf 14° überhöht (real ca. 5,14°). Löse die vier Lernstationen und notiere ihre Ziffern in der Reihenfolge 1 bis 4.';
 export const MEDIA=Object.freeze({videoSrc:'./assets/video3.mp4',videoTitle:'SONNE · ERDE · MOND',sky:'./textures/milkyway.jpg',constellations:'./textures/constellations.jpg',sun:'./textures/sun.jpg',earth:'./textures/earth_day.jpg',clouds:'./textures/earth_clouds.jpg',moon:'./textures/moon.jpg'});
 const PI=Math.PI,TAU=2*PI, RAD=PI/180;
-export const MODEL=Object.freeze({height:2.25,sunRadius:.38,earthRadius:.18,moonRadius:.065,earthOrbit:3.60,moonOrbit:.75,tilt:23.5*RAD,inclination:5.14*RAD,year:365.256,earthSpin:.9972696,moonMonth:27.3217,dayPerSecond:.25});
+export const MODEL=Object.freeze({height:2.25,sunRadius:.36,earthRadius:.16,moonRadius:.05,earthOrbit:3.80,moonOrbit:.95,tilt:23.5*RAD,inclination:THREE.MathUtils.degToRad(14),year:365.256,earthSpin:.9972696,moonMonth:27.3217,dayPerSecond:.25});
 const V=(x=0,y=0,z=0)=>new THREE.Vector3(x,y,z), M=(color,extra={})=>new THREE.MeshStandardMaterial({color,roughness:.7,...extra});
 const Y=V(0,1,0), wrap=a=>((a%TAU)+TAU)%TAU;
 const seasonNames=['Winter','Frühling','Sommer','Herbst']; // +X, -Z, -X, +Z
@@ -18,6 +18,22 @@ export function moonPosition(earth,b){return earth.clone().add(V(MODEL.moonOrbit
 export function illuminatedFraction(a,b){
  const e=earthPosition(a),m=moonPosition(e,b),toEarth=e.clone().sub(m).normalize(),toSun=V(0,MODEL.height,0).sub(m).normalize();
  return (1+Math.max(-1,Math.min(1,toEarth.dot(toSun))))/2;
+}
+// Schattenkegel einer punktförmigen Sonne: Abstand einer Empfängerkugel
+// von der Kegelfläche. Eine partielle Finsternis ist auch abseits der Knoten
+// möglich, weil beide Körper endliche Radien haben.
+export function eclipseState(a,b){
+ const center=V(0,MODEL.height,0),e=earthPosition(a).sub(center),m=moonPosition(earthPosition(a),b).sub(center);
+ function occult(occluder,ocRadius,receiver,recRadius){
+  const d=occluder.length(),axis=occluder.clone().divideScalar(d),t=receiver.dot(axis);
+  if(t<=d)return 'none';
+  const perpendicular=receiver.clone().addScaledVector(axis,-t).length();
+  const theta=Math.asin(ocRadius/d),signed=perpendicular*Math.cos(theta)-t*Math.sin(theta);
+  return signed<=-recRadius?'total':signed<recRadius?'partial':'none';
+ }
+ const lunar=occult(e,MODEL.earthRadius,m,MODEL.moonRadius);
+ const solar=occult(m,MODEL.moonRadius,e,MODEL.earthRadius);
+ return {solar,lunar};
 }
 export function phaseIndex(a,b){const rel=wrap(b-a-PI),f=illuminatedFraction(a,b),ang=Math.acos(1-2*f);return Math.floor(((rel<PI?ang:TAU-ang)+PI/8)/(PI/4))%8;}
 export function phaseAngleFor(a,index){
@@ -148,8 +164,10 @@ export function buildLevel(engine){
  sunlight=new THREE.PointLight(0xffffff,4.0,0,.5);sunlight.position.copy(center);sunlight.castShadow=true;sunlight.shadow.mapSize.set(2048,2048);sunlight.shadow.camera.near=.5;sunlight.shadow.camera.far=10;sunlight.shadow.camera.updateProjectionMatrix();sunlight.shadow.bias=-.0005;sunlight.shadow.normalBias=0;engine.add(sunlight,{solid:false});
  const earth=new THREE.Group(),axis=new THREE.Group(),spin=new THREE.Group();earth.add(axis);axis.add(spin);axis.quaternion.setFromAxisAngle(V(0,0,1),-MODEL.tilt);const earthBall=sphere(MODEL.earthRadius,M(0xffffff,{map:earthMap,roughness:.95}));earthBall.castShadow=earthBall.receiveShadow=true;spin.add(earthBall);
  const clouds=sphere(MODEL.earthRadius+.003,M(0xffffff,{alphaMap:maps.clouds,transparent:true,depthWrite:false,opacity:.45}));clouds.castShadow=false;clouds.receiveShadow=true;axis.add(clouds);
- const pole=line([V(0,-.26,0),V(0,.26,0)],0x7fe6e0,1),eq=line(Array.from({length:129},(_,i)=>V(.185*Math.cos(i*TAU/128),0,.185*Math.sin(i*TAU/128))),0xffdc81,.8);axis.add(pole,eq);const north=sphere(.011,new THREE.MeshBasicMaterial({color:0x63eee0}));north.position.y=.26;axis.add(north);engine.add(earth,{solid:false});
+ const pole=line([V(0,-.26,0),V(0,.26,0)],0x7fe6e0,1),eq=line(Array.from({length:129},(_,i)=>V((MODEL.earthRadius+.005)*Math.cos(i*TAU/128),0,(MODEL.earthRadius+.005)*Math.sin(i*TAU/128))),0xffdc81,.8);axis.add(pole,eq);const north=sphere(.011,new THREE.MeshBasicMaterial({color:0x63eee0}));north.position.y=.26;axis.add(north);engine.add(earth,{solid:false});
  const moon=new THREE.Group(),moonBall=sphere(MODEL.moonRadius,M(0xffffff,{map:maps.moon,bumpMap:maps.bump,bumpScale:.0018,roughness:1}));moonBall.castShadow=moonBall.receiveShadow=true;moon.add(moonBall);const dot=sphere(.004,new THREE.MeshBasicMaterial({color:0x79dcd8}));dot.position.z=MODEL.moonRadius+.001;moon.add(dot);engine.add(moon,{solid:false});
+ engine.registerRideTarget(earth,{anchor:spin,radius:MODEL.earthRadius,name:'Erde',reach:2.20,eye:.04});
+ engine.registerRideTarget(moon,{anchor:moon,radius:MODEL.moonRadius,name:'Mond',reach:2.20,eye:.04});
  // Ekliptik und Mondbahn in ihrer tatsächlichen gemeinsamen 3D-Referenzebene.
  const earthOrbit=line(Array.from({length:241},(_,i)=>earthPosition(i*TAU/240)),0x63aeb7,.52);engine.add(earthOrbit,{solid:false});
  const floorOrbit=line(Array.from({length:241},(_,i)=>{const p=earthPosition(i*TAU/240);p.y=.012;return p;}),0x447880,.48);engine.add(floorOrbit,{solid:false});
@@ -158,10 +176,10 @@ export function buildLevel(engine){
  for(const sign of [-1,1]){const node=sphere(.012,new THREE.MeshBasicMaterial({color:0xffc674}));node.position.x=sign*MODEL.moonOrbit;moonOrbit.add(node);}
  engine.add(moonOrbit,{solid:false});
  const sunLabel=put(engine,textPanel(.95,.18,'SONNE'),0,.018,0);sunLabel.mesh.rotation.x=-PI/2;
- const earthLabel=put(engine,textPanel(.80,.17,'ERDBAHN'),0,.019,3.85);earthLabel.mesh.rotation.x=-PI/2;
+ const earthLabel=put(engine,textPanel(.80,.17,'ERDBAHN'),0,.019,4.05);earthLabel.mesh.rotation.x=-PI/2;
  const yearPanel=put(engine,textPanel(2.5,.26,'MODELLZEIT'),3.65,2.39,-5.33),phasePanel=put(engine,textPanel(2.5,.26,'MONDPHASE'),3.65,2.08,-5.33);
  let a=PI/2,b=phaseAngleFor(a,2),daySpin=0,cloudSpin=0,speed=1,bright=true,lastReadout='';
- function updateModel(){earth.position.copy(earthPosition(a));spin.rotation.y=daySpin;clouds.rotation.y=cloudSpin;moon.position.copy(moonPosition(earth.position,b));moon.lookAt(earth.position);moonOrbit.position.copy(earth.position);const season=seasonNames[Math.floor((wrap(a)+PI/4)/(PI/2))%4],phase=phaseNames[phaseIndex(a,b)];const fraction=Math.round(100*illuminatedFraction(a,b));const ep=earth.position.clone().sub(center),mp=moon.position.clone().sub(center);const central=ep.clone().cross(mp).length()<1e-7&&ep.dot(mp)>0;const eclipseName=central?(mp.length()<ep.length()?'SONNENFINSTERNIS':'MONDFINSTERNIS'):'';const key=`${season}|${phase}|${fraction}|${speed}|${eclipseName}`;if(lastReadout!==key){yearPanel.refresh(`${season.toUpperCase()} · ${speed===0?'PAUSE':speed+'×'}`);phasePanel.refresh(eclipseName||`${phase} · ca. ${fraction}%`);lastReadout=key;}}
+ function updateModel(){earth.position.copy(earthPosition(a));spin.rotation.y=daySpin;clouds.rotation.y=cloudSpin;moon.position.copy(moonPosition(earth.position,b));moon.lookAt(earth.position);moonOrbit.position.copy(earth.position);const season=seasonNames[Math.floor((wrap(a)+PI/4)/(PI/2))%4],phase=phaseNames[phaseIndex(a,b)];const fraction=Math.round(100*illuminatedFraction(a,b));const {solar,lunar}=eclipseState(a,b);const eclipseName=solar!=='none'?'SONNENFINSTERNIS':lunar==='total'?'MONDFINSTERNIS · TOTAL':lunar==='partial'?'MONDFINSTERNIS · PARTIELL':'';const key=`${season}|${phase}|${fraction}|${speed}|${eclipseName}`;if(lastReadout!==key){yearPanel.refresh(`${season.toUpperCase()} · ${speed===0?'PAUSE':speed+'×'}`);phasePanel.refresh(eclipseName||`${phase} · ca. ${fraction}%`);lastReadout=key;}}
  // Gemeinsames Bedienfeld an der Nordwand, neben dem Eingang.
  put(engine,textPanel(2.8,.24,'MODELL-STEUERUNG'),3.65,2.73,-5.33);
  const lightBtn=button(engine,V(3.65,1.78,-5.27),0,'RAUMLICHT AN',()=>{bright=!bright;ambient.intensity=bright?.65:.04;lightBtn.face.refresh(bright?'RAUMLICHT AN':'RAUMLICHT AUS','#164751','#a5f5d7');},{w:1.45,h:.26});
@@ -175,7 +193,9 @@ export function buildLevel(engine){
  put(engine,textPanel(2.8,.25,'MONDPHASEN · Vorwahl hält Modell an'),5.33,2.27,2.8,-PI/2);
  phaseNames.forEach((name,i)=>button(engine,V(5.27,1.87-Math.floor(i/2)*.29,2.1+(i%2)*1.4),-PI/2,name,()=>{b=phaseAngleFor(a,i);speed=0;updateButtons();updateModel();},{w:1.30,h:.24}));
  put(engine,textPanel(2.8,.22,'GOLD: MONDBAHN · BLAU: EKLIPTIK'),-5.33,2.26,-2.9,PI/2);
- put(engine,textPanel(2.8,.22,'Goldpunkte = Bahnknoten · 5,14°'),-5.33,1.94,-2.9,PI/2);
+ put(engine,textPanel(2.8,.22,'Goldpunkte = Bahnknoten · 14° (Modell)'),-5.33,1.94,-2.9,PI/2);
+ put(engine,textPanel(2.8,.19,'Tatsächliche Mondbahnneigung: ca. 5,14°'),-5.33,1.64,-2.9,PI/2);
+ put(engine,textPanel(2.8,.19,'Modell: Teilfinsternisse auch abseits der Knoten'),-5.33,1.39,-2.9,PI/2);
  updateButtons();updateModel();
  // Jahreszeiten bezogen auf feste Neigungsrichtung (+X): West=Sommer, Ost=Winter.
  const seasons=[['Winter',['Nordpol von der Sonne weg geneigt.','Flache Sonnenstrahlen, kurze Tage.'],0,5.33,3.65,-.8,-PI/2],['Frühling',['Tag und Nacht etwa gleich lang.','Erdachse seitlich zur Sonnenrichtung.'],PI/2,-3.65,3.90,-5.33,0],['Sommer',['Nordpol zur Sonne hin geneigt.','Steile Sonnenstrahlen, lange Tage.'],PI,-5.33,3.65,-.8,PI/2],['Herbst',['Tag und Nacht etwa gleich lang.','Erdachse seitlich zur Sonnenrichtung.'],3*PI/2,3.65,3.65,5.33,PI]];
@@ -186,7 +206,7 @@ export function buildLevel(engine){
  stations.forEach(({x,z,yaw},i)=>{table(engine,x,z,yaw);const offset=V(.04,0,.12).applyAxisAngle(Y,yaw);const t=term(engine,x+offset.x,z+offset.z,yaw,i,digits[i],source=>{const q=quiz[i];engine.requestQuiz({title:q.title,description:q.description,items:q.items.map(item=>({...item,options:shuffle(item.options)})),source,completed:done[i]?{ok:true,station:i+1,digit:digits[i],message:'Diese Station ist bereits gelöst.'}:null,check:answers=>{const result=checkQuiz(i,answers);if(result.ok){done[i]=true;terminals[i].mark();refreshProgress();return {...result,station:i+1,digit:digits[i]};}return result;}});});terminals.push(t);const off=V(.78,0,-.08).applyAxisAngle(Y,yaw);addDecor(engine,x+off.x,z+off.z,yaw,earthMap,i);const off2=V(-.76,0,-.10).applyAxisAngle(Y,yaw);addDecor(engine,x+off2.x,z+off2.z,yaw,earthMap,i===0?2:1);});
  const charts=[['LICHTQUELLEN',['Sonne, Sterne und Flammen senden selbst Licht aus.','Erde und Mond reflektieren das Licht der Sonne.','Auch ein Spiegel erzeugt kein eigenes sichtbares Licht.'],'day',-3.65,1.84,-5.33,0],['TAG UND NACHT',['Die Erde dreht sich von West nach Ost.','Eine Umdrehung dauert etwa 24 Stunden.','Die Tag-Nacht-Grenze trennt Licht und Schatten.'],'day',5.33,1.84,-2.9,-PI/2],['MONAT UND JAHR',['Erdumlauf: ca. 365,25 Tage. Mondumlauf: ca. 27,3 Tage.','Neumond zu Neumond: ca. 29,5 Tage.','Die Erdachse ist um 23,5° geneigt.'],'day',3.65,1.84,5.33,PI],['MONDPHASEN',['Die Sonne beleuchtet stets etwa eine Mondhälfte.','Von der Erde sehen wir unterschiedlich viel davon.','Die Bahn ist geneigt: nicht jeden Monat eine Finsternis.'],'phases',-5.33,1.84,2.7,PI/2]];
  charts.forEach(([title,lines,kind,x,y,z,yaw])=>put(engine,teachingPanel(title,lines,kind),x,y,z,yaw));
- put(engine,textPanel(3.3,.24,'GRÖSSEN UND ABSTÄNDE NICHT MASSSTABSGETREU'),0,.80,5.33,PI);
+ put(engine,textPanel(3.3,.24,'MODELL: GRÖSSEN, ABSTÄNDE UND MONDBAHNNEIGUNG ÜBERHÖHT'),0,.80,5.33,PI);
  // Vorhandenes, getestetes Videomodul bleibt unverändert; nur seine neue
  // Wandposition in diesem Level verschiebt sich um 3 m nach innen.
  const beforeVideo=new Set(engine.levelRoot.children);
