@@ -58,6 +58,19 @@
     #blackout.black { opacity:1; }
     #success { background:#000; backdrop-filter:none; }
     #fatal { background:#10171d; }
+    /* Recherche-Browser: eigener modaler 2D-Bildschirm, keine HUD-Einblendung. */
+    #researchBrowser { width:85vw; height:85vh; max-width:96vw; max-height:96vh; padding:0; border:1px solid #7896b6; border-radius:12px; background:#fff; color:#17324f; color-scheme:light; box-shadow:0 24px 80px #0009; overflow:hidden; }
+    #researchBrowser::backdrop { background:#06101be8; }
+    #researchBrowser[open] { display:flex; flex-direction:column; }
+    #researchToolbar { display:flex; flex-wrap:wrap; align-items:center; gap:8px; padding:10px; background:#e5eef9; border-bottom:1px solid #adc1d8; }
+    #researchBookmarks { display:flex; flex:1 1 auto; flex-wrap:wrap; gap:5px; }
+    #researchToolbar button { font-size:.87rem; font-weight:600; padding:8px 11px; background:#f8fbff; border:1px solid #b5c9e1; color:#174d89; border-radius:6px; }
+    #researchToolbar button[aria-pressed="true"] { background:#1959a3; color:#fff; border-color:#1959a3; }
+    #researchToolbar button:focus-visible { outline:3px solid #2368ba; outline-offset:2px; }
+    #researchToolbar #researchExternal { background:#1959a3; color:white; margin-left:auto; }
+    #researchToolbar #researchClose { font-size:1.25rem; line-height:1; padding:7px 12px; }
+    #researchFrame { flex:1 1 0; min-height:0; width:100%; border:0; background:white; }
+    @media(max-width:720px){#researchBrowser{width:96vw;height:92vh;}#researchToolbar button{font-size:.78rem;padding:6px 8px;}}
     #quizDialog { align-items:start; }
     #quizDialog .panel { width:min(100%,1040px); font-size:1.25rem; line-height:1.65; background:#15232d; }
     #quizDialog h2 { font-size:clamp(1.5rem,3vw,2rem); }
@@ -177,6 +190,14 @@
       <div class="actions"><button id="quizCheck" type="button">Antworten überprüfen</button><button id="quizClose" type="button" class="secondary">Zurück ins Labor</button></div>
     </div>
   </section>
+  <dialog id="researchBrowser" aria-label="Licht- und Optik-Wiki">
+    <header id="researchToolbar">
+      <nav id="researchBookmarks" aria-label="Wiki-Lesezeichen"></nav>
+      <button id="researchExternal" type="button">Im neuen Browser-Tab öffnen</button>
+      <button id="researchClose" type="button" aria-label="Recherche schliessen" title="Schliessen (ESC)">×</button>
+    </header>
+    <iframe id="researchFrame" title="Licht- und Optik-Wiki" src="about:blank" referrerpolicy="strict-origin-when-cross-origin"></iframe>
+  </dialog>
   <section class="overlay" id="fatal" hidden><div class="panel"><h2>Das Labor konnte nicht geladen werden.</h2><p id="fatalText"></p><button onclick="location.reload()">Erneut laden</button></div></section>
   <noscript>Bitte aktiviere JavaScript, um das Labor zu spielen.</noscript>
 
@@ -193,9 +214,9 @@
       // Startsequenz (wichtig für Pointer Lock und Audio nach einem Benutzerklick).
       const [{normalizeName, validateName, codeForLevel, levelFromCode, LEVEL_COUNT},
              {LabEngine}, ...levelModules] = await Promise.all([
-        import('./crypto.js'), import('./engine.js?v=5.20'),
+        import('./crypto.js'), import('./engine.js?v=5.23'),
         import('./level0.js'), import('./level1.js'), import('./level2.js'),
-        import('./level3.js?v=5.21'), import('./level4.js'), import('./level5.js')
+        import('./level3.js?v=5.23'), import('./level4.js'), import('./level5.js')
       ]);
       const LEVEL_BUILDERS = Object.freeze(levelModules.map((module, number) => {
         if (typeof module.buildLevel !== 'function') {
@@ -219,8 +240,46 @@
         onExit: () => { $('reset').hidden=true; blackout.classList.add('black'); },
         onTask: (step,text) => { $('taskBanner').hidden=step===null||level===3; $('taskStep').textContent=step===null?'':step==='exit'?'AUSGANG':step==='lab'?`LABOR ${level} · FORSCHUNG`:`TUTORIAL · ${step} / 8`; $('taskText').textContent=text; },
         onQuiz: openQuiz,
+        onResearch: openResearch,
         onCode: request => { activeCode=request; $('codeTitle').textContent=request.title; $('doorCode').value=''; $('doorError').textContent=''; $('doorLabel').textContent=request.numeric?`${request.length}-stelliger Zahlencode`:'Buchstabencode'; $('doorCode').maxLength=request.numeric?request.length:24; $('doorCode').inputMode=request.numeric?'numeric':'text'; $('doorCode').classList.toggle('numeric',!!request.numeric); $('doorCode').classList.toggle('longPin',!!request.numeric&&request.length>6); $('numberPad').hidden=!request.numeric; show('codeDialog'); $('doorCode').focus(); }
       });
+      // Der Browser startet bei jedem Öffnen auf der Wiki-Startseite.
+      const wikiBase='https://sites.google.com/view/licht-und-optik-wiki/';
+      const wikiPages=Object.freeze([
+        ['Startseite','startseite'],
+        ['Lichtquellen','lichtquellen'],
+        ['Strahlenmodell','lichtmodelle/das-strahlenmodell'],
+        ['Wellenmodell & Farben','lichtmodelle/das-wellenmodell']
+      ]);
+      let wikiIndex=0,researchSession=null;
+      const researchBrowser=$('researchBrowser'),researchFrame=$('researchFrame');
+      const wikiButtons=wikiPages.map(([label],index)=>{
+        const b=document.createElement('button');b.type='button';b.textContent=label;
+        b.setAttribute('aria-pressed','false');b.addEventListener('click',()=>navigateWiki(index));
+        $('researchBookmarks').append(b);return b;
+      });
+      function wikiUrl(){return wikiBase+wikiPages[wikiIndex][1];}
+      function navigateWiki(index){
+        if(!researchSession||!wikiPages[index])return;
+        wikiIndex=index;wikiButtons.forEach((b,i)=>b.setAttribute('aria-pressed',String(i===index)));
+        researchFrame.src=wikiUrl();
+      }
+      function openResearch(request){
+        researchSession=request;
+        try{researchBrowser.showModal();navigateWiki(0);$('researchClose').focus();}
+        catch(error){researchSession=null;if(researchBrowser.open)researchBrowser.close();researchFrame.src='about:blank';throw error;}
+        return ()=>{
+          researchSession=null;
+          if(researchBrowser.open)researchBrowser.close();
+          researchFrame.src='about:blank'; // keine laufende externe Seite im Hintergrund
+        };
+      }
+      $('researchClose').addEventListener('click',()=>researchSession?.close());
+      researchBrowser.addEventListener('cancel',e=>{e.preventDefault();researchSession?.close();});
+      researchBrowser.addEventListener('close',()=>{if(!researchBrowser.open)researchSession?.close();});
+      document.addEventListener('keydown',e=>{if(e.key==='Escape'&&researchSession){e.preventDefault();researchSession.close();}});
+      // Der neue Tab wird unmittelbar im Benutzer-Klick geöffnet, nicht asynchron.
+      $('researchExternal').addEventListener('click',()=>{if(researchSession)window.open(wikiUrl(),'_blank','noopener,noreferrer');});
       // Generische Quiz-Oberfläche. Antwortreihenfolge bleibt in der Level-Datei.
       let quizAnswers=[];
       function phaseIcon(fraction,waxing) {

@@ -201,8 +201,8 @@ export function prepareHorizonCanvas(image){
 }
 
 export class LabEngine {
-  constructor(container, {onWin=()=>{}, onExit=()=>{}, onTask=()=>{}, onCode=()=>{}, onQuiz=()=>{}}={}) {
-    this.container=container; this.onWin=onWin; this.onExit=onExit; this.onTask=onTask; this.onCode=onCode; this.onQuiz=onQuiz;
+  constructor(container, {onWin=()=>{}, onExit=()=>{}, onTask=()=>{}, onCode=()=>{}, onQuiz=()=>{}, onResearch=()=>null}={}) {
+    this.container=container; this.onWin=onWin; this.onExit=onExit; this.onTask=onTask; this.onCode=onCode; this.onQuiz=onQuiz; this.onResearch=onResearch;
     this.audio=new LabAudio(); this.scene=new THREE.Scene();
     this.scene.background=new THREE.Color(0x151d24);
     this.camera=new THREE.PerspectiveCamera(62,1,.06,70);
@@ -391,6 +391,28 @@ export class LabEngine {
     try{d.showModal();ok.focus();}catch{close(false);}
   }
 
+  // Recherche-PC: hält die Laborsteuerung an und gibt die Maus frei.
+  // Die UI liefert eine Aufräumfunktion zurück (auch für Neustart/Levelwechsel).
+  requestResearch(source) {
+    if(this.state!=='playing'||this.dialogOpen||this.held||this.ride||!source||!this.withinReach(source))return false;
+    this.dialogOpen=true;this.releaseMouse();this.syncHUD();
+    let dismiss=null;
+    const close=(resume=true)=>{
+      if(this.researchClose!==close)return;
+      this.researchClose=null;
+      try{dismiss?.();}finally{
+        this.dialogOpen=false;this.syncHUD();
+        if(resume&&this.state==='playing')this.captureMouse();
+      }
+    };
+    this.researchClose=close;
+    try{
+      dismiss=this.onResearch({close});
+      if(typeof dismiss!=='function'){close(false);return false;}
+      return true;
+    }catch(error){close(false);console.error(error);return false;}
+  }
+
   // Lernterminals: gleiche Interaktionsdistanz und Pointer-Lock-Logik wie Türterminal.
   requestQuiz({title,description='',items,source,check,completed=null}) {
     if(this.state!=='playing'||this.dialogOpen||this.held||!source||!this.withinReach(source))return;
@@ -477,6 +499,7 @@ export class LabEngine {
   setUpdate(fn) { this.levelUpdate=fn; }
   setCleanup(fn) { this.levelCleanup=fn; }
   clearLevel() {
+    this.researchClose?.(false);
     this.interactionNoticeClose?.(false);
     this.leaveRide();this.rideTargets.clear();
     this.cancelPointer(); this.falling.clear(); this.rotations.clear(); this.setTask(null,'');
@@ -769,7 +792,8 @@ export class LabEngine {
     this.crosshair.classList.toggle('hand',!!hit&&!distant);
     this.crosshair.classList.toggle('holding',this.state==='playing'&&!!this.held);
     this.crosshair.classList.toggle('distant',distant);
-    const notice=!distant&&hit&&!hit.ride?this.objects.get(hit.object)?.lockedHint?.():'';
+    const options=!distant&&hit&&!hit.ride?this.objects.get(hit.object):null;
+    const notice=options?.lockedHint?.()||options?.hoverHint||'';
     this.setReachHint(distant?'Zu weit entfernt – geh näher heran':notice|| (hit?.ride?`${hit.ride.name} · Linksklick zum Mitfahren`:''));
   }
   bounds(obj) {
@@ -1030,6 +1054,7 @@ export class LabEngine {
     this.syncHUD();this.captureMouse();
   }
   stop() {
+    this.researchClose?.(false);
     this.leaveRide();
     this.wallMedia?.powerOff();
     this.state='idle';this.dialogOpen=false;this.cancelPointer();this.releaseMouse();this.falling.clear();this.rotations.clear();
