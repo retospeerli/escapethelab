@@ -193,9 +193,9 @@
       // Startsequenz (wichtig für Pointer Lock und Audio nach einem Benutzerklick).
       const [{normalizeName, validateName, codeForLevel, levelFromCode, LEVEL_COUNT},
              {LabEngine}, ...levelModules] = await Promise.all([
-        import('./crypto.js'), import('./engine.js'),
+        import('./crypto.js'), import('./engine.js?v=5.20'),
         import('./level0.js'), import('./level1.js'), import('./level2.js'),
-        import('./level3.js?v=5.19'), import('./level4.js'), import('./level5.js')
+        import('./level3.js?v=5.20'), import('./level4.js'), import('./level5.js')
       ]);
       const LEVEL_BUILDERS = Object.freeze(levelModules.map((module, number) => {
         if (typeof module.buildLevel !== 'function') {
@@ -252,7 +252,7 @@
         if(request.completed)showQuizReward(request.completed);
         show('quizDialog');$('quizClose').focus();
       }
-      function showQuizReward(result){$('quizFeedback').textContent=result.message||'Richtig!';$('quizReward').textContent=`Ziffer ${result.station}: ${result.digit}`;$('quizReward').hidden=false;$('quizCheck').hidden=true;$('quizItems').querySelectorAll('button,input').forEach(el=>el.disabled=true);}
+      function showQuizReward(result){$('quizFeedback').textContent=result.message||'Richtig!';$('quizReward').textContent=level===3?String(result.digit):`Ziffer ${result.station}: ${result.digit}`;$('quizReward').hidden=false;$('quizCheck').hidden=true;$('quizItems').querySelectorAll('button,input').forEach(el=>el.disabled=true);}
       $('quizCheck').addEventListener('click',()=>{
         if(!activeQuiz)return;
         if(quizAnswers.some((a,i)=>a===null||(Array.isArray(a)&&a.length!==activeQuiz.items[i].options.length))){$('quizFeedback').textContent='Beantworte zuerst alle Aufgaben.';return;}

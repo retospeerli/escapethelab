@@ -375,6 +375,22 @@ export class LabEngine {
     },cancel:()=>{this.dialogOpen=false;this.syncHUD();this.captureMouse();}});
   }
 
+  // Optionaler Sperrhinweis für Level-Objekte. Keine dauerhafte Einblendung.
+  showInteractionNotice(message) {
+    if(!message||this.state!=='playing'||this.dialogOpen)return;
+    this.dialogOpen=true;this.releaseMouse();this.syncHUD();
+    const d=document.createElement('dialog');
+    d.setAttribute('aria-label',message);
+    Object.assign(d.style,{maxWidth:'min(90vw, 460px)',padding:'20px',background:'#192b35',color:'#edf6f7',border:'1px solid #607780',borderRadius:'8px'});
+    const text=document.createElement('p');text.textContent=message;
+    const ok=document.createElement('button');ok.type='button';ok.textContent='OK';
+    d.append(text,ok);document.body.append(d);
+    const close=(resume=true)=>{if(this.interactionNoticeClose!==close)return;this.interactionNoticeClose=null;d.remove();this.dialogOpen=false;this.syncHUD();if(resume&&this.state==='playing')this.captureMouse();};
+    this.interactionNoticeClose=close;ok.addEventListener('click',()=>close());
+    d.addEventListener('cancel',e=>{e.preventDefault();close();});
+    try{d.showModal();ok.focus();}catch{close(false);}
+  }
+
   // Lernterminals: gleiche Interaktionsdistanz und Pointer-Lock-Logik wie Türterminal.
   requestQuiz({title,description='',items,source,check,completed=null}) {
     if(this.state!=='playing'||this.dialogOpen||this.held||!source||!this.withinReach(source))return;
@@ -461,6 +477,7 @@ export class LabEngine {
   setUpdate(fn) { this.levelUpdate=fn; }
   setCleanup(fn) { this.levelCleanup=fn; }
   clearLevel() {
+    this.interactionNoticeClose?.(false);
     this.leaveRide();this.rideTargets.clear();
     this.cancelPointer(); this.falling.clear(); this.rotations.clear(); this.setTask(null,'');
     this.levelCleanup?.();this.levelCleanup=null;this.levelUpdate=null;this.clearOptics();
@@ -686,6 +703,9 @@ export class LabEngine {
       if(this.state!=='playing'||this.ride)return;
       if(e.button===0&&!this.held&&this.rideTargets.size){const hit=this.aimTarget();if(hit?.ride){this.enterRide(hit);this.updateCrosshair();return;}}
       const obj=this.held||this.pick(),o=this.objects.get(obj);
+      if(!this.held&&(e.button===0||e.button===2)){
+        const notice=o?.lockedHint?.();if(notice){this.showInteractionNotice(notice);return;}
+      }
       if(e.button===0){
         if(this.held){
           if(this.isRotating(this.held))return;
@@ -749,7 +769,8 @@ export class LabEngine {
     this.crosshair.classList.toggle('hand',!!hit&&!distant);
     this.crosshair.classList.toggle('holding',this.state==='playing'&&!!this.held);
     this.crosshair.classList.toggle('distant',distant);
-    this.setReachHint(distant?'Zu weit entfernt – geh näher heran':hit?.ride?`${hit.ride.name} · Linksklick zum Mitfahren`:'');
+    const notice=!distant&&hit&&!hit.ride?this.objects.get(hit.object)?.lockedHint?.():'';
+    this.setReachHint(distant?'Zu weit entfernt – geh näher heran':notice|| (hit?.ride?`${hit.ride.name} · Linksklick zum Mitfahren`:''));
   }
   bounds(obj) {
     obj.updateWorldMatrix(true,true);
