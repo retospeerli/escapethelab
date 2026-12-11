@@ -117,6 +117,89 @@ export class LabAudio {
   }
 }
 
+// Planetariumslicht: Lichtquellen im gesamten Raum erfassen, nicht nur die
+// drei bekannten Standardlampen. Die Modellsonne wird explizit ausgenommen.
+export function createRoomDimmer(scene,{exclude=[],ambient=.018}={}) {
+  const protectedLights=new Set(exclude), saved=new Map();
+  let dark=false;
+  return {
+    setDimmed(on){
+      on=!!on;if(on===dark)return;
+      if(on){
+        const lights=[];scene.traverse(o=>{if(o.isLight&&!protectedLights.has(o))lights.push(o);});
+        const activeAmbient=lights.filter(o=>o.isAmbientLight&&o.visible&&o.intensity>0);
+        for(const light of lights){
+          saved.set(light,light.intensity);
+          light.intensity=activeAmbient.includes(light)?ambient/activeAmbient.length:0;
+        }
+      }else{for(const [light,intensity] of saved)light.intensity=intensity;saved.clear();}
+      dark=on;
+    },
+    restore(){this.setDimmed(false);},
+    get dimmed(){return dark;}
+  };
+}
+
+// Eine umlaufende, transparente Landschaft als sofort verfügbare Rückfallebene.
+// Periodische Funktionen ergeben an der Zylindernaht dieselbe Höhe und Farbe.
+function horizonFallback(kind){
+  const canvas=document.createElement('canvas');canvas.width=2048;canvas.height=192;
+  const c=canvas.getContext('2d'),W=canvas.width,H=canvas.height,moon=kind==='moon';
+  const ridge=x=>{const a=x/W*Math.PI*2;return 10+7*Math.sin(5*a)+4*Math.cos(9*a)+3*Math.sin(17*a);};
+  const gradient=c.createLinearGradient(0,0,0,H);
+  gradient.addColorStop(0,moon?'#a09a92':'#566e4e');gradient.addColorStop(1,moon?'#4d4945':'#253b2b');
+  c.beginPath();c.moveTo(0,H);for(let x=0;x<=W;x+=4)c.lineTo(x,ridge(x));c.lineTo(W,H);c.closePath();
+  c.fillStyle=gradient;c.fill();c.save();c.clip();
+  for(let i=0;i<120;i++){
+    const x=(i*137+23)%W,y=30+(i*73)%158,r=4+(i*19)%31;
+    for(const xx of [x-W,x,x+W]){
+      if(moon){c.beginPath();c.ellipse(xx,y,r,r*.25,0,0,Math.PI*2);c.fillStyle='#55514e';c.fill();c.strokeStyle='#9c958c';c.lineWidth=2;c.stroke();}
+      else{c.beginPath();c.moveTo(xx-r,y+8);c.lineTo(xx,y-8-i%12);c.lineTo(xx+r,y+8);c.closePath();c.fillStyle=i%2?'#354c38':'#718365';c.fill();}
+    }
+  }
+  c.restore();return canvas;
+}
+
+// Vorhandene PNG-Transparenz bleibt erhalten. Nur bei deckendem Himmel wird
+// ein zusammenhängender, vom oberen Bildrand aus erreichbarer Hintergrund
+// entfernt. Graue Mondkrater unterhalb der Horizontlinie bleiben unangetastet.
+export function prepareHorizonCanvas(image){
+  const source=document.createElement('canvas');
+  const iw=image.naturalWidth||image.width,ih=image.naturalHeight||image.height;
+  if(!iw||!ih)throw new Error('Horizontbild ohne Abmessungen');
+  const scale=Math.min(1,2048/iw,1024/ih),W=Math.max(1,Math.round(iw*scale)),H=Math.max(1,Math.round(ih*scale));
+  source.width=W;source.height=H;
+  const c=source.getContext('2d',{willReadFrequently:true});c.drawImage(image,0,0,W,H);
+  const pixels=c.getImageData(0,0,W,H),d=pixels.data;
+  let clearTop=0;for(let x=0;x<W;x++)if(d[x*4+3]<16)clearTop++;
+  if(clearTop<W*.5){
+    // Farbwerte des oberen Randes als lokale Referenz; kein globaler Grau-Filter.
+    // Flutfüllung verhindert, dass isolierte graue Flächen im Vordergrund verschwinden.
+    const seen=new Uint8Array(W*H),queue=new Int32Array(W*H);let head=0,tail=0;
+    function visit(i){
+      if(seen[i])return;seen[i]=1;const k=i*4,x=i%W,t=x*4;
+      const dr=d[k]-d[t],dg=d[k+1]-d[t+1],db=d[k+2]-d[t+2];
+      if(d[k+3]<16||Math.hypot(dr,dg,db)<55){queue[tail++]=i;d[k+3]=0;}
+    }
+    for(let x=0;x<W;x++)visit(x);
+    while(head<tail){const i=queue[head++],x=i%W;if(x>0)visit(i-1);if(x<W-1)visit(i+1);if(i>=W)visit(i-W);if(i<W*(H-1))visit(i+W);}
+    // Ein nicht trennbarer Hintergrund ist kein brauchbares Panorama.
+    if(tail>W*H*.97)throw new Error('Horizont nicht eindeutig vom Himmel trennbar');
+  }
+  let top=H,bottom=-1;
+  for(let y=0;y<H;y++)for(let x=0;x<W;x++){
+    const i=(y*W+x)*4;if(d[i+3]<16)d[i+3]=0;
+    else{top=Math.min(top,y);bottom=Math.max(bottom,y);}
+  }
+  if(bottom<top||bottom-top<2)throw new Error('Horizontbild ohne sichtbaren Vordergrund');
+  c.putImageData(pixels,0,0);
+  // Leeren Himmel wegschneiden: die höchste Geländekante liegt damit an
+  // der oberen Zylinderkante. Die übrigen Himmelsbereiche bleiben transparent.
+  const result=document.createElement('canvas');result.width=2048;result.height=192;
+  result.getContext('2d').drawImage(source,0,top,W,bottom-top+1,0,0,result.width,result.height);
+  return result;
+}
+
 export class LabEngine {
   constructor(container, {onWin=()=>{}, onExit=()=>{}, onTask=()=>{}, onCode=()=>{}, onQuiz=()=>{}}={}) {
     this.container=container; this.onWin=onWin; this.onExit=onExit; this.onTask=onTask; this.onCode=onCode; this.onQuiz=onQuiz;
@@ -136,7 +219,8 @@ export class LabEngine {
     this.opticalRigs=new Set();
     this.rideTargets=new Map(); this.ride=null;
     this.rideBanner=document.getElementById('rideBanner');
-    this.rideHorizon=document.getElementById('rideHorizon');this.horizonToken=0;
+    // Auch bei einem alten index.html darf kein 2D-Horizont mehr sichtbar sein.
+    document.getElementById('rideHorizon')?.remove();
     container.appendChild(this.canvas);
     this.keys=new Set(); this.selected=null; this.dialogOpen=false; this.motion={forward:0,back:0,left:0,right:0,look:0}; this.yaw=0; this.pitch=0; this.held=null;
     this.carryDistance=1.15; this.lockPending=false; this.interactionReach=REACH;
@@ -422,18 +506,36 @@ export class LabEngine {
     target.onEnter?.();this.showRideHorizon(target.horizon);this.updateRideCamera();this.syncHUD();return true;
   }
   showRideHorizon(kind) {
-    const el=this.rideHorizon,token=++this.horizonToken;if(!el)return;
-    el.hidden=!kind;el.removeAttribute('src');if(!kind)return;
-    const moon=kind==='moon';
-    const land=moon?'#77736e':'#426248',light=moon?'#a39b90':'#78936a',dark=moon?'#4c4948':'#233e33';
-    let marks='';for(let i=0;i<48;i++){
-      const x=(i*137+23)%1200,y=300+(i*73)%95,rx=12+(i*19)%48;
-      if(moon)marks+=`<ellipse cx="${x}" cy="${y}" rx="${rx}" ry="${rx*.24}" fill="${dark}" stroke="${light}" stroke-width="2" opacity=".62"/>`;
-      else marks+=`<path d="M${x} ${y}l${rx} -${8+i%12} ${rx} 12z" fill="${i%2?dark:light}" opacity=".55"/>`;
-    }
-    const svg=`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 400" preserveAspectRatio="none"><defs><linearGradient id="g" x2="0" y2="1"><stop stop-color="${light}"/><stop offset="1" stop-color="${dark}"/></linearGradient><clipPath id="c"><path d="M0 330 Q600 218 1200 330 V400 H0Z"/></clipPath></defs><g clip-path="url(#c)"><rect width="1200" height="400" fill="url(#g)"/><path d="M0 340L130 308 230 330 350 290 490 320 650 283 800 318 950 305 1200 345V400H0Z" fill="${land}"/>${marks}</g></svg>`;
-    el.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(svg);
-    const img=new Image();img.onload=()=>{if(token===this.horizonToken&&this.ride)el.src=img.src;};img.onerror=()=>{};img.src=`./textures/horizon_${kind}.png`;
+    const r=this.ride;if(!r||!kind)return;
+    const tex=new THREE.CanvasTexture(horizonFallback(kind));
+    tex.colorSpace=THREE.SRGBColorSpace;tex.wrapS=THREE.RepeatWrapping;
+    tex.wrapT=THREE.ClampToEdgeWrapping;tex.anisotropy=Math.min(8,this.renderer.capabilities.getMaxAnisotropy());
+    const mesh=new THREE.Mesh(
+      new THREE.CylinderGeometry(0.12,0.12,0.045,64,1,true),
+      new THREE.MeshBasicMaterial({map:tex,side:THREE.BackSide,transparent:true,
+        alphaTest:.005,depthWrite:false,depthTest:true,toneMapped:false})
+    );
+    mesh.name='Mitbewegter 3D-Horizont';mesh.castShadow=mesh.receiveShadow=false;
+    mesh.raycast=()=>{};
+    // Anker ist der rotierende Himmelskörper, nicht die Kamera. Der Zylinder
+    // hat deshalb weder die Blickrichtung noch die Neigung der Kamera.
+    const observer=new THREE.Group();observer.name='Lokaler Horizontanker';
+    observer.add(mesh);mesh.position.y=-.045/2;
+    r.anchor.add(observer);r.horizonObject={observer,mesh,tex};
+    const src=kind==='moon'?'./textures/horizon_moon.png':'./textures/horizon_earth.png';
+    new THREE.TextureLoader().load(src,loaded=>{
+      try{
+        // Spätes Ladeereignis nach Rückkehr/Levelwechsel darf nichts ändern.
+        if(this.ride!==r||r.horizonObject?.mesh!==mesh)return;
+        tex.image=prepareHorizonCanvas(loaded.image);tex.needsUpdate=true;
+      }catch(error){console.warn('Horizont: Landschafts-Fallback bleibt aktiv.',error);}
+      finally{loaded.dispose();}
+    },undefined,()=>{});
+  }
+  disposeRideHorizon(r) {
+    const h=r?.horizonObject;if(!h)return;
+    r.horizonObject=null;h.observer.visible=false;h.observer.removeFromParent();
+    h.mesh.geometry.dispose();h.mesh.material.dispose();h.tex.dispose();
   }
   updateRideCamera() {
     const r=this.ride;if(!r)return;
@@ -442,7 +544,13 @@ export class LabEngine {
     const basis=new THREE.Matrix4().makeBasis(east,r.up,r.north.clone().negate());
     const localFrame=new THREE.Quaternion().setFromRotationMatrix(basis);
     const look=new THREE.Quaternion().setFromEuler(new THREE.Euler(this.pitch,this.yaw,0,'YXZ'));
-    this.camera.position.copy(r.anchor.localToWorld(r.up.clone().multiplyScalar(r.radius+r.eye)));
+    const observerPosition=r.up.clone().multiplyScalar(r.radius+r.eye);
+    if(r.horizonObject){
+      const observer=r.horizonObject.observer;
+      observer.position.copy(observerPosition);observer.quaternion.copy(localFrame);
+      observer.updateWorldMatrix(true,true);
+    }
+    this.camera.position.copy(r.anchor.localToWorld(observerPosition));
     this.camera.quaternion.copy(r.anchor.getWorldQuaternion(new THREE.Quaternion())).multiply(localFrame).multiply(look).normalize();
     this.camera.updateMatrixWorld(true);
   }
@@ -463,7 +571,7 @@ export class LabEngine {
   }
   leaveRide() {
     const r=this.ride;if(!r)return false;
-    this.ride=null;r.onLeave?.();this.showRideHorizon(null);this.keys.clear();this.camera.near=r.near;this.camera.updateProjectionMatrix();
+    this.disposeRideHorizon(r);this.ride=null;r.onLeave?.();this.keys.clear();this.camera.near=r.near;this.camera.updateProjectionMatrix();
     this.camera.position.copy(r.position);this.camera.position.y=EYE;
     this.yaw=r.yaw;this.pitch=r.pitch;this.applyView();
     if(this.rideBanner){this.rideBanner.hidden=true;this.rideBanner.textContent='';}

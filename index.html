@@ -32,7 +32,6 @@
     button.secondary { background:transparent; border-color:#657b83; color:var(--ink); }
     .actions { display:grid; gap:10px; margin-top:22px; }
     .error { min-height:1.3em; margin:0; color:#ffadad; font-size:.86rem; }
-    #rideHorizon { position:fixed; inset:0; z-index:2; width:100%; height:100%; object-fit:fill; pointer-events:none; }
     #rideBanner { position:fixed; z-index:4; top:16px; left:50%; transform:translateX(-50%); width:min(720px,calc(100% - 340px)); padding:12px 18px; background:#122632eb; border:1px solid #78b8c2; border-radius:10px; color:#e1f6f5; text-align:center; font-size:.88rem; pointer-events:none; }
     @media(max-width:760px){#rideBanner{top:58px;width:calc(100% - 24px);}}
     #reset { position:fixed; z-index:3; top:16px; right:16px; background:#0f1c24b8; color:#e0ecef; border:1px solid #7c909980; font-size:.8rem; padding:8px 12px; font-weight:500; }
@@ -99,7 +98,6 @@
     <svg class="holdIcon" viewBox="0 0 24 24" fill="white" stroke="#16232b" stroke-width="1.25" stroke-linejoin="round"><path d="M5 12V9a2 2 0 0 1 4 0V7a2 2 0 0 1 4 0v1a2 2 0 0 1 4 0v2a2 2 0 0 1 4 0v5c0 5-3 7-7 7h-2c-3 0-5-2-6-4L3 14a2 2 0 0 1 2-2Z"/><path d="M9 9v4m4-5v5m4-3v3" fill="none"/></svg>
   </div>
   <div id="reachHint" hidden></div>
-  <img id="rideHorizon" alt="" aria-hidden="true" hidden>
   <aside id="rideBanner" role="status" aria-live="polite" hidden></aside>
   <div id="blackout" aria-hidden="true"></div>
   <div id="captureHint" hidden>Ins Labor klicken, um die Maussteuerung zu aktivieren.</div>
