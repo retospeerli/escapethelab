@@ -17,8 +17,9 @@ function messageTexture(title,lines,playIcon=false){
  const tex=new THREE.CanvasTexture(c);tex.colorSpace=THREE.SRGBColorSpace;return tex;
 }
 
-export function installWallVideo(engine,{videoSrc='./assets/video1.mp4',videoTitle='LICHT UND SCHATTEN'}={}){
- const width=3.20,height=width*9/16,center=new THREE.Vector3(0,2.0,8.30),yaw=Math.PI;
+export function installWallVideo(engine,{videoSrc='./assets/video1.mp4',videoTitle='LICHT UND SCHATTEN',wallZ=8.30}={}){
+ const width=3.20,height=width*9/16,center=new THREE.Vector3(0,2.0,wallZ),yaw=Math.PI;
+ const wallOffset=wallZ-8.30;
  const panel=new THREE.Group();panel.name='Beamer-Leinwand';panel.position.copy(center);panel.rotation.y=yaw;
  const frame=M(0x26343a), white=M(0xd8dedc);
  panel.add(box(width+.14,height+.14,.075,frame,0,0,-.025));
@@ -33,19 +34,19 @@ export function installWallVideo(engine,{videoSrc='./assets/video1.mp4',videoTit
  engine.register(panel,{solid:true,interactive:true,onClick:togglePlayback});
  const title=label('LERNVIDEO · '+videoTitle,3.34,.20);title.position.set(0,1.12,.025);panel.add(title);
  // Schalter an derselben Wand, auf bequemer Greifhöhe.
- const sw=new THREE.Group();sw.name='Beamer an/aus';sw.position.set(-2.08,1.24,8.28);sw.rotation.y=yaw;
+ const sw=new THREE.Group();sw.name='Beamer an/aus';sw.position.set(-2.08,1.24,8.28+wallOffset);sw.rotation.y=yaw;
  const led=M(0x743d35,{emissive:0x9b3229,emissiveIntensity:.4});
  sw.add(box(.34,.38,.10,frame),box(.22,.17,.055,M(0x71848b),0,-.035,.075),box(.09,.055,.03,led,0,.115,.065));
  const switchLabel=label('BEAMER AN/AUS',.80,.18);switchLabel.position.set(0,.32,.06);sw.add(switchLabel);
  engine.register(sw,{interactive:true,onClick:()=>setPower(!powered)});
  // Wandmontierter Kurzdistanz-Beamer; lokale Videodatei als WebGL-Textur.
- const projector=new THREE.Group();projector.position.set(0,3.45,7.48);projector.lookAt(center);
+ const projector=new THREE.Group();projector.position.set(0,3.45,7.48+wallOffset);projector.lookAt(center);
  const caseMat=M(0xd2d9da),dark=M(0x17252d),lensMat=M(0x416d85,{metalness:.45,emissive:0x7ac9ff,emissiveIntensity:0});
  projector.add(box(.48,.16,.32,caseMat),box(.16,.12,.045,dark,.11,0,.18));
  const lens=new THREE.Mesh(new THREE.CylinderGeometry(.052,.052,.04,24),lensMat);lens.rotation.x=Math.PI/2;lens.position.set(.11,0,.215);projector.add(lens);
  for(let i=0;i<6;i++)projector.add(box(.012,.055,.012,dark,-.18+i*.026,.025,.167));
- engine.add(projector);engine.add(box(.09,.09,.80,frame,0,3.62,7.94));engine.add(box(.09,.22,.09,frame,0,3.54,7.58));
- const projectorLabel=label('BEAMER',.43,.12);projectorLabel.position.set(0,3.68,7.28);projectorLabel.rotation.y=yaw;engine.add(projectorLabel,{solid:false});
+ engine.add(projector);engine.add(box(.09,.09,.80,frame,0,3.62,7.94+wallOffset));engine.add(box(.09,.22,.09,frame,0,3.54,7.58+wallOffset));
+ const projectorLabel=label('BEAMER',.43,.12);projectorLabel.position.set(0,3.68,7.28+wallOffset);projectorLabel.rotation.y=yaw;engine.add(projectorLabel,{solid:false});
 
  let powered=false,disposed=false,video=null,texture=null,videoMaterial=null,revision=0,pending=false;
  // Kein iframe, kein CSS3D, kein Freigeben der Maus. play() wird synchron

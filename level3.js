@@ -1,7 +1,8 @@
 // Level 3 – Sonne, Erde und Mond. Eigenständiges Modul für V5.20.
 import {THREE,TABLE,EYE,box,glassMaterial,createRoomDimmer} from './engine.js';
+import {installWallVideo} from './wall-video.js?v=5.21';
 export const INSTRUCTIONS='Erkunde das Planetarium. Beginne am beleuchteten Wandmonitor neben der Modellsteuerung. Lege die Jahreszeiten- und Monatskacheln in die Bodenfelder. Sortiere die Mondmodelle auf dem Wandtablar durch Aufnehmen und Tauschen; prüfe die Reihe am Knopf. Untersuche das grosse Himmelsmodell, den Finsternis-Experimentiertisch an der Westwand und den Mitfahr-Modus. Löse die Forschungsaufträge in deinem Tempo; die gesammelten vier Ziffern öffnen die Tür.';
-export const MEDIA=Object.freeze({videoSrc:'https://www.youtube-nocookie.com/embed/OBrsKknKkkU?rel=0',videoTitle:'Sonnenstand Jahreszeiten: 04 Animation Erdbahn',videoCredit:'Quelle: Paul R. Heil-Film-Bild / www.heil-film-medien.de',sky:'./textures/milkyway.jpg',constellations:'./textures/constellations.jpg',earth:'./textures/earth_day.jpg',clouds:'./textures/earth_clouds.jpg',moon:'./textures/moon.jpg',moonBoard:'./assets/mondphasen.jpg'});
+export const MEDIA=Object.freeze({videoSrc:'./assets/video3.mp4',videoTitle:'Sonnenstand Jahreszeiten: 04 Animation Erdbahn',sky:'./textures/milkyway.jpg',constellations:'./textures/constellations.jpg',earth:'./textures/earth_day.jpg',clouds:'./textures/earth_clouds.jpg',moon:'./textures/moon.jpg',moonBoard:'./assets/mondphasen.jpg'});
 const PI=Math.PI,TAU=2*PI, RAD=PI/180;
 export const MODEL=Object.freeze({height:2.25,sunRadius:.36,earthRadius:.16,moonRadius:.05,earthOrbit:3.80,moonOrbit:.95,tilt:23.5*RAD,inclination:THREE.MathUtils.degToRad(14),year:365.256,earthSpin:.9972696,moonMonth:27.3217,dayPerSecond:.25});
 const V=(x=0,y=0,z=0)=>new THREE.Vector3(x,y,z), M=(color,extra={})=>new THREE.MeshStandardMaterial({color,roughness:.7,...extra});
@@ -514,41 +515,6 @@ function installEclipseStation(engine,maps){
  return {lamp,bodyRoots:[smallSun,smallEarth,smallMoon],setBright(value){bright=value;sync();},update(dt){spinAngle=wrap(spinAngle+dt*TAU/28);if(running){elapsed=Math.min(P.duration,elapsed+dt);angle=centerAngle()-P.halfSweep+2*P.halfSweep*elapsed/P.duration;if(elapsed>=P.duration)running=false;}sync();},dispose(){lamp.dispose();}};
 }
 
-// YouTube-Iframes können nicht als WebGL-VideoTexture verwendet werden.
-// Daher öffnet der 3D-Klick den echten eingebetteten Player mit freier Maus.
-function installYouTubeMonitor(engine){
- const panel=orientGroup(V(0,2.0,5.28),PI);panel.name='Lernvideo · Sonnenstand Jahreszeiten';
- const frame=M(0x26343a,{metalness:.35});
- panel.add(box(3.36,1.96,.09,frame));
- attachText(panel,multiPanel(3.20,1.80,[MEDIA.videoTitle,'▶  LERNVIDEO ÖFFNEN','Quelle: Paul R. Heil-Film-Bild','www.heil-film-medien.de']),0,0,.048);
- let dialog=null,disposed=false;
- function close(resume=false){
-  if(!dialog)return;
-  const old=dialog;dialog=null;old.querySelector('iframe')?.remove();old.remove();
-  engine.dialogOpen=false;engine.syncHUD();
-  if(resume&&engine.state==='playing')engine.captureMouse();
- }
- function open(){
-  if(disposed||dialog||engine.dialogOpen||engine.held||engine.state!=='playing'||!engine.withinReach(panel))return;
-  engine.dialogOpen=true;engine.releaseMouse();engine.syncHUD();
-  const d=document.createElement('dialog');dialog=d;d.setAttribute('aria-label',MEDIA.videoTitle);
-  Object.assign(d.style,{width:'min(94vw, 1100px)',maxWidth:'94vw',maxHeight:'94vh',padding:'18px',border:'1px solid #6b8991',borderRadius:'12px',background:'#14242e',color:'#edf6f7',overflow:'auto'});
-  const header=document.createElement('header');Object.assign(header.style,{display:'flex',gap:'12px',alignItems:'center',justifyContent:'space-between',marginBottom:'10px'});
-  const title=document.createElement('h2');title.textContent=MEDIA.videoTitle;title.style.margin='0';
-  const back=document.createElement('button');back.type='button';back.textContent='Zurück ins Labor';back.addEventListener('click',()=>close(true));header.append(title,back);d.append(header);
-  const player=document.createElement('iframe');player.title=MEDIA.videoTitle;player.src=MEDIA.videoSrc;
-  player.referrerPolicy='strict-origin-when-cross-origin';player.allow='accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share';player.allowFullscreen=true;
-  Object.assign(player.style,{width:'100%',aspectRatio:'16 / 9',maxHeight:'65vh',border:'0',display:'block',background:'#000'});d.append(player);
-  const credit=document.createElement('p');credit.textContent=MEDIA.videoCredit;d.append(credit);
-  const external=document.createElement('a');external.href='https://www.youtube.com/watch?v=OBrsKknKkkU';external.target='_blank';external.rel='noopener noreferrer';external.textContent='Falls die Einbettung gesperrt ist: Video auf YouTube öffnen';external.style.color='#9fe9e1';d.append(external);
-  d.addEventListener('cancel',e=>{e.preventDefault();close(true);});
-  document.body.append(d);try{d.showModal();back.focus();}catch(error){close(false);console.error('Lernvideo:',error);}
- }
- engine.register(panel,{solid:false,interactive:true,onClick:open});
- const media={powerOff(){close(false);},dispose(){disposed=true;close(false);if(engine.wallMedia===media)engine.wallMedia=null;}};
- engine.wallMedia=media;
-}
-
 export function buildLevel(engine){
  // Materialien gehören ausschliesslich zu dieser Level-Instanz.
  const terminatorMaterials = [];
@@ -599,8 +565,8 @@ export function buildLevel(engine){
  // Physische Forschungsaufträge ersetzen alle bisherigen Lehrtafeln.
  research=installResearchPuzzle(engine,earthMap,maps.moonBoard);let calendarShown=false;
  eclipseStation=installEclipseStation(engine,maps);
- // YouTube wird aus dem 3D-Monitor in einem bedienbaren Browserdialog geöffnet.
- installYouTubeMonitor(engine);
+ // Lokales MP4 als echte VideoTexture. Kein YouTube, kein Browserdialog.
+ installWallVideo(engine,{videoSrc:MEDIA.videoSrc,videoTitle:MEDIA.videoTitle,wallZ:5.28});
  keypad(engine,value=>research.verify(value));
  roomDimmer=createRoomDimmer(engine.scene,{exclude:[sunlight,eclipseStation.lamp],ambient:.018});
  // Beschriftungen und Cockpit-Tasten bleiben als schwache Eigenleuchter lesbar.
