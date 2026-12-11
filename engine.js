@@ -563,7 +563,14 @@ export class LabEngine {
       if(e.button===0&&!this.held&&this.rideTargets.size){const hit=this.aimTarget();if(hit?.ride){this.enterRide(hit);this.updateCrosshair();return;}}
       const obj=this.held||this.pick(),o=this.objects.get(obj);
       if(e.button===0){
-        if(this.held){if(this.isRotating(this.held))return;this.moveHeld(true);const held=this.held;if(this.drop(held,this.objects.get(held)))this.held=null;}
+        if(this.held){
+          if(this.isRotating(this.held))return;
+          const held=this.held, options=this.objects.get(held);
+          // Level-spezifische Halterungen: Ziel vor normalem Absetzen prüfen.
+          const mounted=options?.onHeldPlace?.(held,this);
+          if(mounted===true){this.held=null;this.falling.delete(held);this.audio.play('drop');}
+          else if(mounted!==false){this.moveHeld(true);if(this.held===held&&this.drop(held,options))this.held=null;}
+        }
         else if(o?.draggable&&!this.isRotating(obj)){this.select(obj);this.grab(obj);}
         else if(o?.interactive){this.select(obj);this.audio.play('click');o.onClick?.(obj,this);}
         else this.select(obj);
@@ -641,6 +648,7 @@ export class LabEngine {
   }
   grab(obj) {
     if(!this.withinReach(obj)||this.isRotating(obj))return;
+    if(this.objects.get(obj)?.onGrab?.(obj,this)===false)return;
     this.falling.delete(obj);this.held=obj;
     this.carryDistance=clamp(this.bounds(obj).getCenter(v()).distanceTo(this.camera.position),.65,this.interactionReach-.15);
     this.audio.play('click');this.moveHeld();
@@ -784,7 +792,7 @@ export class LabEngine {
   updateGravity(dt) {
     if(dt<=0)return;
     for(const [obj,o] of this.objects){
-      if(!o.draggable||obj===this.held||this.isRotating(obj))continue;
+      if(!o.draggable||obj===this.held||this.isRotating(obj)||o.isMounted?.(obj,this))continue;
       if(!this.falling.has(obj)){
         const b=this.bounds(obj);
         if(Math.abs(b.min.y)<CONTACT_EPS)continue;

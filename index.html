@@ -58,7 +58,16 @@
     #blackout.black { opacity:1; }
     #success { background:#000; backdrop-filter:none; }
     #fatal { background:#10171d; }
-    #quizDialog .panel { width:min(100%,780px); }
+    #quizDialog { align-items:start; }
+    #quizDialog .panel { width:min(100%,1040px); font-size:1.25rem; line-height:1.65; background:#15232d; }
+    #quizDialog h2 { font-size:clamp(1.5rem,3vw,2rem); }
+    #quizDialog .quizQuestion { padding:20px; border-color:#78949e; }
+    #quizDialog .quizQuestion legend { font-size:1.35rem; line-height:1.5; }
+    #quizDialog .quizQuestion label { font-size:1.25rem; line-height:1.6; padding:12px; background:#233946; border-radius:8px; align-items:flex-start; }
+    #quizDialog .quizQuestion input { flex:none; width:1.25rem; height:1.25rem; margin-top:.32em; }
+    #quizDialog .choiceExplanation { padding:12px; border-left:3px solid #84e6d3; color:#e7f3f5; }
+    #quizDialog .panel, #quizDialog .panel * { cursor:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 32 32'%3E%3Cpath d='M3 29l3-10L23 2l7 7L13 26z' fill='%23ffe08a' stroke='%2316222c' stroke-width='2'/%3E%3Cpath d='M3 29l3-10 7 7z' fill='%23fff1d3' stroke='%2316222c'/%3E%3Cpath d='M23 2l7 7-4 4-7-7z' fill='%23f39c9c'/%3E%3C/svg%3E") 3 29, pointer; }
+    @media(max-width:600px){#quizDialog .panel,#quizDialog .quizQuestion label{font-size:1.15rem;}#quizDialog .quizQuestion legend{font-size:1.2rem;}}
     #quizItems { display:grid; gap:14px; }
     .quizQuestion { border:1px solid #43555d; border-radius:10px; padding:13px; margin:0; min-width:0; }
     .quizQuestion legend { font-weight:650; padding:0 7px; color:var(--ink); }
@@ -207,7 +216,7 @@
       const engine = new LabEngine($('viewport'), {
         onWin: showSuccess,
         onExit: () => { $('reset').hidden=true; blackout.classList.add('black'); },
-        onTask: (step,text) => { $('taskBanner').hidden=step===null; $('taskStep').textContent=step===null?'':step==='exit'?'AUSGANG':step==='lab'?`LABOR ${level} · FORSCHUNG`:`TUTORIAL · ${step} / 8`; $('taskText').textContent=text; },
+        onTask: (step,text) => { $('taskBanner').hidden=step===null||level===3; $('taskStep').textContent=step===null?'':step==='exit'?'AUSGANG':step==='lab'?`LABOR ${level} · FORSCHUNG`:`TUTORIAL · ${step} / 8`; $('taskText').textContent=text; },
         onQuiz: openQuiz,
         onCode: request => { activeCode=request; $('codeTitle').textContent=request.title; $('doorCode').value=''; $('doorError').textContent=''; $('doorLabel').textContent=request.numeric?`${request.length}-stelliger Zahlencode`:'Buchstabencode'; $('doorCode').maxLength=request.numeric?request.length:24; $('doorCode').inputMode=request.numeric?'numeric':'text'; $('doorCode').classList.toggle('numeric',!!request.numeric); $('doorCode').classList.toggle('longPin',!!request.numeric&&request.length>6); $('numberPad').hidden=!request.numeric; show('codeDialog'); $('doorCode').focus(); }
       });
@@ -234,7 +243,11 @@
               quizAnswers[i].forEach((id,j)=>ordered.append(button(item.options.find(o=>o.id===id),true,j)));
             }
             const clear=document.createElement('button');clear.type='button';clear.className='secondary';clear.textContent='Reihenfolge zurücksetzen';clear.onclick=()=>{quizAnswers[i]=[];draw();};field.append(p,ordered,pool,clear);draw();
-          }else for(const option of item.options){const label=document.createElement('label'),radio=document.createElement('input');radio.type='radio';radio.name=`quiz-${i}`;radio.value=option.id;radio.onchange=()=>quizAnswers[i]=option.id;label.append(radio,document.createTextNode(option.label));field.append(label);}
+          }else {
+            const feedback=document.createElement('p');feedback.className='choiceExplanation';feedback.hidden=true;feedback.setAttribute('role','status');
+            for(const option of item.options){const label=document.createElement('label'),radio=document.createElement('input');radio.type='radio';radio.name=`quiz-${i}`;radio.value=option.id;radio.onchange=()=>{quizAnswers[i]=option.id;if(level===3){feedback.hidden=false;feedback.textContent=(option.id===item.correct?'Richtig. ':'Noch nicht richtig. ')+item.explain;}};label.append(radio,document.createTextNode(option.label));field.append(label);}
+            field.append(feedback);
+          }
           $('quizItems').append(field);
         });
         if(request.completed)showQuizReward(request.completed);
