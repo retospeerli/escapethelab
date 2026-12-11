@@ -31,6 +31,44 @@ export function glassMaterial({color=0xc4e7ee, transmission=.78, roughness=.12, 
     roughness, ior, thickness, metalness:0, opacity:1, transparent:false});
 }
 
+// Wiederverwendbare Schattenlichtquelle. Lokales +Z ist die Lichtachse.
+// Licht und Target sind Kinder desselben Rigs; bewegte Eltern verschieben
+// und drehen deshalb Lichtursprung und Ziel gemeinsam.
+export function createShadowSpotLight(rig, {
+  color=0xfff3df, intensity=6, distance=8, decay=1,
+  angle=Math.PI/5, penumbra=.2, near=.025, far=distance,
+  origin=v(), target=v(0,0,1)
+}={}) {
+  const light=new THREE.SpotLight(color,intensity,distance,angle,penumbra,decay);
+  light.position.copy(origin);light.target.position.copy(target);
+  light.castShadow=true;light.shadow.mapSize.set(2048,2048);
+  light.shadow.camera.near=near;light.shadow.camera.far=far;
+  light.shadow.bias=-.000015;light.shadow.normalBias=0;light.shadow.radius=1;
+  // SpotLightShadow.updateMatrices verwendet ansonsten light.distance als far.
+  if(far!==distance){const original=light.shadow.updateMatrices;
+    light.shadow.updateMatrices=function(l,...args){const d=l.distance;
+      try{l.distance=far;return original.call(this,l,...args);}finally{l.distance=d;}};
+  }
+  rig.add(light,light.target);light.visible=false;light.intensity=0;
+  return {light,setOn(on){light.visible=!!on;light.intensity=on?intensity:0;light.shadow.needsUpdate=true;}};
+}
+
+// Tragbare Taschenlampe nach der in Labor 1 verwendeten Konstruktion.
+// Ursprung der Gruppe: Vorderseite der Linse. Keine kameraabhängige Lichtachse.
+export function createLabFlashlight(engine,x,z,yaw=0) {
+  const root=new THREE.Group();root.name='Taschenlampe';root.position.set(x,.878,z);root.rotation.y=yaw;
+  const metal=mat(0x465862,{metalness:.65,roughness:.45}),dark=mat(0x28333b);
+  const bulb=mat(0xf1d8a8,{emissive:0xffd08a,emissiveIntensity:0});
+  function cylinder(r1,r2,h,m,z){const mesh=new THREE.Mesh(new THREE.CylinderGeometry(r1,r2,h,32),m);
+    mesh.rotation.x=Math.PI/2;mesh.position.z=z;mesh.castShadow=mesh.receiveShadow=true;return mesh;}
+  const body=cylinder(.055,.055,.26,metal,-.205),cap=cylinder(.078,.07,.075,dark,-.0395),lens=cylinder(.060,.060,.006,bulb,-.003);
+  lens.castShadow=false;root.add(body,cap,lens);
+  const beam=createShadowSpotLight(root,{color:0xffe3a4,intensity:6,distance:8,decay:1,angle:Math.PI/5,penumbra:.2,near:.1,far:6});
+  let on=false;
+  engine.register(root,{draggable:true,rotatable:true,rotationStep:15,interactive:true,compoundCollider:true,onRightClick(){on=!on;beam.setOn(on);bulb.emissiveIntensity=on?3:0;}});
+  engine.trackSpotLight(beam.light,null);return root;
+}
+
 function textPanel(width,height,paint) {
   const canvas = document.createElement('canvas');
   canvas.width = 1024; canvas.height = Math.round(1024*height/width);

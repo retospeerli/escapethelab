@@ -1,9 +1,9 @@
-// Optik-Labor V5.9 – Level 2: Bauklötzestadt / Zentralprojektion.
+// Optik-Labor V5.10 – Level 2: Bauklötzestadt / Zentralprojektion.
 // Unabhängiges ES-Modul. Alle Masse in Metern; Y ist oben.
-import {THREE, TABLE, box, glassMaterial} from './engine.js';
+import {THREE, TABLE, box, glassMaterial, createShadowSpotLight, createLabFlashlight} from './engine.js';
 import {installWallVideo} from './wall-video.js';
 
-export const INSTRUCTIONS = 'Baue die Schattenstadt nach. Untersuche die 24 geometrischen Körper auf den Nebentischen. Schalte die Projektionslampe ein und stelle neun passende Körper auf die nummerierten Stellplätze. Beachte die unterschiedlichen Abstände zur Lichtquelle: Je näher ein Körper an der Lampe steht, desto grösser wird sein Schatten. Drehe Körper bei Bedarf mit Q/E, R/F oder T/G. Wenn der grüne Rahmen erscheint, lies die neun aufgedruckten Ziffern von links nach rechts ab. Nutze auch die Lehrtafeln und das Lernvideo.';
+export const INSTRUCTIONS = 'Baue die Schattenstadt nach. Untersuche die 24 geometrischen Körper auf den Nebentischen. Teste die Schatten mit den Prüflampen oder der tragbaren Taschenlampe. Taschenlampe: Linksklick zum Aufnehmen und Abstellen, Rechtsklick zum Schalten, Q/E, R/F, T/G zum Ausrichten. Schalte die Projektionslampe ein und stelle neun passende Körper auf die nummerierten Stellplätze. Beachte die unterschiedlichen Abstände zur Lichtquelle: Je näher ein Körper an der Lampe steht, desto grösser wird sein Schatten. Drehe Körper bei Bedarf mit Q/E, R/F oder T/G. Lies die neun aufgedruckten Ziffern in der Reihenfolge der Stellplätze 1 bis 9 ab. Der grüne Rahmen bestätigt die passende Geometrie bei eingeschalteter Hauptlampe. Nutze auch die Lehrtafeln und das Lernvideo.';
 // Lokale Videodatei (wie in Labor 1). Einfach durch eigene MP4 ersetzen.
 export const MEDIA = Object.freeze({videoSrc:'./assets/video2.mp4',videoTitle:'STRAHLENSATZ UND SCHATTENGRÖSSE',chart1:'./assets/level2-strahlensatz.png',chart2:'./assets/level2-koerper.png'});
 const V=(x=0,y=0,z=0)=>new THREE.Vector3(x,y,z);
@@ -154,11 +154,11 @@ function buildMainLamp(engine){
  const body=cylinder(.073,.082,.15,metal,0,0,-.077);body.rotation.x=PI/2;g.add(body);
  const lens=cylinder(.061,.061,.012,emitter,0,0,-.006);lens.rotation.x=PI/2;lens.castShadow=false;g.add(lens);
  engine.add(g);const base=box(.21,.033,.18,metal,0,TABLE.y+.0165,.728);engine.add(base);
- const lamp=new THREE.SpotLight(0xfff4dc,0,5,PI/3,.045,2);lamp.position.copy(source);lamp.target.position.copy(target);lamp.castShadow=true;lamp.shadow.mapSize.set(2048,2048);lamp.shadow.camera.near=.025;lamp.shadow.camera.far=5;lamp.shadow.bias=-.000015;lamp.shadow.normalBias=0;lamp.visible=false;
- engine.trackSpotLight(lamp,null,{external:true});let on=false;
+ const beam=createShadowSpotLight(g,{color:0xfff4dc,intensity:39,distance:5,angle:PI/3,penumbra:.045,decay:2,near:.025});
+ const lamp=beam.light;engine.trackSpotLight(lamp,null);let on=false;
  const led=M(0x8c4436,{emissive:0x8c4436,emissiveIntensity:.4}),sw=new THREE.Group();sw.name='Projektionslampe an/aus';sw.position.set(.36,.83,.65);sw.add(box(.20,.055,.15,metal),box(.095,.037,.072,led,0,.041,0));
  const tag=textMesh('LICHT AN/AUS',.30,.066);tag.rotation.x=-PI/2;tag.position.set(0,.029,.12);sw.add(tag);
- function toggle(){on=!on;lamp.intensity=on?39:0;lamp.visible=on;emitter.emissiveIntensity=on?2.8:0;led.color.setHex(on?0x50ba83:0x8c4436);led.emissive.setHex(on?0x50ba83:0x8c4436);}
+ function toggle(){on=!on;beam.setOn(on);emitter.emissiveIntensity=on?2.8:0;led.color.setHex(on?0x50ba83:0x8c4436);led.emissive.setHex(on?0x50ba83:0x8c4436);}
  engine.register(sw,{interactive:true,onClick:toggle});engine.register(g,{interactive:true,onClick:toggle});
  return {lamp,isOn:()=>on,root:g};
 }
@@ -174,15 +174,29 @@ function buildSlot(engine,s){
 }
 function buildTestStation(engine,x,z,title){
  table(engine,x,z,2.65,1.16,true);sign(engine,title,1.72,.13,x,.71,z+.585);
- const backdrop=box(.88,.65,.038,M(0xf1f1e9),x-.55,1.17,z-.50);backdrop.castShadow=false;engine.add(backdrop);
- // Schaltbare Prüflampe mit sichtbarem Lichtaustritt und drehbarem Kopf.
- const base=new THREE.Group();base.name='Prüflampe';base.position.set(x-.55,.8,z+.34);const steel=M(0x2d4d56,{metalness:.55});base.add(cylinder(.11,.13,.07,steel,0,.035,0),cylinder(.018,.025,.24,steel,0,.16,0));
- const head=new THREE.Group();head.position.set(0,.29,0);head.rotation.y=PI;base.add(head);
- const shade=cylinder(.07,.04,.13,steel,0,0,-.065);shade.rotation.x=PI/2;head.add(shade);const bulb=M(0xffeac8,{emissive:0xffe0a3,emissiveIntensity:0});const lens=cylinder(.05,.05,.01,bulb,0,0,-.005);lens.rotation.x=PI/2;lens.castShadow=false;head.add(lens);
- const light=new THREE.SpotLight(0xfff4df,0,2.2,PI/4,.12,2);light.castShadow=true;light.shadow.mapSize.set(2048,2048);light.shadow.camera.near=.03;light.shadow.camera.far=2.2;light.shadow.bias=-.00002;light.target.position.set(0,0,1);head.add(light,light.target);let on=false;light.visible=false;
- engine.register(base,{interactive:true,rotatable:true,rotationTarget:head,rotationStep:15,fixedPivot:true,compoundCollider:true,onClick(){on=!on;light.visible=on;light.intensity=on?14:0;bulb.emissiveIntensity=on?2:0;}});engine.trackSpotLight(light,null);
- // Freie Stellfläche in der Mitte des Prüftisches.
- const mat=new THREE.MeshBasicMaterial({color:0x7eacb2,side:THREE.DoubleSide});const mark=new THREE.Mesh(new THREE.RingGeometry(.11,.12,32),mat);mark.rotation.x=-PI/2;mark.position.set(x-.55,.803,z-.07);engine.add(mark,{solid:false});
+ const cx=x-.55;
+ // Eigene matte, schattenempfangende Projektionsfläche. Unterkante knapp
+ // über der Tischplatte, damit auch kleine Körper sichtbar projizieren.
+ const backdrop=box(1.24,1.02,.038,M(0xf1f1e9,{roughness:1}),cx,1.312,z-.50);
+ backdrop.castShadow=false;backdrop.receiveShadow=true;engine.add(backdrop);
+ // Optische Höhe von Quelle und Auflage identisch (.91 m), wie am Haupttisch.
+ // So wird auch der unterste Punkt eines kleinen Körpers auf den Schirm projiziert.
+ const pad=box(.38,.11,.31,glassMaterial({color:0xb8d8df,transmission:.83,roughness:.15,thickness:.11}),cx,.855,z-.075);
+ pad.castShadow=false;pad.receiveShadow=false;engine.add(pad);
+ const mat=new THREE.MeshBasicMaterial({color:0x7eacb2,side:THREE.DoubleSide});
+ const mark=new THREE.Mesh(new THREE.RingGeometry(.125,.135,48),mat);mark.rotation.x=-PI/2;mark.position.set(cx,.911,z-.075);mark.castShadow=false;engine.add(mark,{solid:false});
+ // Niedrige Prüflampe: sichtbare Öffnung und Lichtursprung sind derselbe Punkt.
+ const base=new THREE.Group();base.name='Prüflampe · Schatten';base.position.set(cx,.8,z+.34);
+ const steel=M(0x2d4d56,{metalness:.55});base.add(cylinder(.095,.11,.035,steel,0,.0175,0),cylinder(.025,.03,.045,steel,0,.0525,0));
+ const head=new THREE.Group();head.position.set(0,.11,0);base.add(head);
+ const aim=V(cx,1.28,z-.481).sub(V(cx,.91,z+.34)).normalize();head.quaternion.setFromUnitVectors(V(0,0,1),aim);
+ const shade=cylinder(.055,.04,.095,steel,0,0,-.048);shade.rotation.x=PI/2;head.add(shade);
+ const bulb=M(0xffeac8,{emissive:0xffe0a3,emissiveIntensity:0});
+ const lens=cylinder(.046,.046,.006,bulb,0,0,-.003);lens.rotation.x=PI/2;lens.castShadow=false;head.add(lens);
+ const beam=createShadowSpotLight(head,{intensity:14,distance:8,decay:1,angle:PI/4,penumbra:.12,near:.025,far:6});
+ let on=false;function toggle(){on=!on;beam.setOn(on);bulb.emissiveIntensity=on?3:0;}
+ engine.register(base,{interactive:true,rotatable:true,rotationTarget:head,rotationStep:15,fixedPivot:true,compoundCollider:true,onClick:toggle,onRightClick:toggle});
+ engine.trackSpotLight(beam.light,null);
 }
 function microscope(engine,x,z){
  const g=new THREE.Group();g.name='Mikroskop';g.position.set(x,.8,z);const metal=M(0xc8d0cc),dark=M(0x283941);
@@ -222,27 +236,17 @@ function chart(engine,path,position,yaw,kind){
 }
 function worldVertices(body){body.mesh.updateWorldMatrix(true,false);return body.data.vertices.map(p=>V(...p).applyMatrix4(body.mesh.matrixWorld).toArray());}
 function shuffle(a){for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]];}return a;}
-function otherShadow(engine,assigned){
- // Zusätzliche, nicht zur Skyline gehörende Hindernisse im Lichtweg erkennen.
- // Stichproben ausserhalb der Sollkonturen (die eigentlichen 9 Körper werden
- // separat durch ihre vollständigen Projektionspolygone geprüft).
- const region=new THREE.Box3(V(-OPTICS.width/2,OPTICS.baseY,OPTICS.screenZ+.002),V(OPTICS.width/2,.84+OPTICS.height,OPTICS.source[2]-.002));
- const known=new Set(assigned.map(b=>b.mesh)),meshes=[];engine.scene.updateMatrixWorld(true);
- engine.levelRoot.traverse(o=>{if(!o.isMesh||!o.castShadow||!o.visible||known.has(o))return;if(!o.geometry.boundingBox)o.geometry.computeBoundingBox();if(o.geometry.boundingBox.clone().applyMatrix4(o.matrixWorld).intersectsBox(region))meshes.push(o);});
- if(!meshes.length)return false;
- const ray=new THREE.Raycaster(),source=V(...OPTICS.source);const inside=(x,y,p)=>p.every((a,i)=>{const b=p[(i+1)%p.length];return (b[0]-a[0])*(y-a[1])-(b[1]-a[1])*(x-a[0])>=-.00001;});
- for(let y=OPTICS.baseY+.02;y<.84+OPTICS.height-.012;y+=.035)for(let x=-OPTICS.width/2+.025;x<OPTICS.width/2-.015;x+=.035){if(TARGETS.some(p=>inside(x,y,p)))continue;const d=V(x,y,OPTICS.screenZ).sub(source);ray.set(source,d.clone().normalize());ray.near=.025;ray.far=d.length()-.003;if(ray.intersectObjects(meshes,false).length)return true;}
- return false;
-}
 export function buildLevel(engine){
  const previous={ambient:engine.ambientLight.intensity,main:engine.mainLight.intensity,mainShadow:engine.mainLight.castShadow,fill:engine.fillLight.intensity,top:engine.tableTop.material.color.clone()};
- engine.interactionReach=1.80;engine.setMainTableSize(OPTICS.tableWidth,OPTICS.tableDepth);engine.tableTop.material.color.setHex(0x242e34);engine.ambientLight.intensity=.48;engine.mainLight.intensity=21;engine.mainLight.castShadow=false;engine.fillLight.intensity=8;
+ engine.interactionReach=1.80;engine.setMainTableSize(OPTICS.tableWidth,OPTICS.tableDepth);engine.tableTop.material.color.setHex(0x242e34);engine.ambientLight.intensity=.25;engine.mainLight.intensity=12;engine.mainLight.castShadow=false;engine.fillLight.intensity=4;
  const screen=buildScreen(engine),main=buildMainLamp(engine),slots=SLOTS.map(s=>buildSlot(engine,s));
  sign(engine,'A · BAUTISCH',1.0,.12,0,.72,OPTICS.tableDepth/2+.004);
  // Schmale Seitentische mit 2 x 6 Körpern. Von beiden Längsseiten erreichbar.
  table(engine,-4.7,-1.55,2.8,1.06,true);table(engine,4.7,-1.55,2.8,1.06,false);
  sign(engine,'B · KÖRPERWERKBANK',1.7,.13,-4.7,.72,-1.01);sign(engine,'C · KÖRPERSAMMLUNG',1.7,.13,4.7,.72,-1.01);
  buildTestStation(engine,-4.7,1.35,'B · SCHATTENPRÜFSTAND');buildTestStation(engine,4.7,1.35,'C · SCHATTENPRÜFSTAND');
+ // Zwei Taschenlampen, bequem von der Vorderseite der Prüftische erreichbar.
+ createLabFlashlight(engine,-4.54,1.71,PI/2);createLabFlashlight(engine,4.86,1.71,PI/2);
  microscope(engine,-3.78,1.12);testTubes(engine,-3.78,1.65);const trace=oscilloscope(engine,5.40,1.12);testTubes(engine,5.43,1.65);
  const bodies=[];
  // Magnetsnap nur im Nahbereich einer freien Position, kein Form-/Ziffernhinweis.
@@ -274,12 +278,16 @@ export function buildLevel(engine){
    // Die Slots melden nur Belegung, nicht ob die jeweilige Lösung richtig ist.
    slot.ringMat.color.setHex(b?0x668f9a:0xa0c6cd);
   }
-  const ready=main.isOn()&&good===9&&new Set(assigned).size===9&&!otherShadow(engine,assigned);
+  const ready=main.isOn()&&good===9&&new Set(assigned).size===9;
   if(ready&&!solved)engine.audio.play('confirm');solved=ready;
   screen.frameMat.color.setHex(ready?0x48bf87:0x617b83);screen.frameMat.emissive.setHex(ready?0x329765:0x142229);screen.frameMat.emissiveIntensity=ready?1.4:.25;
   return ready?assigned.map(b=>String(b.digit)).join(''):null;
  }
- terminal(engine,value=>/^\d{9}$/.test(value)&&evaluate()===value);
+ // Dieselben Ziffern, die makeBody aufdruckt, ergeben den Türcode in
+ // Ziel-/Slot-Reihenfolge. Kein Schatten-, Licht- oder Positions-Veto bei
+ // der Eingabe: der korrekte abgelesene Code muss zuverlässig öffnen.
+ const expectedCode=TARGET_IDS.map(id=>String(digits[id])).join('');
+ terminal(engine,value=>typeof value==='string'&&/^\d{9}$/.test(value)&&value===expectedCode);
  engine.setUpdate(dt=>{trace(dt);lastCheck+=dt;if(lastCheck>=.24){lastCheck=0;evaluate();}});
  engine.setCleanup(()=>{engine.wallMedia?.dispose();removeChart1();removeChart2();engine.ambientLight.intensity=previous.ambient;engine.mainLight.intensity=previous.main;engine.mainLight.castShadow=previous.mainShadow;engine.fillLight.intensity=previous.fill;engine.tableTop.material.color.copy(previous.top);});
 }
