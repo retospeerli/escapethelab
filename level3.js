@@ -1,5 +1,5 @@
 // Level 3 – Sonne, Erde und Mond. Eigenständiges Modul für V5.20.
-import {THREE,TABLE,EYE,box,glassMaterial,createRoomDimmer} from './engine.js?v=5.23';
+import {THREE,TABLE,EYE,box,glassMaterial,createRoomDimmer,createDarkLabFloorMaterial} from './engine.js?v=5.23';
 import {installWallVideo} from './wall-video.js?v=5.21';
 export const INSTRUCTIONS='Erkunde das Planetarium. Beginne am beleuchteten Wandmonitor neben der Modellsteuerung. Lege die Jahreszeiten- und Monatskacheln in die Bodenfelder. Sortiere die Mondmodelle auf dem Wandtablar durch Aufnehmen und Tauschen; prüfe die Reihe am Knopf. Untersuche das grosse Himmelsmodell, den Finsternis-Experimentiertisch an der Westwand und den Mitfahr-Modus. Löse die Forschungsaufträge in deinem Tempo; die gesammelten vier Ziffern öffnen die Tür.';
 export const MEDIA=Object.freeze({videoSrc:'./assets/video3.mp4',videoTitle:'Sonnenstand Jahreszeiten: 04 Animation Erdbahn',sky:'./textures/milkyway.jpg',constellations:'./textures/constellations.jpg',earth:'./textures/earth_day.jpg',clouds:'./textures/earth_clouds.jpg',moon:'./textures/moon.jpg',moonBoard:'./assets/mondphasen.jpg'});
@@ -69,6 +69,13 @@ function textPanel(w,h,text='',bg='#172b36',fg='#e9f5f5'){const p=makePanel(w,h,
 function put(engine,p,x,y,z,yaw=0){p.mesh.position.set(x,y,z);p.mesh.rotation.y=yaw;engine.add(p.mesh,{solid:false});return p;}
 function line(points,color,opacity=.65){return new THREE.Line(new THREE.BufferGeometry().setFromPoints(points),new THREE.LineBasicMaterial({color,transparent:true,opacity}));}
 function sphere(r,material){return new THREE.Mesh(new THREE.SphereGeometry(r,80,56),material);}
+// u=0.5 liegt bei SphereGeometry auf +X. -90° um Y verschiebt es nach +Z.
+// Nur Geometrie drehen, damit Mond-Container und Beobachteranker unveraendert bleiben.
+function moonSphere(r,material){
+ const mesh=sphere(r,material);
+ mesh.geometry.rotateY(-PI/2);
+ return mesh;
+}
 function cylinder(r,h,m){const o=new THREE.Mesh(new THREE.CylinderGeometry(r,r,h,28),m);o.castShadow=o.receiveShadow=true;return o;}
 function orientGroup(position,yaw){const g=new THREE.Group();g.position.copy(position);g.rotation.y=yaw;return g;}
 function table(engine,x,z,yaw){const w=2.15,d=.88,g=orientGroup(V(x,0,z),yaw),metal=M(0x455763,{metalness:.4});g.add(box(w,.10,d,M(0x8b7358),0,.75,0));for(const a of [-.94,.94])for(const b of [-.32,.32])g.add(box(.09,.70,.09,metal,a,.35,b));g.updateMatrixWorld(true);engine.addFurniture(g,new THREE.Box3().setFromObject(g));return g;}
@@ -311,7 +318,7 @@ function createTextureSet(engine,active,onSkyReady){
 function buildDome(engine,sky){
  // Panoramakugel hinter allen Raumelementen; kein Schatten, kein Collider.
  const dome=new THREE.Mesh(new THREE.SphereGeometry(10.8,64,48),new THREE.MeshBasicMaterial({map:sky,side:THREE.BackSide,toneMapped:false,depthWrite:false}));dome.position.y=.05;dome.renderOrder=-100;dome.castShadow=dome.receiveShadow=false;dome.raycast=()=>{};engine.add(dome,{solid:false});
- const floor=box(11,.20,11,M(0x212830,{roughness:.92}),0,-.1,0);floor.castShadow=false;engine.add(floor,{solid:false});
+ const floor=box(11,.20,11,createDarkLabFloorMaterial(),0,-.1,0);floor.castShadow=false;floor.receiveShadow=true;engine.add(floor,{solid:false});
  const brass=M(0x4a4540,{metalness:.35,roughness:.65,emissive:0x302718,emissiveIntensity:.18});
  const wood=M(0x252b33,{roughness:.85,emissive:0x151b26,emissiveIntensity:.25});
  const add=(o)=>{o.castShadow=false;engine.add(o,{solid:false});};
@@ -493,8 +500,23 @@ export function tangentRay(sun,rs,blocker,rb,transverse,side,inner=false,cameraP
  const from=sun.clone().addScaledVector(normal,rs),touch=blocker.clone().addScaledVector(normal,inner?-rb:rb);
  return {from,touch,direction:touch.clone().sub(from).normalize()};
 }
+// Ausschliesslich fuer den Finsternis-Tisch: flache, nach oben lesbare Taster.
+function eclipseTableButton(engine,root,x,label,action){
+ const g=new THREE.Group();g.position.set(x,TABLE.y,.365);g.name=label;root.add(g);
+ const body=M(0x334d57,{emissive:0x153c45,emissiveIntensity:.25});
+ body.userData.planetariumControl=true;body.userData.eclipseTableControl=true;
+ const base=box(.14,.010,.07,body,0,.005,0);base.castShadow=false;g.add(base);
+ const face=textPanel(.134,.064,label,'#193d49','#bbf3ef');
+ face.mesh.rotation.x=-PI/2;face.mesh.position.y=.011;
+ face.mesh.material.emissiveIntensity=.25;face.mesh.material.userData.eclipseTableControl=true;g.add(face.mesh);
+ engine.register(g,{interactive:true,solid:false,onClick:action});return {g,face,body};
+}
 function installEclipseStation(engine,maps){
  const P=ECLIPSE_TABLE, yaw=PI/2, x=-4.65,z=-2.72;
+ // Dauer und Bogen des bisherigen Durchlaufs bleiben gleich. Die Erde
+ // rotiert zehnmal schneller als der Mond (positive Y-Drehrichtung).
+ const moonOrbitSpeed=2*P.halfSweep/P.duration;
+ const earthRotationSpeed=10*moonOrbitSpeed;
  table(engine,x,z,yaw); // freier Abschnitt der Westwand
  const root=orientGroup(V(x,0,z),yaw);engine.add(root,{solid:false});
  const S=V(-.83,P.height,0),E=V(S.x+P.distance,P.height,0),Q=V();
@@ -502,7 +524,6 @@ function installEclipseStation(engine,maps){
  const frame=M(0x34424a,{metalness:.45}),bronze=M(0x70624a,{metalness:.35});
  function stand(at,r){root.add(box(.23,.035,.23,frame,at.x,.8175,at.z));const rod=cylinder(.016,at.y-r-.835,bronze);rod.position.set(at.x,(at.y-r+.835)/2,at.z);rod.castShadow=false;root.add(rod);}
  stand(S,P.sunRadius);stand(E,P.earthRadius);
- root.add(box(.25,.035,.28,frame,S.x,.8175,.215)); // Sockelverlängerung zum Kippschalter
  const {sun:smallSun,halo:smallHalo}=createSun(P.sunRadius);smallSun.position.copy(S);root.add(smallSun);
  const lamp=new THREE.PointLight(0xffffff,1.5,1.65,1);lamp.position.copy(S);lamp.castShadow=true;lamp.shadow.mapSize.set(2048,2048);lamp.shadow.camera.near=.025;lamp.shadow.camera.far=1.65;lamp.shadow.camera.updateProjectionMatrix();lamp.shadow.bias=-.00008;root.add(lamp);
  const smallEarth=new THREE.Group(),tilt=new THREE.Group(),spin=new THREE.Group();smallEarth.position.copy(E);smallEarth.add(tilt);tilt.rotation.z=-MODEL.tilt;tilt.add(spin);root.add(smallEarth);
@@ -514,7 +535,7 @@ function installEclipseStation(engine,maps){
  const smallMoon=new THREE.Group();root.add(smallMoon);
  const mm=astronomyMaterial(maps.moon,{sun:worldSun,blocker:worldEarth,sunRadius:P.sunRadius,blockerRadius:P.earthRadius,finite:true,bumpMap:maps.bump,bumpScale:.001});
  mm.emissive.setHex(0x8b2500);
- const moonBall=sphere(P.moonRadius,mm);moonBall.castShadow=moonBall.receiveShadow=true;smallMoon.add(moonBall);
+ const moonBall=moonSphere(P.moonRadius,mm);moonBall.castShadow=moonBall.receiveShadow=true;smallMoon.add(moonBall);
  const orbit=line(Array.from({length:129},(_,i)=>V(E.x+P.orbit*Math.cos(i*TAU/128),P.height,E.z-P.orbit*Math.sin(i*TAU/128))),0x779ca7,.28);orbit.raycast=()=>{};root.add(orbit);
  const rays=new THREE.Group();root.add(rays);
  const raySpecs=[];
@@ -524,17 +545,16 @@ function installEclipseStation(engine,maps){
  let mode='solar',angle=PI,running=false,elapsed=0,on=true,bright=true,spinAngle=0,lastStatus='';
  const title=attachText(root,textPanel(2.04,.18,'FINSTERNIS-LABORSTATION'),0,1.61,-.39);
  attachText(root,textPanel(1.96,.11,'TÜRKIS: KERNSCHATTEN   ·   BERNSTEIN: HALBSCHATTEN'),0,1.19,-.40);
- // Die Bedienelemente liegen an der Vorderkante, gut erreichbar auch im Dunkeln.
- const switchGroup=orientGroup(worldAt(root,-.83,1.00,.32),yaw);switchGroup.name='Modellsonne · Kippschalter';
- switchGroup.add(box(.25,.23,.13,frame));
- const lever=new THREE.Group();lever.position.set(0,-.015,.078);lever.add(box(.045,.12,.045,bronze,0,.055,0));switchGroup.add(lever);
- attachText(switchGroup,multiPanel(.24,.07,['Modell-Sonne','schalten']),0,.077,.068);
- engine.register(switchGroup,{interactive:true,solid:false,onClick(){on=!on;lamp.visible=on;lamp.intensity=on?1.5:0;smallSun.material.color.setHex(on?0xfff4b8:0x544d39);smallHalo.visible=on;sync();}});
- const solarBtn=button(engine,worldAt(root,-.40,.96,.34),yaw,'Sonnenfinsternis',()=>choose('solar'),{w:.39,h:.18});
- const lunarBtn=button(engine,worldAt(root,.08,.96,.34),yaw,'Mondfinsternis',()=>choose('lunar'),{w:.39,h:.18});
- const runBtn=button(engine,worldAt(root,.69,.96,.34),yaw,'Durchlauf starten',()=>{
+ // Vier flache Bedienelemente an der Vorderkante (1,80 m Interaktionsreichweite).
+ eclipseTableButton(engine,root,-.83,'Sonne schalten',()=>{
+  on=!on;lamp.visible=on;lamp.intensity=on?1.5:0;
+  smallSun.material.color.setHex(on?0xfff4b8:0x544d39);smallHalo.visible=on;sync();
+ });
+ const solarBtn=eclipseTableButton(engine,root,-.40,'Sonnenfinsternis',()=>choose('solar'));
+ const lunarBtn=eclipseTableButton(engine,root,.08,'Mondfinsternis',()=>choose('lunar'));
+ const runBtn=eclipseTableButton(engine,root,.69,'Durchlauf starten',()=>{
   if(running){running=false;}else{if(elapsed<=0||elapsed>=P.duration){elapsed=0;angle=centerAngle()-P.halfSweep;}running=true;}sync();
- },{w:.65,h:.18});
+ });
  function centerAngle(){return mode==='solar'?PI:0;}
  function choose(kind){mode=kind;running=false;elapsed=0;angle=centerAngle();sync();}
  function drawRays(){
@@ -565,7 +585,6 @@ function installEclipseStation(engine,maps){
   Q.set(E.x+P.orbit*Math.cos(angle),P.height,E.z-P.orbit*Math.sin(angle));smallMoon.position.copy(Q);
   worldMoon.copy(worldAt(root,Q.x,Q.y,Q.z));smallMoon.lookAt(worldEarth);
   spin.rotation.y=spinAngle;cloudBall.rotation.y=spinAngle*1.025;
-  lever.rotation.x=on?-.48:.48;
   const blocked=1-solarVisibility(worldMoon,worldSun,P.sunRadius,worldEarth,P.earthRadius);
   // Rotes, durch die Erdatmosphäre gebrochenes Licht ist eine didaktische
   // Näherung; keine numerische Atmosphären-Simulation. Nur im Erdschatten.
@@ -576,7 +595,7 @@ function installEclipseStation(engine,maps){
   if(key!==lastStatus){lastStatus=key;runBtn.face.refresh(running?'Durchlauf pausieren':'Durchlauf starten');solarBtn.face.refresh('Sonnenfinsternis',mode==='solar'?'#453820':'#193d49');lunarBtn.face.refresh('Mondfinsternis',mode==='lunar'?'#453820':'#193d49');}
  }
  sync();
- return {lamp,bodyRoots:[smallSun,smallEarth,smallMoon],setBright(value){bright=value;sync();},update(dt){spinAngle=wrap(spinAngle+dt*TAU/28);if(running){elapsed=Math.min(P.duration,elapsed+dt);angle=centerAngle()-P.halfSweep+2*P.halfSweep*elapsed/P.duration;if(elapsed>=P.duration)running=false;}sync();},dispose(){lamp.dispose();}};
+ return {lamp,bodyRoots:[smallSun,smallEarth,smallMoon],setBright(value){bright=value;sync();},update(dt){spinAngle=wrap(spinAngle+dt*earthRotationSpeed);if(running){elapsed=Math.min(P.duration,elapsed+dt);angle=centerAngle()-P.halfSweep+moonOrbitSpeed*elapsed;if(elapsed>=P.duration)running=false;}sync();},dispose(){lamp.dispose();}};
 }
 
 export function buildLevel(engine){
@@ -599,9 +618,18 @@ export function buildLevel(engine){
  const earth=new THREE.Group(),axis=new THREE.Group(),spin=new THREE.Group();earth.add(axis);axis.add(spin);axis.quaternion.setFromAxisAngle(V(0,0,1),-MODEL.tilt);const earthBall=sphere(MODEL.earthRadius,astronomyMaterial(earthMap,{sun:center,blocker:mainMoonPos,blockerRadius:MODEL.moonRadius,earth:true}));earthBall.castShadow=earthBall.receiveShadow=true;terminatorMaterials.push(earthBall.material);spin.add(earthBall);
  const clouds=sphere(MODEL.earthRadius+.003,astronomyMaterial(null,{sun:center,blocker:mainMoonPos,blockerRadius:MODEL.moonRadius,earth:true,alphaMap:maps.clouds,transparent:true,opacity:.35}));clouds.castShadow=false;clouds.receiveShadow=true;terminatorMaterials.push(clouds.material);axis.add(clouds);
  const pole=line([V(0,-.26,0),V(0,.26,0)],0x7fe6e0,1),eq=line(Array.from({length:129},(_,i)=>V((MODEL.earthRadius+.005)*Math.cos(i*TAU/128),0,(MODEL.earthRadius+.005)*Math.sin(i*TAU/128))),0xffdc81,.8);axis.add(pole,eq);const north=sphere(.011,new THREE.MeshBasicMaterial({color:0x63eee0}));north.position.y=.26;axis.add(north);engine.add(earth,{solid:false});
- const moon=new THREE.Group(),moonBall=sphere(MODEL.moonRadius,astronomyMaterial(maps.moon,{sun:center,blocker:mainEarthPos,blockerRadius:MODEL.earthRadius,bumpMap:maps.bump,bumpScale:.0018}));moonBall.castShadow=moonBall.receiveShadow=true;terminatorMaterials.push(moonBall.material);moon.add(moonBall);const dot=sphere(.004,new THREE.MeshBasicMaterial({color:0x79dcd8}));dot.position.z=MODEL.moonRadius+.001;moon.add(dot);engine.add(moon,{solid:false});
+ const moon=new THREE.Group(),moonBall=moonSphere(MODEL.moonRadius,astronomyMaterial(maps.moon,{sun:center,blocker:mainEarthPos,blockerRadius:MODEL.earthRadius,bumpMap:maps.bump,bumpScale:.0018}));moonBall.castShadow=moonBall.receiveShadow=true;terminatorMaterials.push(moonBall.material);moon.add(moonBall);const dot=sphere(.004,new THREE.MeshBasicMaterial({color:0x79dcd8}));dot.position.z=MODEL.moonRadius+.001;moon.add(dot);engine.add(moon,{solid:false});
  engine.registerRideTarget(earth,{anchor:spin,radius:MODEL.earthRadius,name:'Erde',reach:2.20,eye:.008,latitude:.5,longitude:0,heading:-PI/2,horizon:'earth',onEnter:()=>{observing=true;pole.visible=eq.visible=north.visible=false;updateModel();},onLeave:()=>{observing=false;pole.visible=eq.visible=north.visible=true;updateModel();}});
- engine.registerRideTarget(moon,{anchor:moon,radius:MODEL.moonRadius,name:'Mond',reach:2.20,eye:.008,latitude:.67,longitude:23.47,heading:PI/2,initialPitch:PI/4,horizon:'moon',onEnter:()=>{observing=true;dot.visible=false;updateModel();},onLeave:()=>{observing=false;dot.visible=true;updateModel();}});
+ // Apollo 11: 0.67° N, 23.47° E; +Z zeigt vom Mondmittelpunkt zur Erde.
+ const apolloLatitude=.67,apolloLongitude=23.47,apolloEye=.008;
+ const lat=apolloLatitude*RAD,lon=apolloLongitude*RAD;
+ const apolloUp=V(Math.cos(lat)*Math.sin(lon),Math.sin(lat),Math.cos(lat)*Math.cos(lon));
+ const apolloNorth=Y.clone().addScaledVector(apolloUp,-apolloUp.y).normalize();
+ const apolloEast=apolloNorth.clone().cross(apolloUp).normalize();
+ const apolloEarthDir=V(0,0,MODEL.moonOrbit).addScaledVector(apolloUp,-(MODEL.moonRadius+apolloEye)).normalize();
+ const apolloHeading=Math.atan2(-apolloEarthDir.dot(apolloEast),apolloEarthDir.dot(apolloNorth));
+ const apolloPitch=Math.asin(THREE.MathUtils.clamp(apolloEarthDir.dot(apolloUp),-1,1));
+ engine.registerRideTarget(moon,{anchor:moon,radius:MODEL.moonRadius,name:'Mond',reach:2.20,eye:apolloEye,latitude:apolloLatitude,longitude:apolloLongitude,heading:apolloHeading,initialPitch:apolloPitch,horizon:'moon',onEnter:()=>{observing=true;dot.visible=false;updateModel();},onLeave:()=>{observing=false;dot.visible=true;updateModel();}});
  // Ekliptik und Mondbahn in ihrer tatsächlichen gemeinsamen 3D-Referenzebene.
  const earthOrbit=line(Array.from({length:241},(_,i)=>earthPosition(i*TAU/240)),0x63aeb7,.52);engine.add(earthOrbit,{solid:false});
  const floorOrbit=line(Array.from({length:241},(_,i)=>{const p=earthPosition(i*TAU/240);p.y=.012;return p;}),0x447880,.48);engine.add(floorOrbit,{solid:false});
@@ -653,7 +681,8 @@ export function buildLevel(engine){
   // Mondmodelle duerfen nachts nicht wie selbstleuchtende Lampen strahlen.
   // Die Kuppel und die echte VideoTexture sind hiervon ausgenommen.
   for(const [m,color] of passiveBasic)m.color.copy(color).multiplyScalar(bright?1:.16);
-  for(const m of displays){if(m.userData.planetariumDisplay)m.emissiveIntensity=bright?.85:.30;
+  for(const m of displays){if(m.userData.eclipseTableControl)m.emissiveIntensity=bright?(m.userData.planetariumDisplay?.85:.35):.25;
+   else if(m.userData.planetariumDisplay)m.emissiveIntensity=bright?.85:.30;
    else m.emissiveIntensity=bright?.35:.30;}
   if(!bright){for(const m of decorative){originalEmissions.set(m,{desired:m.emissiveIntensity,applied:Math.min(.12,m.emissiveIntensity)});m.emissiveIntensity=originalEmissions.get(m).applied;}}
   else{for(const [m,state] of originalEmissions)m.emissiveIntensity=state.desired;originalEmissions.clear();}

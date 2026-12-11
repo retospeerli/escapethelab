@@ -25,6 +25,38 @@ export function box(w,h,d,material,x=0,y=0,z=0) {
   return mesh;
 }
 
+// Nahtlos wiederholbare, dunkle Epoxidharz-Laborfliesen (ohne externe Dateien).
+// Dieselbe Fugengeometrie fuer Farbe und separate lineare Hoehenkarte.
+export function createDarkLabFloorTexture({heightMap=false}={}) {
+  const canvas=document.createElement('canvas');canvas.width=canvas.height=512;
+  const ctx=canvas.getContext('2d'), image=ctx.createImageData(512,512), data=image.data;
+  const tile=256, colors=[[28,32,38],[32,36,43],[31,35,42],[35,40,48]];
+  for(let y=0;y<512;y++)for(let x=0;x<512;x++){
+    const i=(y*512+x)*4, tx=x%tile, ty=y%tile;
+    const edge=Math.min(tx,tile-tx,ty,tile-ty);
+    const grout=edge<2, bevel=THREE.MathUtils.smoothstep(edge,1,5);
+    // Feines, reproduzierbares Korn; periodisches Muster, keine grossen Flecken.
+    let hash=Math.imul(x+1,374761393)^Math.imul(y+1,668265263);
+    hash=Math.imul(hash^(hash>>>13),1274126177);hash^=hash>>>16;
+    const grain=((hash>>>0)/4294967295-.5)*2;
+    const base=colors[Math.floor(y/tile)*2+Math.floor(x/tile)];
+    if(heightMap){const h=grout?25:25+bevel*190+grain*2;data[i]=data[i+1]=data[i+2]=h;}
+    else for(let c=0;c<3;c++)data[i+c]=grout?[17,19,23][c]:base[c]+grain*1.5-(1-bevel)*5;
+    data[i+3]=255;
+  }
+  ctx.putImageData(image,0,0);
+  const texture=new THREE.CanvasTexture(canvas);
+  texture.colorSpace=heightMap?THREE.NoColorSpace:THREE.SRGBColorSpace;
+  texture.wrapS=texture.wrapT=THREE.RepeatWrapping;
+  texture.repeat.set(10,10);texture.anisotropy=4;
+  return texture;
+}
+export function createDarkLabFloorMaterial(){
+  return new THREE.MeshStandardMaterial({color:0xffffff,map:createDarkLabFloorTexture(),
+    bumpMap:createDarkLabFloorTexture({heightMap:true}),bumpScale:.005,
+    roughness:.65,metalness:.1,emissive:0x000000});
+}
+
 // Sichtbares Glas; optische Strahlenrechnung ist unabhängig von der Kollisionsphysik.
 export function glassMaterial({color=0xc4e7ee, transmission=.78, roughness=.12, ior=1.5, thickness=.12}={}) {
   return new THREE.MeshPhysicalMaterial({color, transmission:clamp(transmission,0,.98),
@@ -244,7 +276,7 @@ export class LabEngine {
   buildRoom() {
     const room=new THREE.Group(); this.scene.add(room);
     this.roomHalf=ROOM; this.doorShiftZ=0;
-    const wall=mat(0x66757e,{roughness:.9}), floor=mat(0x424d54,{roughness:.75});
+    const wall=mat(0x66757e,{roughness:.9}), floor=createDarkLabFloorMaterial();
     const trim=mat(0x202a32,{metalness:.45,roughness:.5});
     const steel=mat(0x53626b,{metalness:.65,roughness:.38});
     const top=mat(0xabb8ba,{roughness:.55});
@@ -256,9 +288,7 @@ export class LabEngine {
     for(const sign of [-1,1]) room.add(box(wing,CEILING,.22,wall,sign*(opening/2+wing/2),CEILING/2,-ROOM));
     room.add(box(opening,CEILING-lintel,.22,wall,0,(CEILING+lintel)/2,-ROOM));
     for (const x of [-ROOM,ROOM]) room.add(box(.22,CEILING,ROOM*2,wall,x,CEILING/2,0));
-    // Bodenraster, Sockelleisten, Deckenleuchten: räumliche Orientierung.
-    const grid=new THREE.GridHelper(ROOM*2,17,0x53646d,0x53646d);
-    grid.position.y=.003; room.add(grid);
+    // Die Fugen der Bodentextur ersetzen das bisherige helle Bodenraster.
     room.add(box(ROOM*2,.22,.10,trim,0,.11,ROOM-.16));
     for(const sign of [-1,1])room.add(box(wing,.22,.10,trim,sign*(opening/2+wing/2),.11,-ROOM+.16));
     for(const x of [-ROOM+.16,ROOM-.16]) room.add(box(.10,.22,ROOM*2,trim,x,.11,0));
