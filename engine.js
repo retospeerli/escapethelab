@@ -156,6 +156,7 @@ export class LabEngine {
 
   buildRoom() {
     const room=new THREE.Group(); this.scene.add(room);
+    this.roomHalf=ROOM; this.doorShiftZ=0;
     const wall=mat(0x66757e,{roughness:.9}), floor=mat(0x424d54,{roughness:.75});
     const trim=mat(0x202a32,{metalness:.45,roughness:.5});
     const steel=mat(0x53626b,{metalness:.65,roughness:.38});
@@ -179,6 +180,7 @@ export class LabEngine {
       room.add(box(4.7,.18,.45,trim,0,CEILING-.12,z));
       room.add(box(4.4,.09,.30,lightMat,0,CEILING-.24,z));
     }
+    this.roomShell=room.children.slice();
     // Arbeitstisch, inkl. vier massiver Beine und Unterzügen.
     this.tableTop=box(TABLE.x*2,.14,TABLE.z*2,top,0,TABLE.y-.07,0);
     this.mainTable=new THREE.Group();room.add(this.mainTable);this.mainTable.add(this.tableTop);
@@ -188,6 +190,7 @@ export class LabEngine {
       this.mainTable.add(box(.16,legH,.16,steel,x,legH/2,z));
     this.mainTable.add(box(TABLE.x*2-.40,.11,.12,steel,0,legH-.12,-TABLE.z+.16));
     // Schwere Tür mit Scharnier-Pivot. Hinter der geöffneten Tür liegt ein dunkler Durchgang.
+    const portalStart=room.children.length;
     const doorZ=DOOR_Z, doorW=DOOR_W, doorH=DOOR_H;
     const dark=mat(0x080e13,{roughness:1}), depth=3.6, tunnelW=doorW+.30;
     room.add(box(tunnelW,.22,depth,dark,0,-.11,-ROOM-depth/2));
@@ -221,6 +224,7 @@ export class LabEngine {
       ctx.font=`bold ${Math.floor(h*.52)}px sans-serif`;ctx.fillText(value,w/2,h/2);
     });
     this.sign.mesh.position.set(0,5.28,doorZ+.05);room.add(this.sign.mesh);
+    this.portalParts=room.children.slice(portalStart).map(object=>({object,z:object.position.z}));
     this.ambientLight=new THREE.HemisphereLight(0xdff4ff,0x48515b,2.0);room.add(this.ambientLight);
     const main=new THREE.SpotLight(0xf2faff,120,25,Math.PI/3,.7,1.5);
     main.position.set(-3,6.8,3);main.target.position.set(0,.8,0);main.castShadow=true;
@@ -310,6 +314,16 @@ export class LabEngine {
     this.mainTable.updateWorldMatrix(true,true);
   }
   setMainTableVisible(visible) { this.mainTable.visible=!!visible; }
+  // Nur das Planetarium verwendet einen kompakteren Raum. Türbreite und Höhe
+  // bleiben unverändert; der gesamte Ausgang samt Durchgang wird verschoben.
+  setPlanetariumMode(enabled=false) {
+    this.roomHalf=enabled?5.5:ROOM;
+    this.doorShiftZ=ROOM-this.roomHalf;
+    for(const part of this.roomShell)part.visible=!enabled;
+    for(const {object,z} of this.portalParts)object.position.z=z+this.doorShiftZ;
+    this.scene.updateMatrixWorld(true);
+  }
+
   mainTableBounds() {const {x,z}=this.mainTableHalf;return new THREE.Box3(v(-x,0,-z),v(x,TABLE.y,z));}
   tableSurfaces() {return [...(this.mainTable.visible?[this.mainTableBounds()]:[]),...this.furniture.filter(b=>Math.abs(b.max.y-TABLE.y)<.01)];}
   addFurniture(object, bounds) {
@@ -361,7 +375,7 @@ export class LabEngine {
   clearLevel() {
     this.cancelPointer(); this.falling.clear(); this.rotations.clear(); this.setTask(null,'');
     this.levelCleanup?.();this.levelCleanup=null;this.levelUpdate=null;this.clearOptics();
-    this.objects.clear();this.solids.clear();this.furniture.length=0;this.furnitureParts.length=0;this.setMainTableSize();this.setMainTableVisible(true);this.interactionReach=REACH;
+    this.objects.clear();this.solids.clear();this.furniture.length=0;this.furnitureParts.length=0;this.setMainTableSize();this.setMainTableVisible(true);this.setPlanetariumMode(false);this.interactionReach=REACH;
     const geometries=new Set(),materials=new Set(),textures=new Set();
     this.levelRoot.traverse(o=>{
       if(o.geometry)geometries.add(o.geometry);
@@ -417,7 +431,7 @@ export class LabEngine {
     const f=v(-Math.sin(this.yaw),0,-Math.cos(this.yaw));
     const r=v(Math.cos(this.yaw),0,-Math.sin(this.yaw));
     const step=f.clone().multiplyScalar(forward).addScaledVector(r,strafe).normalize().multiplyScalar(WALK_SPEED*dt);
-    const pos=this.camera.position, before=pos.clone(), edge=ROOM-.14-PLAYER_RADIUS;
+    const pos=this.camera.position, before=pos.clone(), edge=this.roomHalf-.14-PLAYER_RADIUS;
     // Ausschliesslich Raum und Tisch blockieren den Spieler, niemals Level-Gegenstände.
     const blocked=(x,z)=>{
       // Runder Spielerkörper gegen sichtbare Tischgrundrisse: keine unsichtbaren Eckquader.
@@ -428,12 +442,12 @@ export class LabEngine {
       const gateHalf=DOOR_W/2-.12-PLAYER_RADIUS;
       if(z < -edge && (!this.doorOpen||Math.abs(x)>gateHalf))return true;
       // Geschlossenes Türblatt steht vor der Wand; der Spieler darf es nicht durchlaufen.
-      if(!this.doorOpen&&Math.abs(x)<DOOR_W/2+PLAYER_RADIUS&&z<DOOR_Z+.18+.11+PLAYER_RADIUS)return true;
+      if(!this.doorOpen&&Math.abs(x)<DOOR_W/2+PLAYER_RADIUS&&z<DOOR_Z+this.doorShiftZ+.18+.11+PLAYER_RADIUS)return true;
       return false;
     };
     const x=clamp(pos.x+step.x,-edge,edge);
     if(!blocked(x,pos.z))pos.x=x;
-    const z=clamp(pos.z+step.z,this.doorOpen?EXIT_Z-.30:-edge,edge);
+    const z=clamp(pos.z+step.z,this.doorOpen?EXIT_Z+this.doorShiftZ-.30:-edge,edge);
     if(!blocked(pos.x,z))pos.z=z;
     const delta=pos.clone().sub(before), df=delta.dot(f), ds=delta.dot(r);
     if(forward>0)this.motion.forward+=Math.max(0,df);
@@ -441,7 +455,7 @@ export class LabEngine {
     if(strafe>0)this.motion.right+=Math.max(0,ds);
     if(strafe<0)this.motion.left+=Math.max(0,-ds);
     this.applyView();
-    if(this.state==='escaping'&&this.doorOpen&&before.z>EXIT_Z&&pos.z<=EXIT_Z&&Math.abs(pos.x)<=DOOR_W/2-.12-PLAYER_RADIUS)this.beginExit();
+    if(this.state==='escaping'&&this.doorOpen&&before.z>EXIT_Z+this.doorShiftZ&&pos.z<=EXIT_Z+this.doorShiftZ&&Math.abs(pos.x)<=DOOR_W/2-.12-PLAYER_RADIUS)this.beginExit();
   }
   setRay() {
     this.camera.updateMatrixWorld(true);this.scene.updateMatrixWorld(true);
@@ -570,7 +584,7 @@ export class LabEngine {
       const t=(y-ray.origin.y)/ray.direction.y;
       if(t<.45||t>this.interactionReach)continue;
       const p=ray.at(t,v());
-      if(Math.abs(p.x)>ROOM-.2||Math.abs(p.z)>ROOM-.2)continue;
+      if(Math.abs(p.x)>this.roomHalf-.2||Math.abs(p.z)>this.roomHalf-.2)continue;
       const table=this.tableSurfaces().some(b=>p.x>=b.min.x&&p.x<=b.max.x&&p.z>=b.min.z&&p.z<=b.max.z);
       if((y===TABLE.y&&table)||(y===0&&!table))return p;
     }
@@ -600,7 +614,7 @@ export class LabEngine {
     }
     return list;
   }
-  roomLimits() {return new THREE.Box3(v(-ROOM+.15,0,-ROOM+.15),v(ROOM-.15,CEILING-.15,ROOM-.15));}
+  roomLimits() {return new THREE.Box3(v(-this.roomHalf+.15,0,-this.roomHalf+.15),v(this.roomHalf-.15,CEILING-.15,this.roomHalf-.15));}
   validBounds(b,obstacles) {
     const room=this.roomLimits();
     return ['x','y','z'].every(k=>b.min[k]>=room.min[k]-CONTACT_EPS&&b.max[k]<=room.max[k]+CONTACT_EPS)
@@ -631,7 +645,7 @@ export class LabEngine {
   }
   placement(obj,o,x,z,preferTable=false) {
     const b=this.bounds(obj),size=b.getSize(v()),rx=size.x/2,rz=size.z/2;
-    x=clamp(x,-ROOM+.15+rx,ROOM-.15-rx);z=clamp(z,-ROOM+.15+rz,ROOM-.15-rz);
+    x=clamp(x,-this.roomHalf+.15+rx,this.roomHalf-.15-rx);z=clamp(z,-this.roomHalf+.15+rz,this.roomHalf-.15-rz);
     const surfaces=this.tableSurfaces();
     const extra=surfaces.find(b=>x>=b.min.x&&x<=b.max.x&&z>=b.min.z&&z<=b.max.z);
     const table=o.surface==='table'||(o.surface!=='floor'&&(preferTable||!!extra));
@@ -658,8 +672,8 @@ export class LabEngine {
         desired.set(p.x,p.y+size.y/2+o.lift,p.z);
       }
     } else {
-      desired.x=clamp(desired.x,-ROOM+.15+size.x/2,ROOM-.15-size.x/2);
-      desired.z=clamp(desired.z,-ROOM+.15+size.z/2,ROOM-.15-size.z/2);
+      desired.x=clamp(desired.x,-this.roomHalf+.15+size.x/2,this.roomHalf-.15-size.x/2);
+      desired.z=clamp(desired.z,-this.roomHalf+.15+size.z/2,this.roomHalf-.15-size.z/2);
       const aboveTable=this.tableSurfaces().some(b=>desired.x>b.min.x-size.x/2&&desired.x<b.max.x+size.x/2&&desired.z>b.min.z-size.z/2&&desired.z<b.max.z+size.z/2);
       desired.y=clamp(desired.y,(aboveTable?TABLE.y:0)+size.y/2+o.lift,CEILING-.15-size.y/2);
     }

@@ -258,6 +258,7 @@
         $('instructionLevel').textContent = level===0?'Level 0 · Tutorial':`Labor ${level} von ${LEVEL_COUNT}`;
         $('reachValue').textContent=(number===2||number===3)?'1,80':'2,40';
         $('instructionIntro').textContent=levelModules[number].INSTRUCTIONS ?? 'Erkunde das Labor und überprüfe deine Beobachtungen durch eigene Versuche.';
+        $('instructionLevel').textContent=number===3?'Labor 3 von 5 · Planetarium':$('instructionLevel').textContent;
         show('instructions'); $('go').focus();
       }
       function startLevel(fromBlack=false) {
