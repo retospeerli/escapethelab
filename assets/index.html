@@ -1,0 +1,431 @@
+<!DOCTYPE html>
+<html lang="de-CH">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#10171d">
+  <title>Das verrückte Optik-Labor</title>
+  <style>
+    :root { color-scheme: dark; font-family: system-ui, sans-serif; --ink:#e8f2f4; --muted:#a6bac1; --accent:#84e6d3; }
+    * { box-sizing:border-box; }
+    body { margin:0; background:#10171d; color:var(--ink); }
+    [hidden] { display:none !important; }
+    #viewport { position:fixed; inset:0; overflow:hidden; }
+    #viewport canvas { display:block; width:100%; height:100%; touch-action:none; outline:none; }
+    .overlay { position:fixed; inset:0; z-index:10; display:grid; place-items:center; overflow:auto; padding:20px; background:rgba(5,12,18,.67); backdrop-filter:blur(5px); }
+    .panel { width:min(100%,520px); padding:clamp(20px,4vw,36px); background:linear-gradient(150deg,#202e38,#111b23); border:1px solid #52636a; border-radius:18px; box-shadow:0 24px 80px #0009; }
+    .start-panel { width:min(100%,820px); }
+    .tag { color:var(--accent); letter-spacing:.19em; text-transform:uppercase; font-size:.72rem; font-weight:750; }
+    h1 { font-size:clamp(2rem,5vw,3.4rem); line-height:1.04; margin:12px 0; }
+    h2 { margin:8px 0 16px; font-size:1.45rem; }
+    p, li { line-height:1.55; }
+    .muted, small { color:var(--muted); }
+    .forms { display:grid; grid-template-columns:1fr 1fr; gap:18px; margin-top:24px; }
+    form { display:grid; align-content:start; gap:10px; border:1px solid #43555d; padding:18px; border-radius:12px; }
+    form h2 { font-size:1.1rem; margin:0 0 4px; }
+    label { font-size:.87rem; color:var(--muted); }
+    input, button { font:inherit; border-radius:8px; padding:12px; }
+    input { width:100%; background:#0e171d; border:1px solid #5c717b; color:var(--ink); text-transform:uppercase; }
+    button { cursor:pointer; border:1px solid transparent; background:var(--accent); color:#102724; font-weight:750; }
+    button:hover { filter:brightness(1.1); }
+    button:focus-visible, input:focus-visible { outline:3px solid #fff; outline-offset:3px; }
+    button.secondary { background:transparent; border-color:#657b83; color:var(--ink); }
+    .actions { display:grid; gap:10px; margin-top:22px; }
+    .error { min-height:1.3em; margin:0; color:#ffadad; font-size:.86rem; }
+    #rideBanner { position:fixed; z-index:4; top:16px; left:50%; transform:translateX(-50%); width:min(720px,calc(100% - 340px)); padding:12px 18px; background:#122632eb; border:1px solid #78b8c2; border-radius:10px; color:#e1f6f5; text-align:center; font-size:.88rem; pointer-events:none; }
+    @media(max-width:760px){#rideBanner{top:58px;width:calc(100% - 24px);}}
+    #reset { position:fixed; z-index:3; top:16px; right:16px; background:#0f1c24b8; color:#e0ecef; border:1px solid #7c909980; font-size:.8rem; padding:8px 12px; font-weight:500; }
+    #crosshair { position:fixed; left:50%; top:50%; transform:translate(-50%,-50%); z-index:2; pointer-events:none; width:22px; height:22px; color:white; filter:drop-shadow(0 1px 2px #000); }
+    #crosshair svg { display:none; width:100%; height:100%; }
+    #crosshair .aim { display:block; }
+    #crosshair.hand .aim, #crosshair.holding .aim { display:none; }
+    #crosshair.hand .handIcon, #crosshair.holding .holdIcon { display:block; }
+    #crosshair.hand, #crosshair.holding { width:27px; height:27px; }
+    #captureHint { position:fixed; bottom:24px; left:50%; transform:translateX(-50%); z-index:2; max-width:90%; width:max-content; background:#111c24d9; color:white; border:1px solid #758a94; border-radius:8px; padding:10px 16px; font-size:.9rem; pointer-events:none; text-align:center; }
+    #nextCode { display:block; text-align:center; letter-spacing:.15em; font:bold clamp(1.5rem,6vw,2.5rem) ui-monospace,monospace; color:var(--accent); padding:18px 8px; border:1px dashed #74aaab; border-radius:10px; user-select:all; overflow-wrap:anywhere; }
+    #numberPad { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; }
+    #numberPad button { background:#31434f; color:var(--ink); font-size:1.25rem; padding:12px; }
+    #doorCode.numeric { text-align:center; font: bold 2rem monospace; letter-spacing:.35em; }
+    #doorCode.longPin { font-size:clamp(1.15rem,4.5vw,1.75rem); letter-spacing:.10em; }
+    #taskBanner { position:fixed; z-index:3; top:16px; left:50%; transform:translateX(-50%); width:min(640px,calc(100% - 360px)); padding:12px 18px; background:#101e27e8; border:1px solid #87b2b9; border-radius:10px; box-shadow:0 8px 26px #0005; text-align:center; pointer-events:none; }
+    #taskStep { display:block; font-size:.7rem; color:var(--accent); font-weight:750; letter-spacing:.12em; margin-bottom:5px; }
+    #taskText { margin:0; line-height:1.35; font-size:clamp(.85rem,2vw,1.12rem); font-weight:600; }
+    #rotationHint { position:fixed; z-index:3; bottom:16px; left:16px; padding:9px 12px; border-radius:8px; border:1px solid #72898d75; background:#10212bd9; color:#d8e8eb; font-size:.78rem; line-height:1.65; pointer-events:none; }
+    #rotationHint kbd { color:var(--accent); font-weight:bold; }
+    #crosshair.distant { color:#979fa3; opacity:.65; }
+    #reachHint { position:fixed; z-index:3; top:calc(50% + 23px); left:50%; transform:translateX(-50%); color:#e0e3e5; background:#12191fbb; padding:5px 10px; border-radius:5px; font-size:.78rem; white-space:nowrap; pointer-events:none; }
+    #blackout { position:fixed; inset:0; z-index:8; background:#000; opacity:0; pointer-events:none; transition:opacity 1s ease-in-out; }
+    #blackout.black { opacity:1; }
+    #success { background:#000; backdrop-filter:none; }
+    #fatal { background:#10171d; }
+    /* Recherche-Browser: eigener modaler 2D-Bildschirm, keine HUD-Einblendung. */
+    #researchBrowser { width:85vw; height:85vh; max-width:96vw; max-height:96vh; padding:0; border:1px solid #7896b6; border-radius:12px; background:#fff; color:#17324f; color-scheme:light; box-shadow:0 24px 80px #0009; overflow:hidden; }
+    #researchBrowser::backdrop { background:#06101be8; }
+    #researchBrowser[open] { display:flex; flex-direction:column; }
+    #researchToolbar { display:flex; flex-wrap:wrap; align-items:center; gap:8px; padding:10px; background:#e5eef9; border-bottom:1px solid #adc1d8; }
+    #researchBookmarks { display:flex; flex:1 1 auto; flex-wrap:wrap; gap:5px; }
+    #researchToolbar button { font-size:.87rem; font-weight:600; padding:8px 11px; background:#f8fbff; border:1px solid #b5c9e1; color:#174d89; border-radius:6px; }
+    #researchToolbar button[aria-pressed="true"] { background:#1959a3; color:#fff; border-color:#1959a3; }
+    #researchToolbar button:focus-visible { outline:3px solid #2368ba; outline-offset:2px; }
+    #researchToolbar #researchExternal { background:#1959a3; color:white; margin-left:auto; }
+    #researchToolbar #researchClose { font-size:1.25rem; line-height:1; padding:7px 12px; }
+    #researchFrame { flex:1 1 0; min-height:0; width:100%; border:0; background:white; }
+    @media(max-width:720px){#researchBrowser{width:96vw;height:92vh;}#researchToolbar button{font-size:.78rem;padding:6px 8px;}}
+    #quizDialog { align-items:start; }
+    #quizDialog .panel { width:min(100%,1040px); font-size:1.25rem; line-height:1.65; background:#15232d; }
+    #quizDialog h2 { font-size:clamp(1.5rem,3vw,2rem); }
+    #quizDialog .quizQuestion { padding:20px; border-color:#78949e; }
+    #quizDialog .quizQuestion legend { font-size:1.35rem; line-height:1.5; }
+    #quizDialog .quizQuestion label { font-size:1.25rem; line-height:1.6; padding:12px; background:#233946; border-radius:8px; align-items:flex-start; }
+    #quizDialog .quizQuestion label:has(input:checked) { background:#345565; outline:2px solid #9abfc9; }
+    #quizDialog .quizQuestion input { flex:none; width:1.25rem; height:1.25rem; margin-top:.32em; }
+    #quizDialog .choiceExplanation { padding:12px; border-left:3px solid #84e6d3; color:#e7f3f5; }
+    #quizDialog .panel, #quizDialog .panel * { cursor:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 32 32'%3E%3Cpath d='M3 29l3-10L23 2l7 7L13 26z' fill='%23ffe08a' stroke='%2316222c' stroke-width='2'/%3E%3Cpath d='M3 29l3-10 7 7z' fill='%23fff1d3' stroke='%2316222c'/%3E%3Cpath d='M23 2l7 7-4 4-7-7z' fill='%23f39c9c'/%3E%3C/svg%3E") 3 29, pointer; }
+    @media(max-width:600px){#quizDialog .panel,#quizDialog .quizQuestion label{font-size:1.15rem;}#quizDialog .quizQuestion legend{font-size:1.2rem;}}
+    #quizItems { display:grid; gap:14px; }
+    .quizQuestion { border:1px solid #43555d; border-radius:10px; padding:13px; margin:0; min-width:0; }
+    .quizQuestion legend { font-weight:650; padding:0 7px; color:var(--ink); }
+    .quizQuestion label { display:flex; align-items:center; gap:9px; margin:8px 0; color:var(--ink); cursor:pointer; }
+    .quizQuestion input { width:auto; accent-color:var(--accent); }
+    .quizPhasePool,.quizPhaseOrder { display:flex; gap:8px; flex-wrap:wrap; margin:12px 0; }
+    .quizPhasePool button,.quizPhaseOrder button { display:grid; justify-items:center; gap:5px; background:#263944; border:1px solid #73858b; color:var(--ink); padding:8px; min-width:95px; font-size:.8rem; }
+    .quizPhasePool svg,.quizPhaseOrder svg { width:52px; height:52px; }
+    .quizFeedback { white-space:pre-line; color:#bfe2dc; line-height:1.5; }
+    #quizReward { text-align:center; font:bold 2rem monospace; color:var(--accent); }
+
+    @media (max-width:760px) { #taskBanner { top:58px; width:calc(100% - 24px); } }
+    @media (max-width:620px) { .forms { grid-template-columns:1fr; } }
+  </style>
+  <!-- Feste Three.js-Version; die Ego-Steuerung ist in engine.js implementiert. -->
+  <script type="importmap">
+    { "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js"
+    } }
+  </script>
+</head>
+<body>
+  <main id="viewport" aria-label="Interaktives 3D-Optik-Labor"></main>
+  <div id="crosshair" aria-hidden="true" hidden>
+    <svg class="aim" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M12 3v5m0 8v5M3 12h5m8 0h5"/><circle cx="12" cy="12" r=".7" fill="currentColor" stroke="none"/></svg>
+    <svg class="handIcon" viewBox="0 0 24 24" fill="white" stroke="#16232b" stroke-width="1.25" stroke-linejoin="round"><path d="M8 13V5a1.6 1.6 0 0 1 3.2 0v6-2a1.5 1.5 0 0 1 3 0v2-1a1.5 1.5 0 0 1 3 0v2a1.5 1.5 0 0 1 3 0v4c0 4-2.5 6-6 6h-2c-2.4 0-4-1.4-5.4-3.4L3.5 14a1.6 1.6 0 0 1 2.3-2.1L8 13Z"/></svg>
+    <svg class="holdIcon" viewBox="0 0 24 24" fill="white" stroke="#16232b" stroke-width="1.25" stroke-linejoin="round"><path d="M5 12V9a2 2 0 0 1 4 0V7a2 2 0 0 1 4 0v1a2 2 0 0 1 4 0v2a2 2 0 0 1 4 0v5c0 5-3 7-7 7h-2c-3 0-5-2-6-4L3 14a2 2 0 0 1 2-2Z"/><path d="M9 9v4m4-5v5m4-3v3" fill="none"/></svg>
+  </div>
+  <div id="reachHint" hidden></div>
+  <aside id="rideBanner" role="status" aria-live="polite" hidden></aside>
+  <div id="blackout" aria-hidden="true"></div>
+  <div id="captureHint" hidden>Ins Labor klicken, um die Maussteuerung zu aktivieren.</div>
+  <aside id="taskBanner" role="status" aria-live="polite" hidden><span id="taskStep"></span><p id="taskText"></p></aside>
+  <aside id="rotationHint" hidden><strong>Objekt drehen · 90°</strong><br><kbd>Q / E</kbd> &nbsp; links / rechts (Y)<br><kbd>R / F</kbd> &nbsp; vorne / hinten (X)<br><span id="rotationZ"><kbd>T / G</kbd> &nbsp; seitlich links / rechts (Z)</span></aside>
+  <button id="reset" type="button" hidden title="Gegenstände und Versuchsanordnung zurücksetzen">↻ Raum zurücksetzen</button>
+
+
+  <section class="overlay" id="start" aria-labelledby="startTitle">
+    <div class="panel start-panel">
+      <div class="tag">Forschungslabor · Tutorial + 5 Labore</div>
+      <h1 id="startTitle">Das verrückte<br>Optik-Labor</h1>
+      <p class="muted">Lerne zuerst die Steuerung im Tutorial. Danach warten fünf Forschungslabore auf dich. Beobachte, experimentiere und entdecke die Gesetzmässigkeiten des Lichts in deinem eigenen Tempo.</p>
+      <div class="forms">
+        <form id="newForm" novalidate>
+          <h2>Neues Spiel starten</h2>
+          <label for="newName">Spielername</label>
+          <input id="newName" autocomplete="off" spellcheck="false" placeholder="Mindestens 6 Buchstaben" required>
+          <small>Nur Buchstaben A–Z. Ä, Ö und Ü werden umgewandelt.</small>
+          <button type="submit">Neues Spiel starten</button>
+          <p class="error" id="newError" role="alert"></p>
+        </form>
+        <form id="loginForm" novalidate>
+          <h2>Direkt-Login</h2>
+          <label for="loginName">Spielername (wie zuvor)</label>
+          <input id="loginName" autocomplete="off" spellcheck="false" required>
+          <label for="loginCode">Verschlüsselter Level-Code</label>
+          <input id="loginCode" autocomplete="off" spellcheck="false" required>
+          <button type="submit">Labor betreten</button>
+          <p class="error" id="loginError" role="alert"></p>
+        </form>
+      </div>
+    </div>
+  </section>
+
+  <section class="overlay" id="instructions" role="dialog" aria-modal="true" aria-labelledby="instructionTitle" hidden>
+    <div class="panel">
+      <div class="tag" id="instructionLevel"></div>
+      <h2 id="instructionTitle">Dein Forschungsauftrag</h2>
+      <p id="instructionIntro">Beobachte genau, stelle Vermutungen auf und überprüfe sie durch eigene Experimente.</p>
+      <p class="muted">Nutze die Lehrtafeln und, sofern vorhanden, die Lernvideos im Raum. Verändere möglichst nur eine Sache auf einmal und beobachte, was sich dadurch verändert.</p>
+      <ul>
+        <li><strong>Maus:</strong> Umsehen und mit dem Fadenkreuz zielen.</li>
+        <li><strong>Pfeiltasten / WASD:</strong> Vorwärts, rückwärts und seitwärts gehen.</li>
+        <li><strong>Linksklick:</strong> Geh nahe genug heran (max. <span id="reachValue">2,40</span> m), nimm den Gegenstand auf und klicke erneut zum Absetzen.</li>
+        <li><strong>Klick auf einen Schalter:</strong> Gerät ein- oder ausschalten (bei beweglichen Geräten auch Rechtsklick).</li>
+        <li><strong>Q / E:</strong> Ausgewähltes Objekt horizontal drehen (Schrittweite je nach Objekt).</li>
+        <li><strong>R / F und T / G:</strong> Objekt nach vorne/hinten oder seitlich kippen. Warte jeweils, bis die Drehung beendet ist.</li>
+        <li><strong>Ausgang:</strong> Wenn die Tür offen ist, gehe selbst hindurch. Erst dann erhältst du deinen nächsten Code.</li>
+        <li id="rideInstruction" hidden><strong>Mitfahren (Erde / Mond):</strong> Aus maximal 2,20 m anklicken. Mit Maus umsehen, WASD über die Kugeloberfläche gehen. Eine Erdrotation dauert beim Mitfahren 30 Sekunden. Leertaste oder Esc führt ins Labor zurück.</li>
+        <li><strong>Mausrad:</strong> Gehaltenen Gegenstand näher heranholen oder weiter wegschieben.</li>
+        <li><strong>Esc:</strong> Maus freigeben, etwa für «Raum zurücksetzen». Ins Labor klicken, um weiterzuforschen.</li>
+      </ul>
+      <p class="muted">Notiere nach jedem Labor den neuen Code zusammen mit deinem Spielernamen und der Levelnummer.</p>
+      <div class="actions"><button id="go">Los geht’s!</button><button class="secondary home">Zurück</button></div>
+    </div>
+  </section>
+
+  <section class="overlay" id="success" role="dialog" aria-modal="true" aria-labelledby="successTitle" hidden>
+    <div class="panel">
+      <div class="tag" id="successTag"></div>
+      <h2 id="successTitle">Die Tür ist offen!</h2>
+      <p id="successText"></p>
+      <div id="codeBlock"><output id="nextCode"></output><p id="codeHint" class="muted"></p></div>
+      <div class="actions"><button id="next">Nächstes Labor betreten</button><button class="secondary home">Zum Startbildschirm</button></div>
+    </div>
+  </section>
+
+  <section class="overlay" id="codeDialog" role="dialog" aria-modal="true" aria-labelledby="codeTitle" hidden>
+    <div class="panel"><div class="tag">Türterminal</div><h2 id="codeTitle">Türöffner</h2>
+      <form id="doorForm" novalidate><label id="doorLabel" for="doorCode">Buchstabencode</label><input id="doorCode" autocomplete="off" spellcheck="false" maxlength="24" required><div id="numberPad" hidden></div><p id="doorError" class="error" role="alert"></p><button type="submit">Tür entriegeln</button><button type="button" id="doorCancel" class="secondary">Zurück ins Labor</button></form>
+    </div>
+  </section>
+  <section class="overlay" id="quizDialog" role="dialog" aria-modal="true" aria-labelledby="quizTitle" hidden>
+    <div class="panel"><div class="tag">Forschungsstation</div><h2 id="quizTitle"></h2><p id="quizDescription"></p>
+      <div id="quizItems"></div><p id="quizFeedback" class="quizFeedback" role="status"></p><div id="quizReward" hidden></div>
+      <div class="actions"><button id="quizCheck" type="button">Antworten überprüfen</button><button id="quizClose" type="button" class="secondary">Zurück ins Labor</button></div>
+    </div>
+  </section>
+  <dialog id="researchBrowser" aria-label="Licht- und Optik-Wiki">
+    <header id="researchToolbar">
+      <nav id="researchBookmarks" aria-label="Wiki-Lesezeichen"></nav>
+      <button id="researchExternal" type="button">Im neuen Browser-Tab öffnen</button>
+      <button id="researchClose" type="button" aria-label="Recherche schliessen" title="Schliessen (ESC)">×</button>
+    </header>
+    <iframe id="researchFrame" title="Licht- und Optik-Wiki" src="about:blank" referrerpolicy="strict-origin-when-cross-origin"></iframe>
+  </dialog>
+  <section class="overlay" id="fatal" hidden><div class="panel"><h2>Das Labor konnte nicht geladen werden.</h2><p id="fatalText"></p><button onclick="location.reload()">Erneut laden</button></div></section>
+  <noscript>Bitte aktiviere JavaScript, um das Labor zu spielen.</noscript>
+
+  <script type="module">
+    // Die HTML-Datei enthält nur die UI und die Ablaufsteuerung.
+    const $ = id => document.getElementById(id);
+    const screens = ['start','instructions','success','fatal','codeDialog','quizDialog'];
+    function show(screen) {
+      for (const id of screens) $(id).hidden = id !== screen;
+      $('reset').hidden = screen !== null;
+    }
+    try {
+      // Alle sechs Level-Module sind unabhängig. Vorladen erhält die synchrone
+      // Startsequenz (wichtig für Pointer Lock und Audio nach einem Benutzerklick).
+      const [{normalizeName, validateName, codeForLevel, levelFromCode, LEVEL_COUNT},
+             {LabEngine}, ...levelModules] = await Promise.all([
+        import('./crypto.js'), import('./engine.js?v=5.26'),
+        import('./level0.js'), import('./level1.js?v=5.28'), import('./level2.js?v=5.28'),
+        import('./level3.js?v=5.28'), import('./level4.js?v=5.28'), import('./level5.js')
+      ]);
+      const LEVEL_BUILDERS = Object.freeze(levelModules.map((module, number) => {
+        if (typeof module.buildLevel !== 'function') {
+          throw new Error(`level${number}.js: export function buildLevel(engine) fehlt.`);
+        }
+        return module.buildLevel;
+      }));
+      function loadLevel(levelNumber, engine) {
+        if (!Number.isInteger(levelNumber) || !LEVEL_BUILDERS[levelNumber]) {
+          throw new Error(`Unbekanntes Level: ${levelNumber}`);
+        }
+        engine.clearLevel();
+        engine.setLevelNumber(levelNumber);
+        LEVEL_BUILDERS[levelNumber](engine);
+      }
+      let player = '', level = 0, activeCode = null, activeQuiz = null, fadeRevision = 0, pendingBlack=false;
+      const blackout=$('blackout');
+      function clearFade(){fadeRevision++;blackout.classList.remove('black');}
+      const engine = new LabEngine($('viewport'), {
+        onWin: showSuccess,
+        onExit: () => { $('reset').hidden=true; blackout.classList.add('black'); },
+        onTask: (step,text) => { $('taskBanner').hidden=step===null||level===3; $('taskStep').textContent=step===null?'':step==='exit'?'AUSGANG':step==='lab'?`LABOR ${level} · FORSCHUNG`:`TUTORIAL · ${step} / 8`; $('taskText').textContent=text; },
+        onQuiz: openQuiz,
+        onResearch: openResearch,
+        onCode: request => { activeCode=request; $('codeTitle').textContent=request.title; $('doorCode').value=''; $('doorError').textContent=''; $('doorLabel').textContent=request.numeric?`${request.length}-stelliger Zahlencode`:'Buchstabencode'; $('doorCode').maxLength=request.numeric?request.length:24; $('doorCode').inputMode=request.numeric?'numeric':'text'; $('doorCode').classList.toggle('numeric',!!request.numeric); $('doorCode').classList.toggle('longPin',!!request.numeric&&request.length>6); $('numberPad').hidden=!request.numeric; show('codeDialog'); $('doorCode').focus(); }
+      });
+      // Level 3 startet auf der Wiki-Startseite; Level 4 direkt beim Thema Farben mischen.
+      const wikiBase='https://sites.google.com/view/licht-und-optik-wiki/';
+      const wikiPages=Object.freeze([
+        ['Startseite','startseite'],
+        ['Lichtquellen','lichtquellen'],
+        ['Strahlenmodell','lichtmodelle/das-strahlenmodell'],
+        ['Wellenmodell & Farben','lichtmodelle/das-wellenmodell'],
+        ['Farben mischen','lichtmodelle/das-wellenmodell/farben-mischen']
+      ]);
+      let wikiIndex=0,researchSession=null;
+      const researchBrowser=$('researchBrowser'),researchFrame=$('researchFrame');
+      const wikiButtons=wikiPages.map(([label],index)=>{
+        const b=document.createElement('button');b.type='button';b.textContent=label;
+        b.setAttribute('aria-pressed','false');b.addEventListener('click',()=>navigateWiki(index));
+        $('researchBookmarks').append(b);return b;
+      });
+      function wikiUrl(){return wikiBase+wikiPages[wikiIndex][1];}
+      function navigateWiki(index){
+        if(!researchSession||!wikiPages[index])return;
+        wikiIndex=index;wikiButtons.forEach((b,i)=>b.setAttribute('aria-pressed',String(i===index)));
+        researchFrame.src=wikiUrl();
+      }
+      function openResearch(request){
+        researchSession=request;
+        try{
+          const initial=wikiPages.findIndex(([,path])=>path===request.page);
+          wikiButtons[4].hidden=initial!==4;
+          researchBrowser.showModal();navigateWiki(Math.max(0,initial));$('researchClose').focus();
+        }
+        catch(error){researchSession=null;if(researchBrowser.open)researchBrowser.close();researchFrame.src='about:blank';throw error;}
+        return ()=>{
+          researchSession=null;
+          if(researchBrowser.open)researchBrowser.close();
+          researchFrame.src='about:blank'; // keine laufende externe Seite im Hintergrund
+        };
+      }
+      $('researchClose').addEventListener('click',()=>researchSession?.close());
+      researchBrowser.addEventListener('cancel',e=>{e.preventDefault();researchSession?.close();});
+      researchBrowser.addEventListener('close',()=>{if(!researchBrowser.open)researchSession?.close();});
+      document.addEventListener('keydown',e=>{if(e.key==='Escape'&&researchSession){e.preventDefault();researchSession.close();}});
+      // Der neue Tab wird unmittelbar im Benutzer-Klick geöffnet, nicht asynchron.
+      $('researchExternal').addEventListener('click',()=>{if(researchSession)window.open(wikiUrl(),'_blank','noopener,noreferrer');});
+      // Generische Quiz-Oberfläche. Antwortreihenfolge bleibt in der Level-Datei.
+      let quizAnswers=[];
+      function phaseIcon(fraction,waxing) {
+        const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg');svg.setAttribute('viewBox','0 0 100 100');svg.setAttribute('aria-hidden','true');
+        const circle=document.createElementNS(ns,'circle');circle.setAttribute('cx','50');circle.setAttribute('cy','50');circle.setAttribute('r','44');circle.setAttribute('fill','#18232d');circle.setAttribute('stroke','#aab8be');svg.append(circle);
+        if(fraction>0){const path=document.createElementNS(ns,'path');const rx=44*Math.abs(2*fraction-1);const sweep=waxing?1:0;const terminator=fraction>=.5?sweep:1-sweep;
+          path.setAttribute('d',fraction>=.999?'M50 6 A44 44 0 1 1 49.99 6 Z':`M50 6 A44 44 0 0 ${sweep} 50 94 A${rx} 44 0 0 ${terminator} 50 6 Z`);path.setAttribute('fill','#f2eedc');svg.append(path);}
+        return svg;
+      }
+      function openQuiz(request){
+        activeQuiz=request;quizAnswers=request.items.map(item=>item.type==='order'?[]:null);
+        $('quizTitle').textContent=request.title;$('quizDescription').textContent=request.description;
+        $('quizItems').replaceChildren();$('quizFeedback').textContent='';$('quizReward').hidden=true;$('quizCheck').hidden=false;
+        request.items.forEach((item,i)=>{
+          const field=document.createElement('fieldset');field.className='quizQuestion';const legend=document.createElement('legend');legend.textContent=item.prompt;field.append(legend);
+          if(item.type==='order'){
+            const pool=document.createElement('div'),ordered=document.createElement('div'),p=document.createElement('p');pool.className='quizPhasePool';ordered.className='quizPhaseOrder';
+            function draw(){pool.replaceChildren();ordered.replaceChildren();p.textContent=`Reihenfolge: ${quizAnswers[i].length} / ${item.options.length}`;
+              const button=(option,chosen,index)=>{const b=document.createElement('button');b.type='button';if(option.phase)b.append(phaseIcon(option.phase[0],option.phase[1]));const t=document.createElement('span');t.textContent=(chosen?`${index+1}. `:'')+option.label;b.append(t);b.addEventListener('click',()=>{if(chosen)quizAnswers[i].splice(index,1);else quizAnswers[i].push(option.id);draw();});return b;};
+              for(const option of item.options)if(!quizAnswers[i].includes(option.id))pool.append(button(option,false,0));
+              quizAnswers[i].forEach((id,j)=>ordered.append(button(item.options.find(o=>o.id===id),true,j)));
+            }
+            const clear=document.createElement('button');clear.type='button';clear.className='secondary';clear.textContent='Reihenfolge zurücksetzen';clear.onclick=()=>{quizAnswers[i]=[];draw();};field.append(p,ordered,pool,clear);draw();
+          }else {
+            for(const option of item.options){const label=document.createElement('label'),radio=document.createElement('input');radio.type='radio';radio.name=`quiz-${i}`;radio.value=option.id;radio.onchange=()=>{quizAnswers[i]=option.id;$('quizFeedback').textContent='';};label.append(radio,document.createTextNode(option.label));field.append(label);}
+          }
+          $('quizItems').append(field);
+        });
+        if(request.completed)showQuizReward(request.completed);
+        show('quizDialog');$('quizClose').focus();
+      }
+      function showQuizReward(result){$('quizFeedback').textContent=result.message||'Richtig!';$('quizReward').textContent=level===3?String(result.digit):`Ziffer ${result.station}: ${result.digit}`;$('quizReward').hidden=false;$('quizCheck').hidden=true;$('quizItems').querySelectorAll('button,input').forEach(el=>el.disabled=true);}
+      $('quizCheck').addEventListener('click',()=>{
+        if(!activeQuiz)return;
+        if(quizAnswers.some((a,i)=>a===null||(Array.isArray(a)&&a.length!==activeQuiz.items[i].options.length))){$('quizFeedback').textContent='Beantworte zuerst alle Aufgaben.';return;}
+        const result=activeQuiz.submit(quizAnswers);if(result.ok)showQuizReward(result);else $('quizFeedback').textContent=result.message;
+      });
+      function closeQuiz(){if(!activeQuiz)return;const request=activeQuiz;activeQuiz=null;show(null);request.cancel();}
+      $('quizClose').addEventListener('click',closeQuiz);
+      document.addEventListener('keydown',e=>{if(e.key==='Escape'&&activeQuiz){e.preventDefault();closeQuiz();}});
+      // Zurück zur Startseite und zum leeren Labor.
+      function home() {
+        clearFade(); pendingBlack=false; activeCode=null; activeQuiz=null; engine.stop(); engine.clearLevel(); engine.resetRoom();
+        $('newName').value = player;
+        $('loginName').value = player;
+        $('newError').textContent = $('loginError').textContent = '';
+        show('start');
+      }
+      function prepare(name, number, fromBlack=false) {
+        pendingBlack=fromBlack; player = name; level = number;
+        $('instructionLevel').textContent = level===0?'Level 0 · Tutorial':`Labor ${level} von ${LEVEL_COUNT}`;
+        $('rideInstruction').hidden=number!==3;
+        $('reachValue').textContent=(number===2||number===3||number===4)?'1,80':'2,40';
+        $('instructionIntro').textContent=levelModules[number].INSTRUCTIONS ?? 'Erkunde das Labor und überprüfe deine Beobachtungen durch eigene Versuche.';
+        $('instructionLevel').textContent=number===3?'Labor 3 von 5 · Planetarium':number===4?'Labor 4 von 5 · Additive RGB-Farbmischung':$('instructionLevel').textContent;
+        show('instructions'); $('go').focus();
+      }
+      function startLevel(fromBlack=false) {
+        try {
+          const revision=++fadeRevision;
+          if(fromBlack!==true)blackout.classList.remove('black');
+          engine.audio.unlock(); activeCode=null; activeQuiz=null;
+          engine.stop(); engine.resetRoom();
+          loadLevel(level, engine);
+          show(null); engine.start(); engine.canvas.focus({preventScroll:true});
+          if(fromBlack===true){
+            // Erst nach einem gerenderten Frame des neuen Raums aufblenden.
+            requestAnimationFrame(()=>requestAnimationFrame(()=>{
+              if(revision===fadeRevision)blackout.classList.remove('black');
+            }));
+          }
+        } catch (err) { clearFade(); show('fatal'); $('fatalText').textContent = err.message; console.error(err); }
+      }
+      function showSuccess() {
+        const last = level === LEVEL_COUNT;
+        $('successTag').textContent = level===0?'Tutorial geschafft':`Labor ${level} von ${LEVEL_COUNT} geschafft`;
+        $('successTitle').textContent = last ? 'Du hast alle Labore geschafft!' : 'Du hast das Labor verlassen!';
+        $('successText').textContent = last ? 'Du hast alle fünf Forschungslabore erfolgreich erkundet.' : `Dein Zugangscode für Labor ${level + 1}:`;
+        $('codeBlock').hidden = last;
+        $('nextCode').textContent = last ? '' : codeForLevel(level + 1, player);
+        $('codeHint').textContent = last ? '' : `Notiere: Labor ${level + 1}, Code und Spielername ${player}.`;
+        $('next').hidden = last;
+        show('success');
+        (last ? $('success').querySelector('.home') : $('next')).focus();
+      }
+      for (const id of ['newName','loginName']) {
+        $(id).addEventListener('input', e => {
+          const input = e.target, pos = input.selectionStart;
+          const before = normalizeName(input.value.slice(0,pos));
+          input.value = normalizeName(input.value);
+          input.setSelectionRange(before.length,before.length);
+        });
+      }
+      $('loginCode').addEventListener('input', e => {
+        const input = e.target, pos = input.selectionStart;
+        input.value = input.value.replace(/[a-z]/g, c => c.toUpperCase());
+        input.setSelectionRange(pos,pos);
+      });
+      document.addEventListener('pointerdown', () => engine.audio.unlock(), {passive:true});
+      document.addEventListener('keydown', e => {
+        if (e.target instanceof HTMLInputElement && !e.repeat && e.key.length === 1) {
+          engine.audio.unlock(); engine.audio.play('key');
+        }
+      });
+      $('newForm').addEventListener('submit', e => {
+        e.preventDefault();
+        try { $('newError').textContent = ''; player=validateName($('newName').value); level=0; startLevel(); }
+        catch (err) { $('newError').textContent = err.message; }
+      });
+      $('loginForm').addEventListener('submit', e => {
+        e.preventDefault();
+        try {
+          $('loginError').textContent = '';
+          const name = validateName($('loginName').value);
+          const target = levelFromCode($('loginCode').value, name);
+          if (!target) throw new Error('Der Code passt nicht zu diesem Spielernamen.');
+          prepare(name, target);
+        } catch (err) { $('loginError').textContent = err.message; }
+      });
+      for(const key of ['1','2','3','4','5','6','7','8','9','C','0','⌫']){
+        const b=document.createElement('button');b.type='button';b.textContent=key;
+        b.addEventListener('click',()=>{if(!activeCode?.numeric)return;const input=$('doorCode');engine.audio.play('key');if(key==='C')input.value='';else if(key==='⌫')input.value=input.value.slice(0,-1);else if(input.value.length<activeCode.length)input.value+=key;input.focus();});$('numberPad').append(b);
+      }
+      $('doorCode').addEventListener('input',e=>{e.target.value=activeCode?.numeric?e.target.value.replace(/[^0-9]/g,'').slice(0,activeCode.length):e.target.value.replace(/[a-z]/g,c=>c.toUpperCase());});
+      $('doorForm').addEventListener('submit',e=>{
+        e.preventDefault(); if(!activeCode)return;
+        if(activeCode.submit($('doorCode').value)){activeCode=null;show(null);engine.captureMouse();}
+        else {$('doorError').textContent=activeCode.numeric?'Der Code stimmt noch nicht. Prüfe deine Beobachtungen und versuche es erneut.':'Der Code stimmt noch nicht. Schau nochmals genau auf die Wand.';$('doorCode').select();}
+      });
+      function closeCode(){if(!activeCode)return;const request=activeCode;activeCode=null;show(null);request.cancel();}
+      $('doorCancel').addEventListener('click',closeCode);
+      document.addEventListener('keydown',e=>{if(e.key==='Escape'&&activeCode){e.preventDefault();closeCode();}});
+      $('go').addEventListener('click',()=>{const fromBlack=pendingBlack;pendingBlack=false;startLevel(fromBlack);});
+      const restart=()=>{engine.stop();if(level===1)prepare(player,level);else startLevel();};
+      $('reset').addEventListener('click',restart);
+      $('next').addEventListener('click', () => { if (level < LEVEL_COUNT) { prepare(player,level+1,true); } });
+      document.querySelectorAll('.home').forEach(b => b.addEventListener('click', home));
+      show('start');
+    } catch (err) {
+      show('fatal'); $('fatalText').textContent = `Prüfe die Internetverbindung und WebGL. ${err.message}`; console.error(err);
+    }
+  </script>
+</body>
+</html>
