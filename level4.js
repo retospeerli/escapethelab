@@ -1,6 +1,6 @@
 // Optik-Labor – Level 4: Additive RGB-Farbmischung.
 // Eigenständiges ES-Modul; der bestehende Level-Loader und Türübergang bleiben erhalten.
-import {THREE, TABLE, box, createShadowSpotLight} from './engine.js';
+import {THREE, TABLE, box, createShadowSpotLight} from './engine.js?v=5.32';
 import {installWallVideo} from './wall-video.js?v=5.28';
 
 export const INSTRUCTIONS = 'Löse die vier Stationen: Prisma, Reflexion und Absorption, RGB-Farbmischung und Komplementärfarben. Lies die vier Ziffern ab und öffne das Türterminal.';
@@ -207,17 +207,12 @@ function bench(engine,x,z,w=2.5,d=1.0,yaw=0){const g=new THREE.Group();g.positio
 function key(engine,parent,x,z,caption,action,{w=.35,d=.15,color=0x34444e}={}){const g=new THREE.Group();g.position.set(x,TABLE.y,z);g.name=caption;const mat=experimentMaterial(color,{emissive:0x354c56,emissiveIntensity:.25});g.add(box(w,.011,d,mat,0,.0055,0));const f=panel(w-.016,d-.012,(c,W,H)=>{c.fillStyle='#24343d';c.fillRect(0,0,W,H);text(c,caption,W/2,H/2,Math.min(H*.43,W/(caption.length*.62)), '#e6f0f3','center');});f.rotation.x=-PI/2;f.position.y=.012;g.add(f);parent.add(g);engine.register(g,{solid:false,interactive:true,hoverHint:caption,onClick:action});return mat;}
 
 function installRoomLighting(engine){
- const old=new Map();const wall=engine.roomShell.filter(o=>o.isMesh&&o.geometry?.parameters?.height>1);
- const c=document.createElement('canvas');c.width=c.height=512;const ctx=c.getContext('2d'),im=ctx.createImageData(512,512);
- for(let y=0;y<512;y++)for(let x=0;x<512;x++){const i=(y*512+x)*4,edge=Math.min(x%256,256-x%256,y%256,256-y%256),n=((Math.imul(x+1,374761393)^Math.imul(y+1,668265263))>>>0)%7-3;const shade=edge<2?39:70+n;im.data[i]=shade;im.data[i+1]=shade+4;im.data[i+2]=shade+9;im.data[i+3]=255;}
- ctx.putImageData(im,0,0);const map=canvasMap(c);map.wrapS=map.wrapT=THREE.RepeatWrapping;map.repeat.set(6,3);
- const mat=M(0xffffff,{map,roughness:.85,metalness:.05});for(const o of wall){old.set(o,o.material);o.material=mat;}
  const switches=[];let bright=true;
  // Neutrale Deckenbeleuchtung; optische Lichtquellen bleiben unabhängig.
  const overhead=[];for(const x of [-5,5])for(const z of [-5,5]){const l=new THREE.PointLight(0xffffff,0,15,1.5);l.position.set(x,5.5,z);engine.add(l,{solid:false});overhead.push(l);}
  function sync(){engine.ambientLight.intensity=bright?1.6:.22;engine.mainLight.intensity=bright?100:13;engine.fillLight.intensity=bright?48:6;engine.ceilingLightMaterial.emissiveIntensity=bright?.8:.12;overhead.forEach(l=>l.intensity=bright?35:0);switches.forEach(m=>{m.emissiveIntensity=bright?.25:.12;});}
  function toggle(){bright=!bright;sync();}
- sync();return {add(t,x,z){switches.push(key(engine,t,x,z,'Raumlicht',toggle,{w:.32,d:.12}));sync();},addWall(){const g=new THREE.Group();g.name='Raumlicht';g.position.set(2.13,1.35,8.27);g.rotation.y=PI;const m=M(0x34444e,{emissive:0x354c56,emissiveIntensity:.25});g.add(box(.34,.15,.04,m));face(g,.31,.12,'Raumlicht',0,0,.023,{size:.48});engine.register(g,{solid:false,interactive:true,hoverHint:'Raumlicht',onClick:toggle});switches.push(m);sync();},dispose(){for(const [o,m] of old)o.material=m;mat.dispose();map.dispose();}};
+ sync();return {add(t,x,z){switches.push(key(engine,t,x,z,'Raumlicht',toggle,{w:.32,d:.12}));sync();},addWall(){const g=new THREE.Group();g.name='Raumlicht';g.position.set(2.13,1.35,8.27);g.rotation.y=PI;const m=M(0x34444e,{emissive:0x354c56,emissiveIntensity:.25});g.add(box(.34,.15,.04,m));face(g,.31,.12,'Raumlicht',0,0,.023,{size:.48});engine.register(g,{solid:false,interactive:true,hoverHint:'Raumlicht',onClick:toggle});switches.push(m);sync();},dispose(){}};
 }
 
 function rayLine(parent,points,color,opacity=.8){const o=new THREE.Line(new THREE.BufferGeometry().setFromPoints(points),new THREE.LineBasicMaterial({color,transparent:true,opacity,depthWrite:false,blending:THREE.AdditiveBlending,toneMapped:false}));o.raycast=()=>{};o.renderOrder=3;parent.add(o);return o;}
@@ -375,7 +370,7 @@ function rearStation(engine,roomLight){
  engine.register(lamp,{draggable:true,rotatable:true,interactive:true,compoundCollider:true,rotationStep:15,hoverHint:'UV-Taschenlampe · Rechtsklick: schalten',onRightClick(){on=!on;beam.setOn(on);lensMat.emissiveIntensity=on?.55:0;}});engine.trackSpotLight(beam.light,null);
  const items=[];const palette=[0xff0000,0x00ff00,0x0000ff,0xffff00,0x00ffff,0xff00ff,0xffffff,0x161616,0xe57a20,0x8541bc];
  const shapes=[()=>new THREE.SphereGeometry(.12,32,24),()=>new THREE.ConeGeometry(.13,.26,4),()=>new THREE.ConeGeometry(.13,.25,32),()=>new THREE.CylinderGeometry(.12,.12,.24,3),()=>new THREE.CylinderGeometry(.11,.11,.25,32)];
- palette.forEach((color,i)=>{const fluor=[0,0x65ff3f,0,0xffc338,0,0xff42cf,0,0,0x5aff9c,0][i];const mat=experimentMaterial(color,{roughness:.75,metalness:.05,emissive:fluor,emissiveIntensity:0});mat.onBeforeCompile=shader=>{shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>','outgoingLight = (outgoingLight - totalEmissiveRadiance) * step(vec3(0.00001), diffuseColor.rgb) + totalEmissiveRadiance;\n#include <opaque_fragment>');};mat.customProgramCacheKey=()=>'lab4-rear-mask-v1';const geometry=shapes[i%shapes.length]();geometry.computeBoundingBox();const o=new THREE.Mesh(geometry,mat);o.position.copy(at(-1.85+(i%5)*.76,.8-geometry.boundingBox.min.y,-.49+Math.floor(i/5)*.35));o.castShadow=o.receiveShadow=true;engine.register(o,{draggable:true,rotatable:true,surface:'both',hoverHint:'Farbprobe'});items.push({o,mat,fluor,base:new THREE.Color(color)});});
+ palette.forEach((color,i)=>{const fluor=[0,0x65ff3f,0,0xffc338,0,0xff42cf,0x75ff28,0,0x5aff9c,0][i];const mat=experimentMaterial(color,{roughness:.75,metalness:.05,emissive:fluor,emissiveIntensity:0});mat.onBeforeCompile=shader=>{shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>','outgoingLight = (outgoingLight - totalEmissiveRadiance) * step(vec3(0.00001), diffuseColor.rgb) + totalEmissiveRadiance;\n#include <opaque_fragment>');};mat.customProgramCacheKey=()=>'lab4-rear-mask-v1';const geometry=shapes[i%shapes.length]();geometry.computeBoundingBox();const o=new THREE.Mesh(geometry,mat);o.position.copy(at(-1.85+(i%5)*.76,.8-geometry.boundingBox.min.y,-.49+Math.floor(i/5)*.35));o.castShadow=o.receiveShadow=true;engine.register(o,{draggable:true,rotatable:true,surface:'both',hoverHint:'Farbprobe'});items.push({o,mat,fluor,base:new THREE.Color(color)});});
  // UV-Tinte: keine sichtbare Fläche und kein Hover im normalen Licht. Fragmentgenaue Kegelmaske.
  const c=document.createElement('canvas');c.width=1536;c.height=384;const ctx=c.getContext('2d');ctx.clearRect(0,0,c.width,c.height);ctx.font='600 170px system-ui';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillStyle='#fff';ctx.fillText('für Carmen',768,192);
  const tex=texture(c),origin=V(),direction=V(0,0,1),uniforms={ink:{value:tex},lampOrigin:{value:origin},lampDirection:{value:direction},enabled:{value:0},blocked:{value:0}};

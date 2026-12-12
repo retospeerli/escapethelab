@@ -99,7 +99,8 @@
   <!-- Feste Three.js-Version; die Ego-Steuerung ist in engine.js implementiert. -->
   <script type="importmap">
     { "imports": {
-      "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js"
+      "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
     } }
   </script>
 </head>
@@ -213,25 +214,9 @@
       // Alle sechs Level-Module sind unabhängig. Vorladen erhält die synchrone
       // Startsequenz (wichtig für Pointer Lock und Audio nach einem Benutzerklick).
       const [{normalizeName, validateName, codeForLevel, levelFromCode, LEVEL_COUNT},
-             {LabEngine}, ...levelModules] = await Promise.all([
-        import('./crypto.js'), import('./engine.js?v=5.26'),
-        import('./level0.js'), import('./level1.js?v=5.28'), import('./level2.js?v=5.28'),
-        import('./level3.js?v=5.28'), import('./level4.js?v=5.31'), import('./level5.js')
+             {LabEngine}, {levelModules,loadLevel}] = await Promise.all([
+        import('./crypto.js'), import('./engine.js?v=5.32'), import('./levels.js?v=5.32')
       ]);
-      const LEVEL_BUILDERS = Object.freeze(levelModules.map((module, number) => {
-        if (typeof module.buildLevel !== 'function') {
-          throw new Error(`level${number}.js: export function buildLevel(engine) fehlt.`);
-        }
-        return module.buildLevel;
-      }));
-      function loadLevel(levelNumber, engine) {
-        if (!Number.isInteger(levelNumber) || !LEVEL_BUILDERS[levelNumber]) {
-          throw new Error(`Unbekanntes Level: ${levelNumber}`);
-        }
-        engine.clearLevel();
-        engine.setLevelNumber(levelNumber);
-        LEVEL_BUILDERS[levelNumber](engine);
-      }
       let player = '', level = 0, activeCode = null, activeQuiz = null, fadeRevision = 0, pendingBlack=false;
       const blackout=$('blackout');
       function clearFade(){fadeRevision++;blackout.classList.remove('black');}
@@ -241,7 +226,7 @@
         onTask: (step,text) => { $('taskBanner').hidden=step===null||level===3; $('taskStep').textContent=step===null?'':step==='exit'?'AUSGANG':step==='lab'?`LABOR ${level} · FORSCHUNG`:`TUTORIAL · ${step} / 8`; $('taskText').textContent=text; },
         onQuiz: openQuiz,
         onResearch: openResearch,
-        onCode: request => { activeCode=request; $('codeTitle').textContent=request.title; $('doorCode').value=''; $('doorError').textContent=''; $('doorLabel').textContent=request.numeric?`${request.length}-stelliger Zahlencode`:'Buchstabencode'; $('doorCode').maxLength=request.numeric?request.length:24; $('doorCode').inputMode=request.numeric?'numeric':'text'; $('doorCode').classList.toggle('numeric',!!request.numeric); $('doorCode').classList.toggle('longPin',!!request.numeric&&request.length>6); $('numberPad').hidden=!request.numeric; show('codeDialog'); $('doorCode').focus(); }
+        onCode: request => { activeCode=request; $('codeTitle').textContent=request.title; $('doorCode').value=''; $('doorError').textContent=''; $('doorLabel').textContent=request.label || (request.numeric?`${request.length}-stelliger Zahlencode`:'Buchstabencode'); $('doorCode').maxLength=request.numeric?request.length:24; $('doorCode').inputMode=request.numeric?'numeric':'text'; $('doorCode').classList.toggle('numeric',!!request.numeric); $('doorCode').classList.toggle('longPin',!!request.numeric&&request.length>6); $('numberPad').hidden=!request.numeric; show('codeDialog'); $('doorCode').focus(); }
       });
       // Level 3 startet auf der Wiki-Startseite; Level 4 direkt beim Thema Farben mischen.
       const wikiBase='https://sites.google.com/view/licht-und-optik-wiki/';
@@ -337,7 +322,7 @@
         pendingBlack=fromBlack; player = name; level = number;
         $('instructionLevel').textContent = level===0?'Level 0 · Tutorial':`Labor ${level} von ${LEVEL_COUNT}`;
         $('rideInstruction').hidden=number!==3;
-        $('reachValue').textContent=(number===2||number===3||number===4)?'1,80':'2,40';
+        $('reachValue').textContent=(number===0||number===2||number===3||number===4)?'1,80':'2,40';
         $('instructionIntro').textContent=levelModules[number].INSTRUCTIONS ?? 'Erkunde das Labor und überprüfe deine Beobachtungen durch eigene Versuche.';
         $('instructionLevel').textContent=number===3?'Labor 3 von 5 · Planetarium':number===4?'Labor 4 von 5 · Additive RGB-Farbmischung':$('instructionLevel').textContent;
         show('instructions'); $('go').focus();

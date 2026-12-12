@@ -4,14 +4,121 @@
 // und kein Levelwechsel hier. Das übernimmt index.html.
 // engine.completeLevel() entriegelt die Tür; der Spieler muss selbst hinauslaufen.
 // Für laufende Logik engine.setUpdate(fn), für eigene Listener und Ressourcen engine.setCleanup(fn).
-import {THREE, TABLE, box} from './engine.js';
+import {THREE, TABLE, box, glassMaterial} from './engine.js?v=5.32';
 
-export const INSTRUCTIONS = "Lerne die Steuerung Schritt für Schritt. Probiere jede Bewegung und jede Drehung in Ruhe aus.";
+export const INSTRUCTIONS = "Erkunde das Optik-Museum und lerne die Steuerung Schritt für Schritt. Probiere jede Bewegung und jede Drehung in Ruhe aus. Betrachte die Exponate und Physiker-Büsten.";
 
 const material=(color,extra={})=>new THREE.MeshStandardMaterial({color,...extra});
 
+
+// Dateinamen sind relativ zu assets/. Z ist die übliche Hochachse gedruckter STL-Dateien.
+// up:'Y' für bereits Three.js-orientierte Modelle; yaw in Radiant zur Feinausrichtung.
+// Weitere Büsten lassen sich hier ergänzen (maximal 12 freie Sockelplätze).
+export const BUSTS_CONFIG=Object.freeze([
+ {name:'Isaac Newton',dates:'1643–1727',file:'isaac_newton.stl',aliases:['Isaac Newton.stl','Newton.stl','isaac-newton.stl'],up:'Z',yaw:0,description:'Newton zerlegte weisses Licht mit einem Prisma in Spektralfarben. Er zeigte, dass weisses Licht aus verschiedenen Farben zusammengesetzt ist.'},
+ {name:'Albert Einstein',dates:'1879–1955',file:'albert_einstein.stl',aliases:['Albert Einstein.stl','Einstein.stl','albert-einstein.stl'],up:'Z',yaw:0,description:'Einstein erklärte 1905 den photoelektrischen Effekt mit Lichtquanten. Damit begründete er einen wichtigen Teil der Quantenphysik.'},
+ {name:'Christiaan Huygens',dates:'1629–1695',file:'christiaan_huygens.stl',aliases:['Christiaan Huygens.stl','Huygens.stl','christiaan-huygens.stl'],up:'Z',yaw:0,description:'Huygens entwickelte eine Wellentheorie des Lichts. Mit seinem Prinzip lassen sich Ausbreitung und Brechung von Wellen erklären.'},
+ {name:'Galileo Galilei',dates:'1564–1642',file:'galileo_galilei.stl',aliases:['Galileo Galilei.stl','Galilei.stl','Galileo.stl','galileo-galilei.stl'],up:'Z',yaw:0,description:'Galilei verbesserte das Fernrohr und nutzte es für astronomische Beobachtungen, etwa der Jupitermonde und der Venusphasen.'},
+ {name:'Johannes Kepler',dates:'1571–1630',file:'johannes_kepler.stl',aliases:['Johannes Kepler.stl','Kepler.stl','johannes-kepler.stl'],up:'Z',yaw:0,description:'Kepler erklärte die Bildentstehung im Auge und beschrieb ein Fernrohr aus zwei Sammellinsen.'},
+ {name:'Max Planck',dates:'1858–1947',file:'max_planck.stl',aliases:['Max Planck.stl','Planck.stl','max-planck.stl'],up:'Z',yaw:0,description:'Planck führte bei der Erklärung der Wärmestrahlung Energiequanten ein. Daraus entwickelte sich die Quantenphysik.'},
+ {name:'James Clerk Maxwell',dates:'1831–1879',file:'james_clerk_maxwell.stl',aliases:['James Clerk Maxwell.stl','Maxwell.stl','james-clerk-maxwell.stl'],up:'Z',yaw:0,description:'Maxwell zeigte theoretisch, dass Licht eine elektromagnetische Welle ist. Seine Gleichungen verbinden Elektrizität, Magnetismus und Optik.'}
+]);
+export function fitBustGeometry(geometry,{up='Z',height=.56}={}){
+ const p=geometry.getAttribute('position');if(!p||p.count<3)throw new Error('Leere STL-Geometrie');
+ if(up==='Z')geometry.rotateX(-Math.PI/2);else if(up!=='Y')throw new Error('Büsten-Hochachse muss Y oder Z sein');
+ geometry.computeBoundingBox();const b=geometry.boundingBox,size=b.getSize(new THREE.Vector3()),center=b.getCenter(new THREE.Vector3());
+ if(!Number.isFinite(size.x+size.y+size.z)||size.y<=0||size.x<=0||size.z<=0)throw new Error('Ungültige STL-Geometrie');
+ const scale=Math.min(height/size.y,.68/size.x,.60/size.z);
+ geometry.translate(-center.x,-b.min.y,-center.z);geometry.scale(scale,scale,scale);geometry.computeVertexNormals();geometry.computeBoundingBox();return geometry;
+}
+function marbleMaterial(){
+ const c=document.createElement('canvas');c.width=c.height=512;const ctx=c.getContext('2d');const im=ctx.createImageData(512,512);
+ for(let y=0;y<512;y++)for(let x=0;x<512;x++){
+  const i=(y*512+x)*4,a=x*Math.PI/256,b=y*Math.PI/256;
+  const n=Math.sin(3*a+2*b+1.3*Math.sin(2*a-b)+.8*Math.cos(a+3*b));
+  const vein=Math.pow(Math.max(0,1-Math.abs(n)*7),2)*17;
+  im.data[i]=232-vein;im.data[i+1]=230-vein;im.data[i+2]=225-vein;im.data[i+3]=255;
+ }
+ ctx.putImageData(im,0,0);const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;t.wrapS=t.wrapT=THREE.RepeatWrapping;
+ // STL has no UV coordinates: generated planar UVs on the fitted mesh below.
+ return material(0xffffff,{map:t,roughness:.35,metalness:0});
+}
+function bustUV(g){const p=g.getAttribute('position'),uv=new Float32Array(p.count*2);for(let i=0;i<p.count;i++){uv[2*i]=p.getX(i)*2.6+p.getZ(i)*.8;uv[2*i+1]=p.getY(i)*2.6;}g.setAttribute('uv',new THREE.BufferAttribute(uv,2));}
+function pedestal(engine,geometry,spec,index){
+ const side=index<6?-1:1,k=index%6,x=side*7.25,z=-6.2+k*2.25;
+ const g=new THREE.Group();g.position.set(x,0,z);g.rotation.y=side<0?Math.PI/2:-Math.PI/2;g.name=spec.name;
+ const dark=material(0x393e43,{roughness:.72,metalness:.05}),top=material(0x67615b,{roughness:.55});
+ g.add(box(.82,.075,.78,dark,0,.0375,0),box(.72,1.025,.68,top,0,.5875,0),box(.84,.05,.80,dark,0,1.125,0));
+ const label=makeTextPanel(spec.name,.68,.135,'#242d35','#f6f1e7');label.position.set(0,.98,.344);g.add(label);
+ const surface=index%2===0?marbleMaterial():material(0x8c6239,{metalness:.75,roughness:.3});
+ if(index%2===0)bustUV(geometry);
+ const bust=new THREE.Mesh(geometry,surface);bust.position.y=1.15;bust.rotation.y=spec.yaw||0;bust.castShadow=bust.receiveShadow=true;g.add(bust);
+ g.updateMatrixWorld(true);engine.addFurniture(g,new THREE.Box3().setFromObject(g));
+ engine.register(g,{solid:false,interactive:true,hoverHint:spec.name,onClick(){engine.showMuseumProfile(g,spec);}});
+}
+function exhibitTable(engine,x,z,w=2.5,d=1.15){
+ const g=new THREE.Group();g.position.set(x,0,z);const frame=material(0x48565d,{metalness:.5,roughness:.5});
+ g.add(box(w,.10,d,material(0x8b8276,{roughness:.63}),0,.75,0));for(const a of [-w/2+.12,w/2-.12])for(const b of [-d/2+.12,d/2-.12])g.add(box(.08,.70,.08,frame,a,.35,b));
+ g.updateMatrixWorld(true);engine.addFurniture(g,new THREE.Box3().setFromObject(g));return g;
+}
+function museumExhibits(engine){
+ exhibitTable(engine,-3.95,3.25,2.7,1.16);exhibitTable(engine,3.95,-3.25,2.7,1.16);exhibitTable(engine,-3.95,-4.8,2.7,1.16);
+ const glass=()=>glassMaterial({color:0xc8e9f3,transmission:.83,roughness:.13,thickness:.10});
+ function movable(mesh,name,x,z){mesh.name=name;mesh.updateMatrixWorld(true);const b=new THREE.Box3().setFromObject(mesh);mesh.position.set(x,.8-b.min.y,z);mesh.castShadow=false;mesh.receiveShadow=true;engine.register(mesh,{draggable:true,rotatable:true,rotationStep:15,surface:'both',hoverHint:name,lightTransmission:.78});return mesh;}
+ function outlined(geometry,m){const o=new THREE.Mesh(geometry,m);const edges=new THREE.LineSegments(new THREE.EdgesGeometry(geometry,30),new THREE.LineBasicMaterial({color:0x8daab4,transparent:true,opacity:.52}));o.add(edges);return o;}
+ const tri=new THREE.Shape();tri.moveTo(-.15,-.105);tri.lineTo(.15,-.105);tri.lineTo(0,.155);tri.closePath();
+ const geom=new THREE.ExtrudeGeometry(tri,{depth:.26,bevelEnabled:false});geom.translate(0,0,-.13);movable(outlined(geom,glass()),'Glasprisma',-4.75,3.25);
+ const lens=(convex)=>{
+  const pts=[];const r=.165;for(let i=0;i<=32;i++){const u=i/32;pts.push(new THREE.Vector2(r*u,-(convex?.018+.048*(1-u*u):.015+.046*u*u)));}
+  for(let i=32;i>=0;i--){const u=i/32;pts.push(new THREE.Vector2(r*u,convex?.018+.048*(1-u*u):.015+.046*u*u));}
+  return new THREE.Mesh(new THREE.LatheGeometry(pts,64),glass());
+ };movable(lens(true),'Sammellinse',-3.95,3.25);movable(lens(false),'Zerstreuungslinse',-3.20,3.25);
+ const mirror=new THREE.Group();mirror.add(box(.34,.035,.26,material(0x29343b),0,.0175,0),box(.31,.006,.23,material(0xbfc8d0,{metalness:1,roughness:.08}),0,.038,0));movable(mirror,'Spiegel',3.05,-3.25);
+ const filterColors=[['Rot',0xff3030],['Grün',0x28d653],['Blau',0x315cff],['Gelb',0xffdc27],['Cyan',0x19dbe8],['Magenta',0xd93add]];
+ filterColors.forEach(([name,color],i)=>{const filter=new THREE.Group();const frame=material(0x3d454a,{roughness:.65});filter.add(box(.22,.02,.025,frame,0,.012,-.105),box(.22,.02,.025,frame,0,.012,.105),box(.025,.02,.19,frame,-.10,.012,0),box(.025,.02,.19,frame,.10,.012,0),box(.18,.008,.18,new THREE.MeshPhysicalMaterial({color,transparent:true,opacity:.58,roughness:.2,metalness:0}),0,.015,0));movable(filter,name+'filter',3.60+(i%3)*.48,-3.49+Math.floor(i/3)*.48);});
+ const rail=new THREE.Group(),black=material(0x313c44,{metalness:.6,roughness:.48});rail.add(box(1.52,.055,.24,black,0,.0275,0));for(const x of [-.58,.05,.60]){rail.add(box(.14,.045,.28,black,x,.078,0),box(.033,.24,.033,black,x,.218,0));}
+ const ring=new THREE.Mesh(new THREE.TorusGeometry(.12,.018,12,48),black);ring.rotation.y=Math.PI/2;ring.position.set(.05,.37,0);rail.add(ring);const disk=new THREE.Mesh(new THREE.CircleGeometry(.116,48),glass());disk.rotation.y=Math.PI/2;disk.position.copy(ring.position);rail.add(disk);
+ rail.add(box(.11,.17,.18,black,-.58,.37,0),box(.025,.24,.25,material(0xe2e1da,{roughness:.88}),.6,.37,0));movable(rail,'Optische Bank',-3.95,-4.8);
+}
+function installMuseum(engine){
+ museumExhibits(engine);let alive=true,ready=false,count=0;const controller=new AbortController();
+ // Der Import erfolgt nur in Level 0. Ein fehlender Addon-Download kann die
+ // anderen Labore nicht am Start hindern. Promise.allSettled hält die Zählung stabil.
+ async function build(){
+  try{
+   const {STLLoader}=await import('three/addons/loaders/STLLoader.js');if(!alive)return;
+   const loader=new STLLoader();
+   async function load(spec){
+    for(const filename of [spec.file,...(spec.aliases||[])]){
+     if(!alive)return null;
+     let geometry=null;
+     try{
+      // Verhindert, dass eine GitHub-404-HTML-Seite als ASCII-STL geparst wird.
+      const response=await fetch('./assets/'+encodeURIComponent(filename),{signal:controller.signal});if(!response.ok)continue;
+      const data=await response.arrayBuffer();if(!alive)return null;
+      const prefix=new TextDecoder().decode(data.slice(0,256));if(/^\s*<(?:!doctype|html)/i.test(prefix))continue;
+      geometry=loader.parse(data);return fitBustGeometry(geometry,spec);
+     }catch(error){geometry?.dispose();console.warn('Büste konnte nicht geladen werden:',filename,error);}
+    }
+    return null;
+   }
+   const specs=BUSTS_CONFIG.slice(0,12),result=await Promise.allSettled(specs.map(load));
+   for(let i=0;i<result.length;i++){
+    const r=result[i];if(r.status!=='fulfilled'||!r.value)continue;
+    if(!alive){r.value.dispose();continue;}
+    try{pedestal(engine,r.value,specs[i],count);count++;}catch(error){r.value.dispose();console.warn('Büste konnte nicht aufgestellt werden:',specs[i].name,error);}
+   }
+  }catch(error){console.warn('STLLoader nicht verfügbar:',error);}
+  finally{if(alive){ready=true;if(count===0)console.warn('Keine STL-Büsten geladen. Dateinamen in BUSTS_CONFIG und assets/ prüfen.');}}
+ }
+ void build();return {get ready(){return ready;},get count(){return count;},dispose(){alive=false;controller.abort();}};
+}
+
 /** Tutorial: alle Prüfungen laufen über den Zustand der echten 3D-Szene. */
 export function buildLevel(engine) {
+  engine.interactionReach=1.80;
+  const museum=installMuseum(engine);
+  engine.setCleanup(()=>museum.dispose());
   const tasks=[
     'Schaue dich in Ruhe mit der Maus um und bewege dich mit den Pfeiltasten nach vorn, hinten, links und rechts.',
     'Gehe auf die andere Seite des Tisches.',
@@ -20,10 +127,10 @@ export function buildLevel(engine) {
     'Drehe den Würfel so, dass die obere rote Seite nach unten zeigt (und Grün nach oben).',
     'Drehe den Würfel so, dass die blaue Seite nach oben zeigt.',
     'Schalte die Schreibtischlampe ein (klicke direkt auf den Schalter an der Lampe).',
-    'Drücke den Türöffner und gib den Code ein, der gross an der Wand steht. Gehe danach durch die offene Tür.'
+    'Wie viele Physiker-Büsten sind in diesem Ausstellungsraum aufgestellt? Gib die Anzahl am Türterminal ein und gehe durch die offene Tür.'
   ];
   const TARGET={x:.72,z:-.26};
-  const SIZE=.66, CODE='PRISMA';
+  const SIZE=.66;
   let step=0, side=1, rightTurns=0, lampOn=false;
   const advance=()=>{
     if(step>=7)return;
@@ -75,14 +182,17 @@ export function buildLevel(engine) {
   const sw=box(.18,.11,.18,switchMat,0,.165,-.14);sw.name='Lampenschalter';lamp.add(sw);
   function setLamp(on){lampOn=on;light.intensity=on?28:0;bulbMat.emissiveIntensity=on?3:0;switchMat.color.setHex(on?0x26c86a:0xb52d30);switchMat.emissive.setHex(on?0x20a75a:0x9a1616);}
   engine.register(sw,{interactive:true,onClick(){setLamp(!lampOn);if(step===6&&lampOn)advance();}});
-  // Wandbeschriftung (Textur in der Welt) und separates Türterminal.
-  const wallWord=makeTextPanel(CODE,5.8,1.25,'#15232d','#f5f5e9');wallWord.position.set(0,6.45,-8.36);engine.add(wallWord,{solid:false});
+  // Keine Lösung an der Wand: Es zählen ausschliesslich geladene STL-Büsten.
   const terminal=new THREE.Group();terminal.name='Türöffner';terminal.position.set(1.99,1.81,-8.18);
   terminal.add(box(.62,.82,.25,material(0x25343f,{metalness:.45})));
   const display=makeTextPanel('CODE',.49,.20,'#091e22','#8af5ce');display.position.set(0,.24,.131);terminal.add(display);
   for(let y=0;y<3;y++)for(let x=0;x<3;x++)terminal.add(box(.105,.09,.06,material(0x8b9fa5),-.15+x*.15,.06-y*.135,.15));
   terminal.add(box(.28,.085,.06,material(0x2cb986,{emissive:0x1b8d5a,emissiveIntensity:.45}),0,-.33,.15));
-  engine.register(terminal,{interactive:true,onClick(){if(step===7)engine.requestCode({title:'Türöffner · Optik-Labor',check:value=>value.trim().toUpperCase()===CODE});}});
+  engine.register(terminal,{interactive:true,hoverHint:'Türterminal',onClick(){
+    if(step!==7)return;
+    if(!museum.ready){engine.showInteractionNotice('Die Ausstellung wird noch geladen.');return;}
+    engine.requestCode({title:'Wie viele Physiker-Büsten sind in diesem Ausstellungsraum aufgestellt?',label:'Anzahl der Büsten',source:terminal,numeric:true,length:Math.max(1,String(museum.count).length),check:value=>/^\d+$/.test(value)&&Number(value)===museum.count});
+  }});
   const normal=(x,y,z)=>new THREE.Vector3(x,y,z).applyQuaternion(cube.getWorldQuaternion(new THREE.Quaternion()));
   engine.setTask(1,tasks[0]);
   engine.setUpdate(()=>{

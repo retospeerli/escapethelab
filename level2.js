@@ -1,6 +1,6 @@
 // Optik-Labor V5.10 – Level 2: Bauklötzestadt / Zentralprojektion.
 // Unabhängiges ES-Modul. Alle Masse in Metern; Y ist oben.
-import {THREE, TABLE, box, glassMaterial, createShadowSpotLight, createLabFlashlight} from './engine.js';
+import {THREE, TABLE, box, glassMaterial, createShadowSpotLight, createLabFlashlight} from './engine.js?v=5.32';
 import {installWallVideo} from './wall-video.js?v=5.28';
 
 export const INSTRUCTIONS = 'Baue die Schattenstadt nach. Untersuche die 24 geometrischen Körper auf den Nebentischen. Teste die Schatten mit den Prüflampen oder der tragbaren Taschenlampe. Taschenlampe: Linksklick zum Aufnehmen und Abstellen, Rechtsklick zum Schalten, Q/E, R/F, T/G zum Ausrichten. Schalte die Projektionslampe ein und stelle neun passende Körper auf die nummerierten Stellplätze. Beachte die unterschiedlichen Abstände zur Lichtquelle: Je näher ein Körper an der Lampe steht, desto grösser wird sein Schatten. Drehe Körper bei Bedarf mit Q/E, R/F oder T/G. Lies die neun aufgedruckten Ziffern in der Reihenfolge der Stellplätze 1 bis 9 ab. Der grüne Rahmen bestätigt die passende Geometrie bei eingeschalteter Hauptlampe. Nutze auch die Lehrtafeln und das Lernvideo.';

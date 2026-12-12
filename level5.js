@@ -4,7 +4,7 @@
 // und kein Levelwechsel hier. Das übernimmt index.html.
 // engine.completeLevel() entriegelt die Tür; der Spieler muss selbst hinauslaufen.
 // Für laufende Logik engine.setUpdate(fn), für eigene Listener und Ressourcen engine.setCleanup(fn).
-import {THREE, TABLE, box, glassMaterial} from './engine.js';
+import {THREE, TABLE, box, glassMaterial} from './engine.js?v=5.32';
 
 export const INSTRUCTIONS = "Erkunde die Gegenstände, beobachte ihre Eigenschaften und probiere verschiedene Anordnungen aus. Das aktuelle Test-Szenario lässt sich lösen, indem du den roten Würfel auf das grüne Zielfeld stellst.";
 

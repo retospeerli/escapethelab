@@ -1,5 +1,5 @@
 // Level 3 – Sonne, Erde und Mond. Eigenständiges Modul für V5.20.
-import {THREE,TABLE,EYE,box,glassMaterial,createRoomDimmer,createDarkLabFloorMaterial} from './engine.js?v=5.23';
+import {THREE,TABLE,EYE,box,glassMaterial,createRoomDimmer,createFloorMaterial,createMuseumWallMaterial} from './engine.js?v=5.32';
 import {installWallVideo} from './wall-video.js?v=5.28';
 export const INSTRUCTIONS='Erkunde das Planetarium. Beginne am beleuchteten Wandmonitor neben der Modellsteuerung. Lege die Jahreszeiten- und Monatskacheln in die Bodenfelder. Sortiere die Mondmodelle auf dem Wandtablar durch Aufnehmen und Tauschen; prüfe die Reihe am Knopf. Untersuche das grosse Himmelsmodell, den Finsternis-Experimentiertisch an der Westwand und den Mitfahr-Modus. Löse die Forschungsaufträge in deinem Tempo; die gesammelten vier Ziffern öffnen die Tür.';
 export const MEDIA=Object.freeze({videoSrc:'./assets/video3.mp4',videoTitle:'Sonnenstand Jahreszeiten: 04 Animation Erdbahn',sky:'./textures/milkyway.jpg',constellations:'./textures/constellations.jpg',earth:'./textures/earth_day.jpg',clouds:'./textures/earth_clouds.jpg',moon:'./textures/moon.jpg',moonBoard:'./assets/mondphasen.jpg'});
@@ -318,9 +318,9 @@ function createTextureSet(engine,active,onSkyReady){
 function buildDome(engine,sky){
  // Panoramakugel hinter allen Raumelementen; kein Schatten, kein Collider.
  const dome=new THREE.Mesh(new THREE.SphereGeometry(10.8,64,48),new THREE.MeshBasicMaterial({map:sky,side:THREE.BackSide,toneMapped:false,depthWrite:false}));dome.position.y=.05;dome.renderOrder=-100;dome.castShadow=dome.receiveShadow=false;dome.raycast=()=>{};engine.add(dome,{solid:false});
- const floor=box(11,.20,11,createDarkLabFloorMaterial(),0,-.1,0);floor.castShadow=false;floor.receiveShadow=true;engine.add(floor,{solid:false});
+ const floor=box(11,.20,11,createFloorMaterial('planetarium'),0,-.1,0);floor.castShadow=false;floor.receiveShadow=true;engine.add(floor,{solid:false});
  const brass=M(0x4a4540,{metalness:.35,roughness:.65,emissive:0x302718,emissiveIntensity:.18});
- const wood=M(0x252b33,{roughness:.85,emissive:0x151b26,emissiveIntensity:.25});
+ const wood=createMuseumWallMaterial(11,1);
  const add=(o)=>{o.castShadow=false;engine.add(o,{solid:false});};
  // Sichtbare, niedrige Brüstung markiert dieselbe Grenze wie die Spielerkollision.
  for(const x of [-5.45,5.45]){add(box(.14,1.0,11,wood,x,.5,0));add(box(.18,.055,11,brass,x,1.025,0));}

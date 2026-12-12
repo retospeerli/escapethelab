@@ -57,6 +57,61 @@ export function createDarkLabFloorMaterial(){
     roughness:.65,metalness:.1,emissive:0x000000});
 }
 
+
+export const FLOOR_TYPES=Object.freeze(['terrazzo','slate','linoleum','planetarium','epoxy','limestone']);
+function textureHash(x,y){let n=Math.imul(x+1,374761393)^Math.imul(y+1,668265263);n=Math.imul(n^(n>>>13),1274126177);return ((n^(n>>>16))>>>0)/4294967295;}
+function museumCanvas(paint,{heightMap=false,repeat=[1,1]}={}){
+ const canvas=document.createElement('canvas');canvas.width=canvas.height=512;
+ const c=canvas.getContext('2d'),im=c.createImageData(512,512),d=im.data;
+ for(let y=0;y<512;y++)for(let x=0;x<512;x++){
+  const color=paint(x,y,heightMap),i=(y*512+x)*4;
+  d[i]=color[0];d[i+1]=color[1];d[i+2]=color[2];d[i+3]=255;
+ }
+ c.putImageData(im,0,0);const t=new THREE.CanvasTexture(canvas);
+ t.colorSpace=heightMap?THREE.NoColorSpace:THREE.SRGBColorSpace;t.wrapS=t.wrapT=THREE.RepeatWrapping;t.repeat.set(...repeat);t.anisotropy=4;return t;
+}
+const grey=n=>[n,n,n];
+const grainAt=(x,y)=>textureHash(x,y)-.5;
+function stoneWave(x,y){const a=x*Math.PI/256,b=y*Math.PI/256;return Math.sin(3*a+Math.sin(2*b)*1.2)*.45+Math.cos(4*b-a)*.25+Math.sin(7*a+3*b)*.15;}
+export function createFloorTexture(type='epoxy',{heightMap=false}={}){
+ if(type==='epoxy')return createDarkLabFloorTexture({heightMap});
+ const settings={terrazzo:{base:[151,147,137],tile:512,repeat:8},slate:{base:[48,51,56],tile:256,repeat:9},linoleum:{base:[42,49,53],tile:512,repeat:8},planetarium:{base:[29,33,40],tile:256,repeat:7},limestone:{base:[181,172,151],tile:256,repeat:8}}[type];
+ if(!settings)throw new RangeError('Unbekannter Bodentyp: '+type);
+ return museumCanvas((x,y,h)=>{
+  const {base,tile}=settings,grain=grainAt(x,y),wave=stoneWave(x,y),edge=Math.min(x%tile,tile-x%tile,y%tile,tile-y%tile);
+  const grout=type!=='linoleum'&&edge<2,bevel=type==='linoleum'?1:THREE.MathUtils.smoothstep(edge,1,5);
+  let variation=grain*3+wave*(type==='slate'?12:type==='limestone'?9:4);
+  if(type==='terrazzo'){
+   // Reproduzierbare, nahtlos periodische kleine Steinaggregate (Voronoi).
+   let nearest=Infinity,seed=0;const cx=Math.floor(x/12),cy=Math.floor(y/12);
+   for(let j=-1;j<=1;j++)for(let i=-1;i<=1;i++){
+    const ix=cx+i,iy=cy+j,sx=((ix%43)+43)%43,sy=((iy%43)+43)%43;
+    const dx=x-(ix*12+textureHash(sx,sy)*11),dy=y-(iy*12+textureHash(sx+61,sy+27)*11),dist=dx*dx+dy*dy;
+    if(dist<nearest){nearest=dist;seed=textureHash(sx+19,sy+8);}
+   }
+   if(nearest<8+seed*17)variation+=(seed<.25?-59:seed<.55?35:seed<.78?-24:16);
+  }
+  if(type==='slate')variation+=Math.sin(x*.11+Math.sin(y*.045)*2)*2.5;
+  if(type==='limestone')variation+=Math.sin(x*.04+y*.065+wave*1.8)*2;
+  if(h)return grey(grout?38:55+bevel*165+grain*2+(type==='slate'?wave*12:0));
+  return grout?base.map(n=>n*.55):base.map(n=>n+variation-(1-bevel)*7);
+ },{heightMap,repeat:[settings.repeat,settings.repeat]});
+}
+export function createFloorMaterial(type='epoxy'){
+ if(type==='epoxy')return createDarkLabFloorMaterial();
+ const roughness={terrazzo:.34,slate:.83,linoleum:.74,planetarium:.82,limestone:.54}[type];
+ return mat(0xffffff,{map:createFloorTexture(type),bumpMap:createFloorTexture(type,{heightMap:true}),bumpScale:type==='slate'?.009:type==='terrazzo'?.0015:.003,roughness,metalness:0});
+}
+export function createMuseumWallMaterial(width=17,height=7.5){
+ const repeat=[Math.max(1,Math.round(width/1.65)),Math.max(1,height/3.75)];
+ function paint(x,y,h){const edge=Math.min(x,512-x),g=grainAt(x,y),w=stoneWave(x,y);if(h)return grey(edge<3?50:215+g*5+w*3);return edge<3?[45,46,48]:[104+g*7+w*5,103+g*7+w*5,100+g*7+w*5];}
+ return mat(0xffffff,{map:museumCanvas(paint,{repeat}),bumpMap:museumCanvas(paint,{heightMap:true,repeat}),bumpScale:.004,roughness:.86,metalness:0});
+}
+function createMuseumCeilingMaterial(){
+ const repeat=[12,12];function paint(x,y,h){const edge=Math.min(x%256,256-x%256,y%256,256-y%256),pore=x%9===4&&y%9===4,g=grainAt(x,y);return grey(h?(edge<4?40:pore?150:215):(edge<4?69:pore?139:175+g*5));}
+ return mat(0xffffff,{map:museumCanvas(paint,{repeat}),bumpMap:museumCanvas(paint,{heightMap:true,repeat}),bumpScale:.004,roughness:.92});
+}
+
 // Sichtbares Glas; optische Strahlenrechnung ist unabhängig von der Kollisionsphysik.
 export function glassMaterial({color=0xc4e7ee, transmission=.78, roughness=.12, ior=1.5, thickness=.12}={}) {
   return new THREE.MeshPhysicalMaterial({color, transmission:clamp(transmission,0,.98),
@@ -158,7 +213,7 @@ export function createRoomDimmer(scene,{exclude=[],ambient=.018}={}) {
     setDimmed(on){
       on=!!on;if(on===dark)return;
       if(on){
-        const lights=[];scene.traverse(o=>{if(o.isLight&&!protectedLights.has(o))lights.push(o);});
+        const lights=[];scene.traverse(o=>{if(o.isLight&&!protectedLights.has(o)&&!o.userData.independentUV)lights.push(o);});
         const activeAmbient=lights.filter(o=>o.isAmbientLight&&o.visible&&o.intensity>0);
         for(const light of lights){
           saved.set(light,light.intensity);
@@ -276,26 +331,36 @@ export class LabEngine {
   buildRoom() {
     const room=new THREE.Group(); this.scene.add(room);
     this.roomHalf=ROOM; this.doorShiftZ=0;
-    const wall=mat(0x66757e,{roughness:.9}), floor=createDarkLabFloorMaterial();
+    const floor=createFloorMaterial('terrazzo');
+    this.floorMaterials=new Map([['terrazzo',floor]]);
+    const wall=createMuseumWallMaterial(ROOM*2,CEILING), ceiling=createMuseumCeilingMaterial();
     const trim=mat(0x202a32,{metalness:.45,roughness:.5});
     const steel=mat(0x53626b,{metalness:.65,roughness:.38});
     const top=mat(0xabb8ba,{roughness:.55});
-    room.add(box(ROOM*2,.22,ROOM*2,floor,0,-.11,0));
-    room.add(box(ROOM*2,.18,ROOM*2,wall,0,CEILING+.09,0));
+    this.museumFloor=box(ROOM*2,.22,ROOM*2,floor,0,-.11,0);this.museumFloor.receiveShadow=true;room.add(this.museumFloor);
+    room.add(box(ROOM*2,.18,ROOM*2,ceiling,0,CEILING+.09,0));
     room.add(box(ROOM*2,CEILING,.22,wall,0,CEILING/2,ROOM));
     // Die Rückwand besitzt eine echte Öffnung; keine unsichtbare Wand in der Tür.
     const opening=DOOR_W+.30, wing=ROOM-opening/2, lintel=DOOR_H+.26;
-    for(const sign of [-1,1]) room.add(box(wing,CEILING,.22,wall,sign*(opening/2+wing/2),CEILING/2,-ROOM));
-    room.add(box(opening,CEILING-lintel,.22,wall,0,(CEILING+lintel)/2,-ROOM));
+    const wingMaterial=createMuseumWallMaterial(wing,CEILING);
+    for(const sign of [-1,1]) room.add(box(wing,CEILING,.22,wingMaterial,sign*(opening/2+wing/2),CEILING/2,-ROOM));
+    room.add(box(opening,CEILING-lintel,.22,createMuseumWallMaterial(opening,CEILING-lintel),0,(CEILING+lintel)/2,-ROOM));
     for (const x of [-ROOM,ROOM]) room.add(box(.22,CEILING,ROOM*2,wall,x,CEILING/2,0));
     // Die Fugen der Bodentextur ersetzen das bisherige helle Bodenraster.
     room.add(box(ROOM*2,.22,.10,trim,0,.11,ROOM-.16));
     for(const sign of [-1,1])room.add(box(wing,.22,.10,trim,sign*(opening/2+wing/2),.11,-ROOM+.16));
     for(const x of [-ROOM+.16,ROOM-.16]) room.add(box(.10,.22,ROOM*2,trim,x,.11,0));
     const lightMat=mat(0xe4faff,{emissive:0xc6f4ff,emissiveIntensity:1.3}); this.ceilingLightMaterial=lightMat;
-    for(const z of [-3,3]) {
-      room.add(box(4.7,.18,.45,trim,0,CEILING-.12,z));
-      room.add(box(4.4,.09,.30,lightMat,0,CEILING-.24,z));
+    for(const x of [-4.5,0,4.5])for(const z of [-4.5,0,4.5]) {
+      const frame=box(2.25,.035,1.15,trim,x,CEILING-.025,z);frame.castShadow=false;room.add(frame);
+      const pane=box(2.12,.016,1.02,lightMat,x,CEILING-.051,z);pane.castShadow=false;room.add(pane);
+    }
+    // Deckenvoute mit verdeckter Lichtkante, ohne zusätzliche Schatten-Lichtquellen.
+    for(const sign of [-1,1]){
+      for(const [w,d,x,z] of [[ROOM*2-.3,.16,0,sign*(ROOM-.32)],[.16,ROOM*2-.3,sign*(ROOM-.32),0]]){
+        const edge=box(w,.16,d,trim,x,CEILING-.18,z);edge.castShadow=false;room.add(edge);
+        const glow=box(w,.027,d,lightMat,x,CEILING-.083,z);glow.castShadow=false;room.add(glow);
+      }
     }
     this.roomShell=room.children.slice();
     // Arbeitstisch, inkl. vier massiver Beine und Unterzügen.
@@ -371,6 +436,9 @@ export class LabEngine {
   }
   setLevelNumber(number) {
     this.levelNumber=number;
+    const floorType=FLOOR_TYPES[number]||'epoxy';
+    if(!this.floorMaterials.has(floorType))this.floorMaterials.set(floorType,createFloorMaterial(floorType));
+    this.museumFloor.material=this.floorMaterials.get(floorType);
     this.sign.draw(number===0?'TUTORIAL':`LABOR ${number} / 5`);
     this.roomStatus.draw(number===0?'TUTORIAL':`LABOR ${String(number).padStart(2,'0')}`);
   }
@@ -395,15 +463,33 @@ export class LabEngine {
       }
     }
   }
-  requestCode({title='Türöffner',check,numeric=false,length=4,source=null}) {
+  requestCode({title='Türöffner',check,numeric=false,length=4,source=null,label=null}) {
     if(this.state!=='playing'||this.dialogOpen||(source&&!this.withinReach(source)))return;
     this.dialogOpen=true;this.releaseMouse();this.syncHUD();
-    this.onCode({title,numeric,length,submit:value=>{
+    this.onCode({title,numeric,length,label,submit:value=>{
       if(!this.dialogOpen||this.state!=='playing')return false;
       if((source&&!this.withinReach(source))||!check(value)){this.audio.play('error');return false;}
       this.dialogOpen=false;return this.completeLevel();
     },cancel:()=>{this.dialogOpen=false;this.syncHUD();this.captureMouse();}});
   }
+
+  showMuseumProfile(source,{name,dates,description}) {
+    if(this.state!=='playing'||this.dialogOpen||this.ride||!source||this.bounds(source).distanceToPoint(this.camera.position)>1.8)return;
+    if(this.museumProfile?.source===source){this.closeMuseumProfile();return;}
+    this.closeMuseumProfile();
+    const card=document.createElement('aside');card.setAttribute('aria-label',name);card.setAttribute('role','region');
+    Object.assign(card.style,{position:'fixed',zIndex:'20',right:'20px',top:'76px',width:'min(340px, 85vw)',padding:'18px',background:'rgba(22,31,39,.97)',color:'#f3f4f5',border:'1px solid #78848c',borderRadius:'9px',boxShadow:'0 8px 28px #0005',font:'15px system-ui',pointerEvents:'auto'});
+    const close=document.createElement('button');close.type='button';close.textContent='×';close.setAttribute('aria-label','Steckbrief schliessen');Object.assign(close.style,{float:'right',fontSize:'23px',lineHeight:'1',padding:'3px 7px',cursor:'pointer'});
+    const heading=document.createElement('h3');heading.textContent=name;heading.style.margin='0 28px 7px 0';
+    const years=document.createElement('div');years.textContent=dates;years.style.color='#b5c5ce';
+    const info=document.createElement('p');info.textContent=description;info.style.margin='12px 0 0';info.style.lineHeight='1.5';
+    card.append(close,heading,years,info);document.body.append(card);
+    close.addEventListener('click',()=>{this.closeMuseumProfile();this.captureMouse();});
+    this.museumProfile={source,card};this.releaseMouse();
+    // Nicht modal: Bewegung und Mausblick bleiben während des Lesens möglich.
+  }
+  closeMuseumProfile(){this.museumProfile?.card.remove();this.museumProfile=null;}
+  updateMuseumProfile(){const p=this.museumProfile;if(p&&(this.dialogOpen||this.ride||!p.source.parent||Math.hypot(this.camera.position.x-p.source.position.x,this.camera.position.z-p.source.position.z)>2.20))this.closeMuseumProfile();}
 
   // Optionaler Sperrhinweis für Level-Objekte. Keine dauerhafte Einblendung.
   showInteractionNotice(message) {
@@ -529,6 +615,8 @@ export class LabEngine {
   setUpdate(fn) { this.levelUpdate=fn; }
   setCleanup(fn) { this.levelCleanup=fn; }
   clearLevel() {
+    this.closeMuseumProfile();
+    this.sharedUV?.dispose?.();this.sharedUV=null;
     this.researchClose?.(false);
     this.interactionNoticeClose?.(false);
     this.leaveRide();this.rideTargets.clear();
@@ -793,12 +881,13 @@ export class LabEngine {
       e.preventDefault();this.carryDistance=clamp(this.carryDistance+Math.sign(e.deltaY)*.15,.65,this.interactionReach-.15);
     },{passive:false});
     window.addEventListener('keydown',e=>{
+      if(e.key==='Escape'&&this.museumProfile)this.closeMuseumProfile();
       if(this.ride&&(e.code==='Space'||e.code==='Escape'||e.key==='Escape')){e.preventDefault();if(!e.repeat)this.leaveRide();return;}
-      if(!this.canMove||!this.locked)return;
+      if(!this.canMove||(!this.locked&&!this.museumProfile))return;
       if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','KeyW','KeyA','KeyS','KeyD'].includes(e.code)){
         e.preventDefault();this.keys.add(e.code);return;
       }
-      if(this.state!=='playing'||this.ride)return;
+      if(this.state!=='playing'||this.ride||!this.locked)return;
       const rotations={KeyQ:'Q',KeyE:'E',KeyR:'R',KeyF:'F',KeyT:'T',KeyG:'G',Space:'E',ControlLeft:'F',ControlRight:'F'};
       if(rotations[e.code]){
         e.preventDefault();if(e.repeat)return;
@@ -1084,6 +1173,7 @@ export class LabEngine {
     this.syncHUD();this.captureMouse();
   }
   stop() {
+    this.closeMuseumProfile();
     this.researchClose?.(false);
     this.leaveRide();
     this.wallMedia?.powerOff();
@@ -1110,7 +1200,7 @@ export class LabEngine {
   frame(now) {
     const elapsed=Math.max(0,(now-this.lastFrame)/1000);
     const dt=clamp(elapsed,0,.05);this.lastFrame=now;
-    if(this.canMove&&this.locked){if(this.ride)this.moveRide(dt);else this.movePlayer(dt);}
+    if(this.canMove&&(this.locked||this.museumProfile)){if(this.ride)this.moveRide(dt);else this.movePlayer(dt);}
     if(this.state==='playing'||this.state==='escaping')this.updateRotations(elapsed);
     if(this.state==='playing'){
       if(this.locked&&!this.dialogOpen){this.moveHeld();this.updateCrosshair();}
@@ -1128,6 +1218,59 @@ export class LabEngine {
     if(this.state==='transitioning'&&now-this.transitionAt>=FADE_MS){this.state='won';this.onWin();}
     if(this.ride)this.updateRideCamera(); // nach der Modellbewegung, ohne Frame-Verzögerung
     this.syncOptics();
+    if(this.state==='playing'||this.state==='escaping'){this.updateMuseumProfile();this.sharedUV?.update();}
     this.renderer.render(this.scene,this.camera);
   }
+}
+
+
+// Gemeinsames UV-Experiment. Die violette SpotLight-Farbe ist nur ein sichtbarer
+// Stellvertreter für UV; Fluoreszenz wird als didaktische Emission simuliert.
+export function installRoomUV(engine,number){
+ if(number===4)return null; // vorhandene RGB/UV-Station und Widmung nicht duplizieren.
+ const planet=number===3, x=planet?1.91:5.90,z=planet?4.90:6.25,w=planet?.76:1.25,d=planet?.52:.82;
+ const root=new THREE.Group();root.name='UV-Experimentiertisch';root.position.set(x,0,z);
+ const steel=mat(0x49545c,{metalness:.45,roughness:.58});
+ root.add(box(w,.10,d,mat(0x82786b,{roughness:.74}),0,.75,0));
+ for(const a of [-w/2+.09,w/2-.09])for(const b of [-d/2+.09,d/2-.09])root.add(box(.065,.70,.065,steel,a,.35,b));
+ root.updateMatrixWorld(true);engine.addFurniture(root,new THREE.Box3().setFromObject(root));
+ const lamp=new THREE.Group();lamp.name='UV-Taschenlampe';lamp.position.set(x-w*.23,.878,z+.12);lamp.rotation.y=Math.PI;
+ const body=mat(0x41464e,{metalness:.55,roughness:.48}),dark=mat(0x292c34),lensMat=mat(0x3d3051,{emissive:0x7540ff,emissiveIntensity:0});
+ function tube(r,h,z,m){const mesh=new THREE.Mesh(new THREE.CylinderGeometry(r,r,h,32),m);mesh.rotation.x=Math.PI/2;mesh.position.z=z;mesh.castShadow=mesh.receiveShadow=true;lamp.add(mesh);}
+ tube(.055,.26,-.205,body);tube(.078,.075,-.0395,dark);tube(.060,.006,-.003,lensMat);
+ const beam=createShadowSpotLight(lamp,{color:0x7750ff,intensity:.65,distance:5,decay:1,angle:Math.PI/8,penumbra:.18,near:.04,far:5});beam.light.userData.independentUV=true;
+ let on=false;
+ engine.register(lamp,{draggable:true,rotatable:true,interactive:true,compoundCollider:true,rotationStep:15,hoverHint:'UV-Taschenlampe · Rechtsklick: schalten',onRightClick(){on=!on;beam.setOn(on);lensMat.emissiveIntensity=on?.55:0;}});engine.trackSpotLight(beam.light,null);
+ const sample=new THREE.Mesh(new THREE.IcosahedronGeometry(.105,1),mat(0xaaa9a3,{roughness:.75,metalness:0,emissive:0x65ff35,emissiveIntensity:0}));sample.name='Mineralprobe';sample.position.set(x+w*.24,.905,z-.07);sample.castShadow=sample.receiveShadow=true;engine.register(sample,{draggable:true,rotatable:true,surface:'both',hoverHint:'Mineralprobe'});
+ const c=document.createElement('canvas');c.width=1536;c.height=384;const ctx=c.getContext('2d');ctx.clearRect(0,0,c.width,c.height);ctx.fillStyle=ctx.strokeStyle='#fff';ctx.textAlign='center';ctx.textBaseline='middle';
+ const messages=['😊','Gruss an Carmen!','Gruss an Maria!','Gruss an Olivia!',null,'E = h · f'];
+ if(number===0){ // Gezeichnetes Smiley statt plattformabhängiger Emoji-Glyphe.
+  ctx.lineWidth=17;ctx.lineCap='round';ctx.beginPath();ctx.arc(768,192,130,0,Math.PI*2);ctx.stroke();for(const dx of [-48,48]){ctx.beginPath();ctx.arc(768+dx,153,14,0,Math.PI*2);ctx.fill();}ctx.beginPath();ctx.arc(768,186,71,.17,Math.PI-.17);ctx.stroke();
+ }else{ctx.font='600 152px system-ui';ctx.fillText(messages[number],768,192,1450);}
+ const tex=new THREE.CanvasTexture(c);tex.colorSpace=THREE.SRGBColorSpace;
+ const origin=v(),direction=v(0,0,1),uniforms={ink:{value:tex},lampOrigin:{value:origin},lampDirection:{value:direction},enabled:{value:0},blocked:{value:0}};
+ const ink=new THREE.Mesh(new THREE.PlaneGeometry(planet?1.80:2.50,planet?.45:.625),new THREE.ShaderMaterial({uniforms,transparent:true,depthWrite:false,toneMapped:false,
+ vertexShader:'varying vec2 vUv; varying vec3 vP; void main(){vUv=uv;vP=(modelMatrix*vec4(position,1.)).xyz;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+ fragmentShader:'uniform sampler2D ink; uniform vec3 lampOrigin,lampDirection; uniform float enabled,blocked; varying vec2 vUv; varying vec3 vP; void main(){vec3 d=vP-lampOrigin;float l=length(d);float cone=smoothstep(0.92388,0.95106,dot(normalize(d),lampDirection));float a=texture2D(ink,vUv).a*cone*(1.-smoothstep(4.,5.,l))*enabled*(1.-blocked);if(a<0.005)discard;gl_FragColor=vec4(0.45,1.,0.54,a);}' }));
+ // Freie Wandabschnitte, keine Lehrtafeln oder Video-Leinwände überdecken.
+ if(planet){ink.position.set(5.375,.58,.70);ink.rotation.y=-Math.PI/2;}
+ else {ink.position.set(5.0,1.65,8.378);ink.rotation.y=Math.PI;}
+ ink.raycast=()=>{};ink.visible=false;engine.add(ink,{solid:false});
+ const cone=new THREE.Mesh(new THREE.ConeGeometry(Math.tan(Math.PI/8)*5,5,48,1,true),new THREE.MeshBasicMaterial({color:0x7854ed,transparent:true,opacity:.012,side:THREE.DoubleSide,depthWrite:false,blending:THREE.AdditiveBlending,toneMapped:false}));cone.raycast=()=>{};cone.visible=false;engine.add(cone,{solid:false});
+ const ray=new THREE.Raycaster(),up=v(0,1,0);
+ function clearTo(p,target){const delta=p.clone().sub(origin),distance=delta.length();if(distance<.04)return true;ray.set(origin,delta.normalize());ray.near=.025;ray.far=Math.max(.025,distance-.025);
+  for(const h of ray.intersectObjects(engine.scene.children,true)){if(!h.object.isMesh)continue;let skip=false;for(let n=h.object;n;n=n.parent){if(!n.visible||n===lamp||n===cone||n===ink||n===target){skip=true;break;}}if(!skip&&h.object.material?.transparent!==true)return false;}return true;}
+ return {dispose(){tex.dispose();},update(){
+  // Ride-Visibility speichert und restauriert die Szenenobjekte selbst. Nicht
+  // während des Mitfahrens die versteckten Objekte wieder sichtbar schalten.
+  if(engine.ride)return;
+  ink.visible=on;cone.visible=on;uniforms.enabled.value=on?1:0;
+  if(!on){sample.material.emissiveIntensity=0;return;}
+  engine.scene.updateMatrixWorld(true);lamp.getWorldPosition(origin);direction.set(0,0,1).applyQuaternion(lamp.getWorldQuaternion(new THREE.Quaternion())).normalize();
+  cone.position.copy(origin).addScaledVector(direction,2.5);cone.quaternion.setFromUnitVectors(up,direction.clone().negate());
+  uniforms.blocked.value=clearTo(ink.position,ink)?0:1;
+  const p=sample.getWorldPosition(v()),delta=p.clone().sub(origin),dist=delta.length(),dot=dist>0?delta.dot(direction)/dist:1;
+  const strength=dist<5&&dot>Math.cos(Math.PI/8)&&clearTo(p,sample)?Math.min(1,Math.max(0,(dot-Math.cos(Math.PI/8))/.06))*(1-dist/5):0;
+  sample.material.emissiveIntensity=2.5*strength;
+ }};
 }
