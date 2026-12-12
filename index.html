@@ -122,9 +122,9 @@
 
   <section class="overlay" id="start" aria-labelledby="startTitle">
     <div class="panel start-panel">
-      <div class="tag">Forschungslabor · Tutorial + 5 Labore</div>
+      <div class="tag">Forschungslabor · Tutorial + 6 Labore</div>
       <h1 id="startTitle">Das verrückte<br>Optik-Labor</h1>
-      <p class="muted">Lerne zuerst die Steuerung im Tutorial. Danach warten fünf Forschungslabore auf dich. Beobachte, experimentiere und entdecke die Gesetzmässigkeiten des Lichts in deinem eigenen Tempo.</p>
+      <p class="muted">Lerne zuerst die Steuerung im Tutorial. Danach warten sechs Forschungslabore auf dich. Beobachte, experimentiere und entdecke die Gesetzmässigkeiten des Lichts in deinem eigenen Tempo.</p>
       <div class="forms">
         <form id="newForm" novalidate>
           <h2>Neues Spiel starten</h2>
@@ -215,7 +215,7 @@
       // Startsequenz (wichtig für Pointer Lock und Audio nach einem Benutzerklick).
       const [{normalizeName, validateName, codeForLevel, levelFromCode, LEVEL_COUNT},
              {LabEngine}, {levelModules,loadLevel}] = await Promise.all([
-        import('./crypto.js'), import('./engine.js?v=5.32'), import('./levels.js?v=5.33')
+        import('./crypto.js?v=5.36'), import('./engine.js?v=5.32'), import('./levels.js?v=5.36')
       ]);
       let player = '', level = 0, activeCode = null, activeQuiz = null, fadeRevision = 0, pendingBlack=false;
       const blackout=$('blackout');
@@ -223,12 +223,12 @@
       const engine = new LabEngine($('viewport'), {
         onWin: showSuccess,
         onExit: () => { $('reset').hidden=true; blackout.classList.add('black'); },
-        onTask: (step,text) => { $('taskBanner').hidden=step===null||level===3; $('taskStep').textContent=step===null?'':step==='exit'?'AUSGANG':step==='lab'?`LABOR ${level} · FORSCHUNG`:`TUTORIAL · ${step} / 8`; $('taskText').textContent=text; },
+        onTask: (step,text) => { $('taskBanner').hidden=step===null||level===3; $('taskStep').textContent=step===null?'':step==='exit'?'AUSGANG':step==='lab'?`LABOR ${level} · FORSCHUNG`:`TUTORIAL · ${step} / ${levelModules[0].TUTORIAL_STEPS}`; $('taskText').textContent=text; },
         onQuiz: openQuiz,
         onResearch: openResearch,
         onCode: request => { activeCode=request; $('codeTitle').textContent=request.title; $('doorCode').value=''; $('doorError').textContent=''; $('doorLabel').textContent=request.label || (request.numeric?`${request.length}-stelliger Zahlencode`:'Buchstabencode'); $('doorCode').maxLength=request.numeric?request.length:24; $('doorCode').inputMode=request.numeric?'numeric':'text'; $('doorCode').classList.toggle('numeric',!!request.numeric); $('doorCode').classList.toggle('longPin',!!request.numeric&&request.length>6); $('numberPad').hidden=!request.numeric; show('codeDialog'); $('doorCode').focus(); }
       });
-      // Level 3 startet auf der Wiki-Startseite; Level 4 direkt beim Thema Farben mischen.
+      // Alle Recherche-PCs verwenden dieselbe Oberfläche. Level 4 startet bei Farben mischen.
       const wikiBase='https://sites.google.com/view/licht-und-optik-wiki/';
       const wikiPages=Object.freeze([
         ['Startseite','startseite'],
@@ -322,9 +322,9 @@
         pendingBlack=fromBlack; player = name; level = number;
         $('instructionLevel').textContent = level===0?'Level 0 · Tutorial':`Labor ${level} von ${LEVEL_COUNT}`;
         $('rideInstruction').hidden=number!==3;
-        $('reachValue').textContent=(number===0||number===2||number===3||number===4)?'1,80':'2,40';
+        $('reachValue').textContent=(number===0||number===2||number===3||number===4||number===6)?'1,80':'2,40';
         $('instructionIntro').textContent=levelModules[number].INSTRUCTIONS ?? 'Erkunde das Labor und überprüfe deine Beobachtungen durch eigene Versuche.';
-        $('instructionLevel').textContent=number===3?'Labor 3 von 5 · Planetarium':number===4?'Labor 4 von 5 · Additive RGB-Farbmischung':$('instructionLevel').textContent;
+        $('instructionLevel').textContent=number===3?`Labor 3 von ${LEVEL_COUNT} · Planetarium`:number===4?`Labor 4 von ${LEVEL_COUNT} · Additive RGB-Farbmischung`:number===6?`Labor 6 von ${LEVEL_COUNT} · Camera obscura`:$('instructionLevel').textContent;
         show('instructions'); $('go').focus();
       }
       function startLevel(fromBlack=false) {
@@ -347,7 +347,7 @@
         const last = level === LEVEL_COUNT;
         $('successTag').textContent = level===0?'Tutorial geschafft':`Labor ${level} von ${LEVEL_COUNT} geschafft`;
         $('successTitle').textContent = last ? 'Du hast alle Labore geschafft!' : 'Du hast das Labor verlassen!';
-        $('successText').textContent = last ? 'Du hast alle fünf Forschungslabore erfolgreich erkundet.' : `Dein Zugangscode für Labor ${level + 1}:`;
+        $('successText').textContent = last ? 'Du hast alle sechs Forschungslabore erfolgreich erkundet.' : `Dein Zugangscode für Labor ${level + 1}:`;
         $('codeBlock').hidden = last;
         $('nextCode').textContent = last ? '' : codeForLevel(level + 1, player);
         $('codeHint').textContent = last ? '' : `Notiere: Labor ${level + 1}, Code und Spielername ${player}.`;

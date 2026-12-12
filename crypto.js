@@ -5,9 +5,10 @@ export const LEVEL_WORDS = Object.freeze({
   2: 'REFLEXION',
   3: 'SPEKTRUM',
   4: 'BRECHUNG',
-  5: 'PHOTONEN'
+  5: 'PHOTONEN',
+  6: 'LOCHKAMERA'
 });
-export const LEVEL_COUNT = 5;
+export const LEVEL_COUNT = 6;
 
 export function normalizeName(value) {
   return String(value ?? '').normalize('NFC')
@@ -48,7 +49,7 @@ export function codeForLevel(level, playerName) {
 export function levelFromCode(code, playerName) {
   const key = validateName(playerName);
   const input = String(code ?? '').trim().replace(/[a-z]/g, c => c.toUpperCase());
-  if (!/^[A-Z]{8,9}$/.test(input)) return null;
+  if (!/^[A-Z]{8,10}$/.test(input)) return null;
   const word = decrypt(input, key);
   return Number(Object.keys(LEVEL_WORDS).find(n => LEVEL_WORDS[n] === word)) || null;
 }

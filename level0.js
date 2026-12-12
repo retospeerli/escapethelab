@@ -26,7 +26,7 @@ export const BUSTS_CONFIG=Object.freeze([
  {name:'Max Planck',dates:'1858–1947',file:'max_planck.stl',aliases:['Max Planck.stl','Planck.stl','max-planck.stl'],up:'Z',yaw:0,description:'Planck führte bei der Erklärung der Wärmestrahlung Energiequanten ein. Daraus entwickelte sich die Quantenphysik.'},
  {name:'Werner Heisenberg',dates:'1901–1976',file:'werner_heisenberg.stl',aliases:[],up:'Z',yaw:0,description:'Heisenberg war einer der Begründer der Quantenmechanik. Seine Unschärferelation beschreibt grundlegende Grenzen bei der gleichzeitigen Bestimmung bestimmter physikalischer Grössen.'},
  {name:'Albert Einstein',dates:'1879–1955',file:'albert_einstein.stl',aliases:['Albert Einstein.stl','Einstein.stl','albert-einstein.stl'],up:'Z',yaw:0,description:'Einstein erklärte 1905 den photoelektrischen Effekt mit Lichtquanten. Damit begründete er einen wichtigen Teil der Quantenphysik.'},
- {name:'James Clerk Maxwell',dates:'1831–1879',file:'james_clerk_maxwell.stl',aliases:['James Clerk Maxwell.stl','Maxwell.stl','james-clerk-maxwell.stl'],up:'Z',yaw:0,description:'Maxwell zeigte theoretisch, dass Licht eine elektromagnetische Welle ist. Seine Gleichungen verbinden Elektrizität, Magnetismus und Optik.'}
+ {name:'Alhazen (Ibn al-Haytham)',dates:'um 965–1040',file:'alhazen.stl',aliases:[],up:'Z',yaw:0,description:'Alhazen untersuchte die geradlinige Lichtausbreitung und die Camera obscura. Er erklärte das Sehen durch Licht, das von Gegenständen ins Auge gelangt.'}
 ]);
 export function fitBustGeometry(geometry,{up='Z',height=.56}={}){
  const p=geometry.getAttribute('position');if(!p||p.count<3)throw new Error('Leere STL-Geometrie');
@@ -120,7 +120,8 @@ function installMuseum(engine){
 }
 
 /** Tutorial: alle Prüfungen laufen über den Zustand der echten 3D-Szene. */
-export function buildLevel(engine) {
+export const TUTORIAL_STEPS=9;
+export function buildLevel(engine,researchState={opened:false}) {
   engine.interactionReach=1.80;
   const museum=installMuseum(engine);
   engine.setCleanup(()=>museum.dispose());
@@ -132,13 +133,14 @@ export function buildLevel(engine) {
     'Drehe den Würfel so, dass die obere rote Seite nach unten zeigt (und Grün nach oben).',
     'Drehe den Würfel so, dass die blaue Seite nach oben zeigt.',
     'Schalte die Schreibtischlampe ein (klicke direkt auf den Schalter an der Lampe).',
+    'Starte den Recherche-PC: Klicke auf den Computer am hinteren Labortisch. Schliesse das Recherchefenster anschliessend wieder.',
     'Wie viele Physiker-Büsten sind in diesem Ausstellungsraum aufgestellt? Gib die Anzahl am Türterminal ein und gehe durch die offene Tür.'
   ];
   const TARGET={x:.72,z:-.26};
   const SIZE=.66;
   let step=0, side=1, rightTurns=0, lampOn=false;
   const advance=()=>{
-    if(step>=7)return;
+    if(step>=tasks.length-1)return;
     step++;
     if(step===1)side=engine.camera.position.z < -TABLE.z ? -1 : 1;
     if(step===3)rightTurns=0;
@@ -194,7 +196,7 @@ export function buildLevel(engine) {
   for(let y=0;y<3;y++)for(let x=0;x<3;x++)terminal.add(box(.105,.09,.06,material(0x8b9fa5),-.15+x*.15,.06-y*.135,.15));
   terminal.add(box(.28,.085,.06,material(0x2cb986,{emissive:0x1b8d5a,emissiveIntensity:.45}),0,-.33,.15));
   engine.register(terminal,{interactive:true,hoverHint:'Türterminal',onClick(){
-    if(step!==7)return;
+    if(step!==tasks.length-1)return;
     if(!museum.ready){engine.showInteractionNotice('Die Ausstellung wird noch geladen.');return;}
     engine.requestCode({title:'Wie viele Physiker-Büsten sind in diesem Ausstellungsraum aufgestellt?',label:'Anzahl der Büsten',source:terminal,numeric:true,length:Math.max(1,String(museum.count).length),check:value=>/^\d+$/.test(value)&&Number(value)===museum.count});
   }});
@@ -205,6 +207,7 @@ export function buildLevel(engine) {
     else if(step===1&&engine.camera.position.z*side<-(TABLE.z+.42))advance();
     else if(step===4&&!engine.isRotating(cube)&&!engine.falling.has(cube)&&normal(0,1,0).y<-.999&&normal(0,-1,0).y>.999)advance();
     else if(step===5&&!engine.isRotating(cube)&&!engine.falling.has(cube)&&normal(-1,0,0).y>.999)advance();
+    else if(step===7&&researchState.opened)advance();
   });
 }
 
