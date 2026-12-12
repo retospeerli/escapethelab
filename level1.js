@@ -2,7 +2,7 @@
 // Eigenständiges Modul für V5.7. Keine Codebilder: alle Schatten entstehen
 // durch tatsächliche, perspektivisch konstruierte 3D-Körper und SpotLights.
 import {THREE,TABLE,REACH,box,glassMaterial} from './engine.js';
-import {installWallVideo} from './wall-video.js';
+import {installWallVideo} from './wall-video.js?v=5.28';
 
 export const INSTRUCTIONS = "Untersuche, wie sich Schatten verändern, wenn du die Lichtquelle verschiebst oder die Skulpturen drehst. Finde vier Schattenziffern: Station A liefert die ersten zwei, Station B die letzten zwei. Nimm die Lampe per Linksklick auf und setze sie mit einem zweiten Klick ab. Schalte das Licht per Rechtsklick ein oder aus. Stelle den Standfuss genau in den Ring (er wird grün, wenn die Position stimmt). Schalte die Lampe ein und richte den Lichtkegel auf die Mitte der Projektionsfläche. Drehe danach die Skulpturen. Licht breitet sich in einem homogenen Medium geradlinig aus: Die Schatten liegen auf der Verlängerung der Strahlen vom Lichtaustritt durch die Metallstücke. Mit Q/E, R/F und T/G richtest du den Lampenkopf in 15°-Schritten aus; die Skulpturen drehen sich in 90°-Schritten. Vergleiche auch die anderen Stationen: Nicht jeder Schatten enthält einen Code. An den Wänden findest du zwei Lehrtafeln zu Schattenraum, Kernschatten und Halbschatten. Schalte den Beamer am Wandschalter ein, klicke auf die Leinwand, um das Lernvideo zu starten. Klicke erneut, um es zu pausieren oder fortzusetzen.";
 const V=(x=0,y=0,z=0)=>new THREE.Vector3(x,y,z);
