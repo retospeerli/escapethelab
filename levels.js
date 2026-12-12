@@ -1,6 +1,6 @@
 // Zentrale Registrierung; weiterhin genau eine Quelldatei pro Level.
 import {installRoomUV} from './engine.js?v=5.32';
-import * as level0 from './level0.js?v=5.32';
+import * as level0 from './level0.js?v=5.33';
 import * as level1 from './level1.js?v=5.32';
 import * as level2 from './level2.js?v=5.32';
 import * as level3 from './level3.js?v=5.32';
