@@ -329,6 +329,7 @@ function buildDome(engine,sky){
  // Dezent bronzefarbene Gewölberippen über der Panoramakuppel.
  for(let i=0;i<12;i++){const a=i*TAU/12,pts=Array.from({length:49},(_,j)=>{const t=j*PI/2/48;return V(10.72*Math.cos(t)*Math.cos(a),10.72*Math.sin(t),10.72*Math.cos(t)*Math.sin(a));});engine.add(line(pts,0x6a6056,.25),{solid:false});}
  for(const x of [-5.35,5.35])for(const z of [-5.35,5.35])add(box(.17,3.85,.17,brass,x,1.925,z));
+ return dome;
 }
 // Physische Lernstationen: Schilder und Modelle werden wirklich getragen und
 // an im Raum befindlichen Halterungen befestigt. Keine virtuelle Zuordnungsliste.
@@ -598,6 +599,25 @@ function installEclipseStation(engine,maps){
  return {lamp,bodyRoots:[smallSun,smallEarth,smallMoon],setBright(value){bright=value;sync();},update(dt){spinAngle=wrap(spinAngle+dt*earthRotationSpeed);if(running){elapsed=Math.min(P.duration,elapsed+dt);angle=centerAngle()-P.halfSweep+moonOrbitSpeed*elapsed;if(elapsed>=P.duration)running=false;}sync();},dispose(){lamp.dispose();}};
 }
 
+// Mitfahrmodus: nur das astronomische Modell bleibt sichtbar.
+// Ganze Teilbäume ausblenden, damit auch animierte Einrichtungsobjekte
+// (z.B. Video, Modellsonne und Randstrahlen am Tisch) unsichtbar bleiben.
+function createRideVisibility(scene,keep,hide){
+ const saved=new Map();
+ const retained=new Set(keep),ancestors=new Set();
+ for(const object of retained)for(let p=object.parent;p;p=p.parent)ancestors.add(p);
+ function suppress(object){if(!saved.has(object))saved.set(object,object.visible);object.visible=false;}
+ function visit(object){
+  if(retained.has(object))return;
+  if(ancestors.has(object)){for(const child of object.children)visit(child);}
+  else suppress(object);
+ }
+ return {
+  enter(){if(saved.size)return;for(const child of scene.children)visit(child);for(const object of hide)suppress(object);},
+  leave(){for(const [object,visible] of saved)object.visible=visible;saved.clear();}
+ };
+}
+
 export function buildLevel(engine){
  // Materialien gehören ausschliesslich zu dieser Level-Instanz.
  const terminatorMaterials = [];
@@ -611,7 +631,7 @@ export function buildLevel(engine){
  const skyNotice=put(engine,textPanel(2.85,.18,'STERNENHIMMEL · SCHEMATISCHER FALLBACK'),0,3.4,5.30,PI);
  const maps=createTextureSet(engine,()=>alive,()=>skyNotice.refresh('STERNENHIMMEL · LOKALE PANORAMAKARTE'));
  const earthMap=maps.earth;
- buildDome(engine,maps.sky);
+ const dome=buildDome(engine,maps.sky);
  const center=V(0,MODEL.height,0),{sun}=createSun(MODEL.sunRadius);sun.position.copy(center);engine.add(sun,{solid:false});
  sunlight=new THREE.PointLight(0xffffff,4.0,0,.5);sunlight.position.copy(center);sunlight.castShadow=true;sunlight.shadow.mapSize.set(2048,2048);sunlight.shadow.camera.near=.5;sunlight.shadow.camera.far=10;sunlight.shadow.camera.updateProjectionMatrix();sunlight.shadow.bias=-.0005;sunlight.shadow.normalBias=0;engine.add(sunlight,{solid:false});
  const mainEarthPos=V(),mainMoonPos=V();
@@ -619,7 +639,10 @@ export function buildLevel(engine){
  const clouds=sphere(MODEL.earthRadius+.003,astronomyMaterial(null,{sun:center,blocker:mainMoonPos,blockerRadius:MODEL.moonRadius,earth:true,alphaMap:maps.clouds,transparent:true,opacity:.35}));clouds.castShadow=false;clouds.receiveShadow=true;terminatorMaterials.push(clouds.material);axis.add(clouds);
  const pole=line([V(0,-.26,0),V(0,.26,0)],0x7fe6e0,1),eq=line(Array.from({length:129},(_,i)=>V((MODEL.earthRadius+.005)*Math.cos(i*TAU/128),0,(MODEL.earthRadius+.005)*Math.sin(i*TAU/128))),0xffdc81,.8);axis.add(pole,eq);const north=sphere(.011,new THREE.MeshBasicMaterial({color:0x63eee0}));north.position.y=.26;axis.add(north);engine.add(earth,{solid:false});
  const moon=new THREE.Group(),moonBall=moonSphere(MODEL.moonRadius,astronomyMaterial(maps.moon,{sun:center,blocker:mainEarthPos,blockerRadius:MODEL.earthRadius,bumpMap:maps.bump,bumpScale:.0018}));moonBall.castShadow=moonBall.receiveShadow=true;terminatorMaterials.push(moonBall.material);moon.add(moonBall);const dot=sphere(.004,new THREE.MeshBasicMaterial({color:0x79dcd8}));dot.position.z=MODEL.moonRadius+.001;moon.add(dot);engine.add(moon,{solid:false});
- engine.registerRideTarget(earth,{anchor:spin,radius:MODEL.earthRadius,name:'Erde',reach:2.20,eye:.008,latitude:.5,longitude:0,heading:-PI/2,horizon:'earth',onEnter:()=>{observing=true;pole.visible=eq.visible=north.visible=false;updateModel();},onLeave:()=>{observing=false;pole.visible=eq.visible=north.visible=true;updateModel();}});
+ const rideVisibility=createRideVisibility(engine.scene,[dome,sun,earth,moon,sunlight],[pole,eq,north,dot]);
+ function beginObservation(){observing=true;rideVisibility.enter();updateModel();}
+ function endObservation(){observing=false;rideVisibility.leave();updateModel();}
+ engine.registerRideTarget(earth,{anchor:spin,radius:MODEL.earthRadius,name:'Erde',reach:2.20,eye:.008,latitude:.5,longitude:0,heading:-PI/2,horizon:'earth',onEnter:beginObservation,onLeave:endObservation});
  // Apollo 11: 0.67° N, 23.47° E; +Z zeigt vom Mondmittelpunkt zur Erde.
  const apolloLatitude=.67,apolloLongitude=23.47,apolloEye=.008;
  const lat=apolloLatitude*RAD,lon=apolloLongitude*RAD;
@@ -629,7 +652,7 @@ export function buildLevel(engine){
  const apolloEarthDir=V(0,0,MODEL.moonOrbit).addScaledVector(apolloUp,-(MODEL.moonRadius+apolloEye)).normalize();
  const apolloHeading=Math.atan2(-apolloEarthDir.dot(apolloEast),apolloEarthDir.dot(apolloNorth));
  const apolloPitch=Math.asin(THREE.MathUtils.clamp(apolloEarthDir.dot(apolloUp),-1,1));
- engine.registerRideTarget(moon,{anchor:moon,radius:MODEL.moonRadius,name:'Mond',reach:2.20,eye:apolloEye,latitude:apolloLatitude,longitude:apolloLongitude,heading:apolloHeading,initialPitch:apolloPitch,horizon:'moon',onEnter:()=>{observing=true;dot.visible=false;updateModel();},onLeave:()=>{observing=false;dot.visible=true;updateModel();}});
+ engine.registerRideTarget(moon,{anchor:moon,radius:MODEL.moonRadius,name:'Mond',reach:2.20,eye:apolloEye,latitude:apolloLatitude,longitude:apolloLongitude,heading:apolloHeading,initialPitch:apolloPitch,horizon:'moon',onEnter:beginObservation,onLeave:endObservation});
  // Ekliptik und Mondbahn in ihrer tatsächlichen gemeinsamen 3D-Referenzebene.
  const earthOrbit=line(Array.from({length:241},(_,i)=>earthPosition(i*TAU/240)),0x63aeb7,.52);engine.add(earthOrbit,{solid:false});
  const floorOrbit=line(Array.from({length:241},(_,i)=>{const p=earthPosition(i*TAU/240);p.y=.012;return p;}),0x447880,.48);engine.add(floorOrbit,{solid:false});
