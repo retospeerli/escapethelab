@@ -214,9 +214,9 @@
       // Startsequenz (wichtig für Pointer Lock und Audio nach einem Benutzerklick).
       const [{normalizeName, validateName, codeForLevel, levelFromCode, LEVEL_COUNT},
              {LabEngine}, ...levelModules] = await Promise.all([
-        import('./crypto.js'), import('./engine.js?v=5.23'),
+        import('./crypto.js'), import('./engine.js?v=5.26'),
         import('./level0.js'), import('./level1.js'), import('./level2.js'),
-        import('./level3.js?v=5.23'), import('./level4.js'), import('./level5.js')
+        import('./level3.js?v=5.23'), import('./level4.js?v=5.26'), import('./level5.js')
       ]);
       const LEVEL_BUILDERS = Object.freeze(levelModules.map((module, number) => {
         if (typeof module.buildLevel !== 'function') {
@@ -243,13 +243,14 @@
         onResearch: openResearch,
         onCode: request => { activeCode=request; $('codeTitle').textContent=request.title; $('doorCode').value=''; $('doorError').textContent=''; $('doorLabel').textContent=request.numeric?`${request.length}-stelliger Zahlencode`:'Buchstabencode'; $('doorCode').maxLength=request.numeric?request.length:24; $('doorCode').inputMode=request.numeric?'numeric':'text'; $('doorCode').classList.toggle('numeric',!!request.numeric); $('doorCode').classList.toggle('longPin',!!request.numeric&&request.length>6); $('numberPad').hidden=!request.numeric; show('codeDialog'); $('doorCode').focus(); }
       });
-      // Der Browser startet bei jedem Öffnen auf der Wiki-Startseite.
+      // Level 3 startet auf der Wiki-Startseite; Level 4 direkt beim Thema Farben mischen.
       const wikiBase='https://sites.google.com/view/licht-und-optik-wiki/';
       const wikiPages=Object.freeze([
         ['Startseite','startseite'],
         ['Lichtquellen','lichtquellen'],
         ['Strahlenmodell','lichtmodelle/das-strahlenmodell'],
-        ['Wellenmodell & Farben','lichtmodelle/das-wellenmodell']
+        ['Wellenmodell & Farben','lichtmodelle/das-wellenmodell'],
+        ['Farben mischen','lichtmodelle/das-wellenmodell/farben-mischen']
       ]);
       let wikiIndex=0,researchSession=null;
       const researchBrowser=$('researchBrowser'),researchFrame=$('researchFrame');
@@ -266,7 +267,11 @@
       }
       function openResearch(request){
         researchSession=request;
-        try{researchBrowser.showModal();navigateWiki(0);$('researchClose').focus();}
+        try{
+          const initial=wikiPages.findIndex(([,path])=>path===request.page);
+          wikiButtons[4].hidden=initial!==4;
+          researchBrowser.showModal();navigateWiki(Math.max(0,initial));$('researchClose').focus();
+        }
         catch(error){researchSession=null;if(researchBrowser.open)researchBrowser.close();researchFrame.src='about:blank';throw error;}
         return ()=>{
           researchSession=null;
@@ -332,9 +337,9 @@
         pendingBlack=fromBlack; player = name; level = number;
         $('instructionLevel').textContent = level===0?'Level 0 · Tutorial':`Labor ${level} von ${LEVEL_COUNT}`;
         $('rideInstruction').hidden=number!==3;
-        $('reachValue').textContent=(number===2||number===3)?'1,80':'2,40';
+        $('reachValue').textContent=(number===2||number===3||number===4)?'1,80':'2,40';
         $('instructionIntro').textContent=levelModules[number].INSTRUCTIONS ?? 'Erkunde das Labor und überprüfe deine Beobachtungen durch eigene Versuche.';
-        $('instructionLevel').textContent=number===3?'Labor 3 von 5 · Planetarium':$('instructionLevel').textContent;
+        $('instructionLevel').textContent=number===3?'Labor 3 von 5 · Planetarium':number===4?'Labor 4 von 5 · Additive RGB-Farbmischung':$('instructionLevel').textContent;
         show('instructions'); $('go').focus();
       }
       function startLevel(fromBlack=false) {

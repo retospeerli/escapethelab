@@ -423,7 +423,7 @@ export class LabEngine {
 
   // Recherche-PC: hält die Laborsteuerung an und gibt die Maus frei.
   // Die UI liefert eine Aufräumfunktion zurück (auch für Neustart/Levelwechsel).
-  requestResearch(source) {
+  requestResearch(source,{page=null}={}) {
     if(this.state!=='playing'||this.dialogOpen||this.held||this.ride||!source||!this.withinReach(source))return false;
     this.dialogOpen=true;this.releaseMouse();this.syncHUD();
     let dismiss=null;
@@ -437,7 +437,7 @@ export class LabEngine {
     };
     this.researchClose=close;
     try{
-      dismiss=this.onResearch({close});
+      dismiss=this.onResearch({close,page});
       if(typeof dismiss!=='function'){close(false);return false;}
       return true;
     }catch(error){close(false);console.error(error);return false;}
