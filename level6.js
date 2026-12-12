@@ -2,7 +2,7 @@
 import {THREE,box,EYE} from './engine.js?v=5.32';
 export const INSTRUCTIONS='Betritt die Lochkamera, schliesse die Tür und beobachte das Bild. Schalte die Lichtstrahlen ein und vergleiche das Original mit dem Bild auf dem Schirm. Verlasse die Kamera und schliesse das Experiment ab.';
 export const CAMERA6=Object.freeze({x:3.70,y:1.85,objectZ:-8.36,holeZ:-3.65,imageZ:1.05,width:4.05,height:2.70,halfWidth:2.35,roomHeight:3.70,aperture:.035});
-export const PHOTOS=Object.freeze(['./assets/camera6_1.jpg','./assets/camera6_2.jpg','./assets/camera6_3.jpg']);
+export const photoURL=n=>`./assets/camera6_${n}.jpg`;
 export function projectPoint(point,hole,imageZ){
  const t=(imageZ-hole.z)/(hole.z-point.z);
  if(!Number.isFinite(t)||t<=0)throw new RangeError('Objekt und Bild müssen auf gegenüberliegenden Seiten des Lochs liegen.');
@@ -53,10 +53,12 @@ export function buildLevel(engine){
   decor(C.width+.16,.07,.055,C.x,C.y+s*(C.height/2+.035),C.objectZ-.014);
   decor(.07,C.height,.055,C.x+s*(C.width/2+.035),C.y,C.objectZ-.014);
  }
- // Drei lokale Fotos; derselbe Texture-Index an beiden Bildflächen.
- const loader=new THREE.TextureLoader(),textures=PHOTOS.map(url=>{const t=loader.load(url);t.colorSpace=THREE.SRGBColorSpace;return t;});
- let photo=0,slideTime=0,open=false,travel=0,raysOn=false,observed=false;
- function setPhoto(i){photo=(i+textures.length)%textures.length;originalMat.map=screenMat.map=textures[photo];originalMat.needsUpdate=screenMat.needsUpdate=true;slideTime=0;}setPhoto(0);
+ // Fortlaufende Fotos: erste fehlende oder nicht lesbare Datei beendet die Liste.
+ // Erste Aufnahme sofort anzeigen; ein laufender Ladevorgang verhindert keine Bedienung.
+ const loader=new THREE.TextureLoader(),textures=[];let alive=true,photo=0,slideTime=0,open=false,travel=0,raysOn=false,observed=false;
+ function setPhoto(i){if(!textures.length)return;photo=(i+textures.length)%textures.length;originalMat.map=screenMat.map=textures[photo];originalMat.needsUpdate=screenMat.needsUpdate=true;slideTime=0;}
+ function loadNext(n){if(!alive)return;let pending;pending=loader.load(photoURL(n),tex=>{if(!alive){tex.dispose();return;}tex.colorSpace=THREE.SRGBColorSpace;textures.push(tex);if(textures.length===1)setPhoto(0);loadNext(n+1);},undefined,()=>{pending?.dispose();});}
+ loadNext(1);
  const slider=new THREE.Group();slider.name='Kameratür';slider.position.set(left-.09,0,doorCenter);root.add(slider);
  slider.add(box(.08,2.46,doorW,doorMat,0,1.23,0));
  for(const side of [-1,1])slider.add(box(.095,.075,.26,frame,side*.06,1.15,.42));
@@ -93,13 +95,13 @@ export function buildLevel(engine){
  });
  const lights=[engine.ambientLight,engine.mainLight,engine.fillLight],saved=lights.map(l=>l.intensity);let dim=false;
  function setDim(on){if(on===dim)return;dim=on;lights.forEach((l,i)=>{l.intensity=on?(i===0?.025:0):saved[i];});}
- engine.setCleanup(()=>{setDim(false);textures.forEach(t=>t.dispose());});
+ engine.setCleanup(()=>{alive=false;setDim(false);textures.forEach(t=>t.dispose());});
  engine.setUpdate(dt=>{
   const target=open?1:0;if(!open&&travel>.001&&nearDoor())open=true;
   const goal=open?1:target;travel=THREE.MathUtils.clamp(travel+Math.sign(goal-travel)*Math.min(Math.abs(goal-travel),dt*1.7),0,1);syncDoor();
   const closed=travel<.001&&!open;setDim(inside()&&closed);
   screenMat.color.setScalar(closed?.66:.36); // didaktische Helligkeit, kein radiometrisches Modell
   if(inside()&&closed&&raysOn)observed=true;
-  slideTime+=dt;if(slideTime>=9)setPhoto(photo+1);
+  if(textures.length){slideTime+=dt;if(slideTime>=9)setPhoto(photo+1);}
  });
 }
