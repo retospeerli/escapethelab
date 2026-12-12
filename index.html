@@ -215,8 +215,8 @@
       const [{normalizeName, validateName, codeForLevel, levelFromCode, LEVEL_COUNT},
              {LabEngine}, ...levelModules] = await Promise.all([
         import('./crypto.js'), import('./engine.js?v=5.26'),
-        import('./level0.js'), import('./level1.js'), import('./level2.js'),
-        import('./level3.js?v=5.23'), import('./level4.js?v=5.27'), import('./level5.js')
+        import('./level0.js'), import('./level1.js?v=5.28'), import('./level2.js?v=5.28'),
+        import('./level3.js?v=5.28'), import('./level4.js?v=5.29'), import('./level5.js')
       ]);
       const LEVEL_BUILDERS = Object.freeze(levelModules.map((module, number) => {
         if (typeof module.buildLevel !== 'function') {

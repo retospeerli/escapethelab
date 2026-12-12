@@ -1,10 +1,10 @@
 // Optik-Labor – Level 4: Additive RGB-Farbmischung.
 // Eigenständiges ES-Modul; der bestehende Level-Loader und Türübergang bleiben erhalten.
 import {THREE, TABLE, box} from './engine.js';
-import {installWallVideo} from './wall-video.js?v=5.27';
-import {installExperiments} from './level4-experiments.js?v=5.27';
+import {installWallVideo} from './wall-video.js?v=5.28';
+import {installExperiments} from './level4-experiments.js?v=5.29';
 
-export const INSTRUCTIONS = 'Mische Licht am RGB-Projektor und bestimme die vier Zielfarben. Ergänze die drei Komplementärfarben zu Weiss. Prüfe beide Tafeln. Untersuche auch das Prisma und die Wirkung farbigen Lichts auf Gegenstände.';
+export const INSTRUCTIONS = 'Löse die vier Stationen: Prisma, Reflexion und Absorption, RGB-Farbmischung und Komplementärfarben. Lies die vier Ziffern ab und öffne das Türterminal.';
 export const MEDIA = Object.freeze({videoSrc:'./assets/video4.mp4',videoTitle:'ADDITIVE RGB-FARBMISCHUNG',wikiPage:'lichtmodelle/das-wellenmodell/farben-mischen'});
 export const RGB_VALUES = Object.freeze([0,128,255]);
 const CHANNELS = ['Rot','Grün','Blau'];
@@ -119,12 +119,14 @@ function buildProjector(engine,projection){
  }
  sync();
 }
-function buildCodeBoard(engine,targets,onSolved){
+function buildCodeBoard(engine,targets,digit,onSolved){
  const board=new THREE.Group();board.position.set(2.87,1.60,SCREEN_Z);board.name='Code-Tafel';
  const border=M(0x425460,{emissive:0x17242a,emissiveIntensity:.20}),back=M(0x222d36);
+ face(board,.18,.12,"3",-1.10,-.48,.043,{size:.75});
  board.add(box(2.59,1.47,.05,border,0,0,-.014),box(2.47,1.35,.04,back,0,0,.006));
  engine.add(board,{solid:false});
  const entries=targets.map(()=>[0,0,0]);let solved=false;
+ const reward=face(board,.20,.18,String(digit),1.03,-.48,.045,{bg:"#12382b",fg:"#b7ffda",size:.82});reward.mesh.visible=false;
  targets.forEach((levels,i)=>{
   const x=(i-1.5)*.60;
   face(board,.15,.10,String(i+1),x,.54,.033,{size:.67});
@@ -145,7 +147,7 @@ function buildCodeBoard(engine,targets,onSolved){
   if(solved)return;
   if(!matchesTargets(targets,entries)){engine.audio.play('error');engine.showInteractionNotice('Noch nicht richtig.');return;}
   solved=true;border.color.setHex(0x21875b);border.emissive.setHex(0x28df83);border.emissiveIntensity=1.05;checkMat.color.setHex(0x1d784c);checkMat.emissive.setHex(0x1de480);checkMat.emissiveIntensity=.6;
-  onSolved();
+  reward.mesh.visible=true;onSolved();
  }});
 }
 function installResearchComputer(engine){
@@ -173,7 +175,8 @@ function installResearchComputer(engine){
 export function buildLevel(engine){
  engine.interactionReach=1.80;
  const previous={ambient:engine.ambientLight.intensity,main:engine.mainLight.intensity,fill:engine.fillLight.intensity,ceiling:engine.ceilingLightMaterial.emissiveIntensity};
- engine.setCleanup(()=>{engine.wallMedia?.dispose();engine.ambientLight.intensity=previous.ambient;engine.mainLight.intensity=previous.main;engine.fillLight.intensity=previous.fill;engine.ceilingLightMaterial.emissiveIntensity=previous.ceiling;});
+ let experiments=null;
+ engine.setCleanup(()=>{experiments?.dispose();engine.wallMedia?.dispose();engine.ambientLight.intensity=previous.ambient;engine.mainLight.intensity=previous.main;engine.fillLight.intensity=previous.fill;engine.ceilingLightMaterial.emissiveIntensity=previous.ceiling;});
  engine.ambientLight.intensity=.24;engine.mainLight.intensity=13;engine.fillLight.intensity=6;engine.ceilingLightMaterial.emissiveIntensity=.18;
  // Zentraler Originaltisch, freistehende Projektionswand mit begehbaren Seiten.
  // Projektionsfläche 2,20 m vor den Linsen. Das weisse Trägermaterial ist matt;
@@ -182,10 +185,13 @@ export function buildLevel(engine){
  wall.add(box(W+.12,H+.12,.04,M(0xf2f2f2,{roughness:1,metalness:0}),0,SCREEN_Y,SCREEN_Z-.024));
  furniture(engine,wall);
  const projection=buildProjection(engine);buildProjector(engine,projection);
- let rgbDone=false,complementDone=false;
- const checkExit=()=>{if(rgbDone&&complementDone)engine.completeLevel();};
- buildCodeBoard(engine,chooseTargets(),()=>{rgbDone=true;engine.audio.play('confirm');checkExit();});
- engine.setUpdate(installExperiments(engine,()=>{complementDone=true;checkExit();}));
+ const digits=Array.from({length:4},()=>String(Math.floor(Math.random()*10))),done=Array(4).fill(false);
+ const mark=i=>{done[i]=true;};
+ buildCodeBoard(engine,chooseTargets(),digits[2],()=>{mark(2);engine.audio.play('confirm');});
+ experiments=installExperiments(engine,{digits,onSolved:mark});engine.setUpdate(dt=>experiments.update(dt));
+ const terminal=new THREE.Group();terminal.name='Tür-Keypad';terminal.position.set(1.99,1.66,-8.16);terminal.add(box(.65,.78,.18,M(0x263740)));face(terminal,.55,.12,'PIN · ••••',0,.29,.092,{bg:'#0b2523',fg:'#8be2b9'});
+ for(let i=0;i<12;i++){const x=(i%3-1)*.165,y=.10-Math.floor(i/3)*.14;terminal.add(box(.13,.108,.036,M(0x697c83),x,y,.10));face(terminal,.11,.087,['1','2','3','4','5','6','7','8','9','C','0','OK'][i],x,y,.121);}
+ engine.register(terminal,{interactive:true,hoverHint:'Tür-Keypad',onClick(){engine.requestCode({title:'Tür-Keypad · Labor 4',numeric:true,length:4,source:terminal,check:value=>done.every(Boolean)&&value===digits.join('')});}});
  installResearchComputer(engine);
  installWallVideo(engine,{videoSrc:MEDIA.videoSrc,videoTitle:MEDIA.videoTitle,compact:true,clickToPower:true,nativeFallback:true});
 }

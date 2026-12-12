@@ -17,7 +17,7 @@ function messageTexture(title,lines,playIcon=false){
  const tex=new THREE.CanvasTexture(c);tex.colorSpace=THREE.SRGBColorSpace;return tex;
 }
 
-export function installWallVideo(engine,{videoSrc='./assets/video1.mp4',videoTitle='LICHT UND SCHATTEN',wallZ=8.30,compact=false,clickToPower=false,nativeFallback=false}={}){
+export function installWallVideo(engine,{videoSrc='./assets/video1.mp4',videoTitle='LICHT UND SCHATTEN',wallZ=8.30,compact=false,clickToPower=true,nativeFallback=true}={}){
  const width=3.20,height=width*9/16,center=new THREE.Vector3(0,2.0,wallZ),yaw=Math.PI;
  const wallOffset=wallZ-8.30;
  const panel=new THREE.Group();panel.name='Beamer-Leinwand';panel.position.copy(center);panel.rotation.y=yaw;
@@ -31,7 +31,7 @@ export function installWallVideo(engine,{videoSrc='./assets/video1.mp4',videoTit
  const black=new THREE.MeshBasicMaterial({color:0x000000,toneMapped:false});
  const screen=new THREE.Mesh(new THREE.PlaneGeometry(width,height),idle);screen.position.z=.023;screen.castShadow=false;screen.receiveShadow=false;panel.add(screen);
  const picture=new THREE.Mesh(new THREE.PlaneGeometry(width,height),black);picture.position.z=.025;picture.castShadow=false;picture.receiveShadow=false;picture.visible=false;panel.add(picture);
- engine.register(panel,{solid:true,interactive:true,...(compact?{hoverHint:nativeFallback?'Lernvideo starten / pausieren · Rechtsklick: MP4-Player':'Lernvideo starten / pausieren'}:{}),onClick:togglePlayback,...(nativeFallback?{onRightClick:openNativePlayer}:{})});
+ engine.register(panel,{solid:true,interactive:true,hoverHint:nativeFallback?'Lernvideo starten / pausieren · Rechtsklick: MP4-Player':'Lernvideo starten / pausieren',onClick:togglePlayback,...(nativeFallback?{onRightClick:openNativePlayer}:{})});
  if(!compact){const title=label('LERNVIDEO · '+videoTitle,3.34,.20);title.position.set(0,1.12,.025);panel.add(title);}
  // Schalter an derselben Wand, auf bequemer Greifhöhe.
  const sw=new THREE.Group();sw.name='Beamer an/aus';sw.position.set(-2.08,1.24,8.28+wallOffset);sw.rotation.y=yaw;
@@ -48,11 +48,11 @@ export function installWallVideo(engine,{videoSrc='./assets/video1.mp4',videoTit
  engine.add(projector);engine.add(box(.09,.09,.80,frame,0,3.62,7.94+wallOffset));engine.add(box(.09,.22,.09,frame,0,3.54,7.58+wallOffset));
  if(!compact){const projectorLabel=label('BEAMER',.43,.12);projectorLabel.position.set(0,3.68,7.28+wallOffset);projectorLabel.rotation.y=yaw;engine.add(projectorLabel,{solid:false});}
 
- let powered=false,disposed=false,video=null,texture=null,videoMaterial=null,revision=0,pending=false,nativeClose=null;
+ let powered=false,disposed=false,video=null,texture=null,videoMaterial=null,revision=0,pending=false,nativeClose=null,watchdog=null;
  // Kein iframe, kein CSS3D, kein Freigeben der Maus. play() wird synchron
  // aus dem echten 3D-Klick aufgerufen (Benutzeraktivierung des Browsers).
  function showMessage(material){picture.visible=false;screen.material=material;}
- function showPicture(){if(!videoMaterial)return;screen.material=black;picture.material=videoMaterial;picture.visible=true;}
+ function showPicture(){if(!videoMaterial||!video||video.readyState<2||!video.videoWidth)return;screen.material=black;picture.material=videoMaterial;picture.visible=true;}
  function setPower(on){
   if(disposed)return;
   powered=on;led.color.setHex(on?0x2e8d60:0x743d35);led.emissive.setHex(on?0x50d994:0x9b3229);lensMat.emissiveIntensity=on?2:0;
@@ -63,14 +63,19 @@ export function installWallVideo(engine,{videoSrc='./assets/video1.mp4',videoTit
   const el=document.createElement('video');video=el;
   el.preload='auto';el.autoplay=false;el.loop=false;el.muted=false;el.volume=.8;el.playsInline=true;
   el.setAttribute('playsinline','');
+  // Im DOM halten, damit auch Browser mit strenger Medien-/Decoderverwaltung
+  // die Videoframes zuverlässig liefern. Keine sichtbare 2D-Ebene im Labor.
+  Object.assign(el.style,{position:'fixed',left:'-10000px',top:'0',width:'2px',height:'2px',pointerEvents:'none'});el.setAttribute('aria-hidden','true');document.body.append(el);
   texture=new THREE.VideoTexture(el);texture.colorSpace=THREE.SRGBColorSpace;
   texture.generateMipmaps=false;texture.minFilter=THREE.LinearFilter;texture.magFilter=THREE.LinearFilter;
   videoMaterial=new THREE.MeshBasicMaterial({map:texture,toneMapped:false});
   function fit(){if(video!==el||!el.videoWidth||!el.videoHeight)return;const ratio=el.videoWidth/el.videoHeight,frameRatio=width/height;picture.scale.set(Math.min(1,ratio/frameRatio),Math.min(1,frameRatio/ratio),1);}
   el.addEventListener('loadedmetadata',fit);el.addEventListener('resize',fit);
-  el.addEventListener('playing',()=>{if(video===el&&powered&&!el.paused){pending=false;showPicture();}});
+  const readyFrame=()=>{if(video===el&&powered&&!el.paused&&el.readyState>=2&&el.videoWidth){pending=false;clearTimeout(watchdog);showPicture();}};
+  el.addEventListener('playing',readyFrame);el.addEventListener('loadeddata',readyFrame);el.addEventListener('timeupdate',readyFrame);
+  el.addEventListener('stalled',()=>{if(video===el&&powered&&el.readyState<2)showMessage(loading);});
   el.addEventListener('ended',()=>{if(video===el&&powered){pending=false;showMessage(ready);}});
-  el.addEventListener('error',()=>{if(video===el&&powered){pending=false;showMessage(failed);console.error('Lernvideo:',el.error?.message||'Datei oder Codec nicht verfügbar',el.currentSrc);}});
+  el.addEventListener('error',()=>{if(video===el&&powered){pending=false;clearTimeout(watchdog);showMessage(failed);console.error('Lernvideo:',el.error?.message||'Datei oder Codec nicht verfügbar',el.currentSrc);}});
   el.src=new URL(videoSrc,document.baseURI).href;
   return el;
  }
@@ -80,19 +85,20 @@ export function installWallVideo(engine,{videoSrc='./assets/video1.mp4',videoTit
   if(nativeFallback&&(video?.error||screen.material===failed||screen.material===denied)){openNativePlayer();return;}
   if(video?.error)removePlayer();
   const el=ensurePlayer();
-  if(pending)return;
+  if(pending){if(nativeFallback)openNativePlayer();return;}
   if(!el.paused&&!el.ended){revision++;el.pause();return;}
   if(el.ended)el.currentTime=0;
   const attempt=++revision;pending=true;
   if(el.readyState<2)showMessage(loading);
+  clearTimeout(watchdog);watchdog=setTimeout(()=>{if(disposed||video!==el||!powered||revision!==attempt||picture.visible)return;pending=false;el.pause();showMessage(failed);},10000);
   // Absichtlich nicht awaiten, bevor play() aufgerufen wird.
   try{const result=el.play();Promise.resolve(result).then(()=>{
     if(disposed||!powered||video!==el||attempt!==revision)return;
-    pending=false;if(!el.paused)showPicture();
+    if(!el.paused&&el.readyState>=2&&el.videoWidth){pending=false;clearTimeout(watchdog);showPicture();}
    }).catch(err=>{
     if(disposed||!powered||video!==el||attempt!==revision)return;
-    pending=false;showMessage(err.name==='NotAllowedError'?denied:failed);console.error('Lernvideo konnte nicht starten:',err);
-   });}catch(err){pending=false;showMessage(failed);console.error(err);}
+    pending=false;clearTimeout(watchdog);showMessage(err.name==='NotAllowedError'?denied:failed);console.error('Lernvideo konnte nicht starten:',err);
+   });}catch(err){pending=false;clearTimeout(watchdog);showMessage(failed);console.error(err);}
  }
  // Optionaler nativer HTML5-Player, falls WebGL-VideoTexture oder Codec Probleme macht.
  function openNativePlayer(){
@@ -104,16 +110,17 @@ export function installWallVideo(engine,{videoSrc='./assets/video1.mp4',videoTit
   closeButton.textContent='Zurück ins Labor (X)';closeButton.type='button';Object.assign(closeButton.style,{display:'block',margin:'0 0 8px auto',padding:'8px'});
   el.controls=true;el.playsInline=true;el.preload='auto';el.src=new URL(videoSrc,document.baseURI).href;Object.assign(el.style,{display:'block',width:'100%',maxHeight:'72vh',background:'#000'});
   const note=document.createElement('p');note.hidden=true;note.textContent='MP4 konnte nicht geladen werden. Dateiname, Pfad und H.264/AAC-Codec prüfen.';
+  const direct=document.createElement('a');direct.textContent='MP4 direkt öffnen';direct.href=el.src;direct.target='_blank';direct.rel='noopener noreferrer';direct.style.color='#a4d9ff';
   el.addEventListener('error',()=>{note.hidden=false;console.error('MP4:',el.error?.message,el.currentSrc);});
-  d.append(closeButton,el,note);document.body.append(d);engine.dialogOpen=true;engine.releaseMouse();engine.syncHUD();
+  d.append(closeButton,el,direct,note);document.body.append(d);engine.dialogOpen=true;engine.releaseMouse();engine.syncHUD();
   const close=(resume=true)=>{if(nativeClose!==close)return;nativeClose=null;el.pause();el.removeAttribute('src');el.load();d.remove();engine.dialogOpen=false;engine.syncHUD();if(resume&&engine.state==='playing')engine.captureMouse();};
   nativeClose=close;closeButton.onclick=()=>close();d.addEventListener('cancel',e=>{e.preventDefault();close();});
   try{d.showModal();el.play()?.catch(()=>{});}catch(e){close(false);console.error(e);}
  }
  function removePlayer(){
-  revision++;pending=false;
+  revision++;pending=false;clearTimeout(watchdog);watchdog=null;
   const el=video;video=null;
-  if(el){el.pause();el.removeAttribute('src');el.load();}
+  if(el){el.pause();el.removeAttribute('src');el.load();el.remove();}
   picture.visible=false;picture.material=black;picture.scale.set(1,1,1);
   videoMaterial?.dispose();texture?.dispose();videoMaterial=null;texture=null;
  }

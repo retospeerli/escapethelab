@@ -1,5 +1,5 @@
 // Level 4: unabhängige Experimentierstationen. Alle Abmessungen in Metern.
-import {THREE,TABLE,box,createLabFlashlight,createShadowSpotLight} from './engine.js';
+import {THREE,TABLE,box,createShadowSpotLight} from './engine.js';
 const PI=Math.PI, V=(x=0,y=0,z=0)=>new THREE.Vector3(x,y,z);
 const M=(color,extra={})=>new THREE.MeshStandardMaterial({color,roughness:.68,...extra});
 const basic=color=>new THREE.MeshBasicMaterial({color,toneMapped:false});
@@ -21,57 +21,96 @@ function hitTriangle(p,d){let best=null;for(let i=0;i<3;i++){const a=PRISM_TRI[i
 function refract(d,n,ratio){const cos=-(d[0]*n[0]+d[1]*n[1]),k=1-ratio*ratio*(1-cos*cos);return k<0?null:norm(add(d.map(x=>ratio*x),n,ratio*cos-Math.sqrt(k)));}
 export function prismRay(wavelength){const start=[-1.22,-.05],d=[1,0],n=1.504+.0042/(wavelength/1000)**2,a=hitTriangle(start,d);if(!a)return null;const inside=refract(d,a.n,1/n);if(!inside)return null;const b=hitTriangle(a.p,inside);if(!b)return null;const out=refract(inside,b.n,n);if(!out||out[0]<=0)return null;return [start,a.p,b.p,add(b.p,out,(.99-b.p[0])/out[0])];}
 function spectralColor(w){let r=0,g=0,b=0;if(w<440){r=(440-w)/60;b=1;}else if(w<490){g=(w-440)/50;b=1;}else if(w<510){g=1;b=(510-w)/20;}else if(w<580){r=(w-510)/70;g=1;}else if(w<645){r=1;g=(645-w)/65;}else r=1;const f=w<420?.55+.45*(w-380)/40:w>700?.55+.45*(740-w)/40:1;return new THREE.Color().setRGB(r*f,g*f,b*f,THREE.SRGBColorSpace);}
-function prismStation(engine){
- const t=bench(engine,-5.25,-3.65,3.25,2.05,PI/2),y=1.07;
- const g=new THREE.Group();t.add(g);
- g.add(box(.34,.32,.29,M(0x3d4850),-1.43,1.00,-.05),box(.045,.105,.105,basic(0xffffff),-1.249,y,-.05));
- const shape=new THREE.Shape();PRISM_TRI.forEach(([x,z],i)=>i?shape.lineTo(x,-z):shape.moveTo(x,-z));shape.closePath();
- const geom=new THREE.ExtrudeGeometry(shape,{depth:.31,bevelEnabled:false});geom.rotateX(-PI/2);geom.translate(0,.86,0);
- const prism=new THREE.Mesh(geom,new THREE.MeshPhysicalMaterial({color:0xcde9f1,transparent:true,opacity:.23,roughness:.12,metalness:0,side:THREE.DoubleSide,depthWrite:false}));g.add(prism);
- const edges=new THREE.LineSegments(new THREE.EdgesGeometry(geom),new THREE.LineBasicMaterial({color:0x8bb8c6,transparent:true,opacity:.7}));g.add(edges);
- g.add(box(.58,.055,.64,M(0x34444c),0,.8275,.02));
- // Empfängerfläche entlang der tatsächlichen Austrittspositionen.
- const wavelengths=Array.from({length:61},(_,i)=>400+5*i),paths=wavelengths.map(prismRay).filter(Boolean);
- const zs=paths.map(p=>p[3][1]),lo=-.14,hi=Math.max(...zs)+.055;
- const screen=box(.035,.54,hi-lo,M(0xe3e5e4,{roughness:1}),1.015,1.12,(lo+hi)/2);g.add(screen,box(.12,.05,hi-lo+.04,M(0x43515a),1.015,.825,(lo+hi)/2));
- const source=new THREE.SpotLight(0xffffff,0,1.22,.055,.08,1);source.position.set(-1.22,y,-.05);source.target.position.set(0,y,-.05);g.add(source,source.target);
- const light=new THREE.Group();g.add(light);const first=paths[0];if(first)rayLine(light,[V(first[0][0],y,first[0][1]),V(first[1][0],y,first[1][1])],0xffffff,.85);
- wavelengths.filter((_,i)=>i%10===0).forEach(w=>{const p=prismRay(w);if(!p)return;rayLine(light,p.slice(1).map(([x,z])=>V(x,y,z)),spectralColor(w),.80);});
- const spec=document.createElement('canvas');spec.width=1024;spec.height=64;const sc=spec.getContext('2d'),minZ=Math.min(...zs),maxZ=Math.max(...zs);
- for(let i=0;i<1024;i++){const z=minZ+(maxZ-minZ)*(i+.5)/1024;let j=0;while(j<zs.length-2&&zs[j+1]>z)j++;const f=(zs[j]-z)/(zs[j]-zs[j+1]);sc.fillStyle='#'+spectralColor(wavelengths[j]+5*f).getHexString();sc.fillRect(i,0,1,64);}
- const spectrum=new THREE.Mesh(new THREE.PlaneGeometry(maxZ-minZ,.065),new THREE.MeshBasicMaterial({map:texture(spec),toneMapped:false,side:THREE.DoubleSide}));spectrum.rotation.y=-PI/2;spectrum.position.set(.996,y,(maxZ+minZ)/2);light.add(spectrum);
- const straight=new THREE.Group();g.add(straight);rayLine(straight,[V(-1.22,y,-.05),V(.996,y,-.05)],0xffffff,.95);
- const spot=new THREE.Mesh(new THREE.CircleGeometry(.035,32),basic(0xffffff));spot.rotation.y=-PI/2;spot.position.set(.996,y,-.05);straight.add(spot);
- let on=false,inserted=true;const lens=g.children[1];
- function sync(){light.visible=on&&inserted;straight.visible=on&&!inserted;source.intensity=on?2:0;lens.material.color.setHex(on?0xffffff:0x34434b);prism.position.z=edges.position.z=inserted?0:-.55;btn.color.setHex(on?0x406b65:0x34444e);}
- const btn=key(engine,t,-1.20,.82,'Weisslicht schalten',()=>{on=!on;sync();},{w:.48});
- key(engine,t,-.56,.82,'Prisma einsetzen / entfernen',()=>{inserted=!inserted;sync();},{w:.68});sync();
+const shuffle=(a,random=Math.random)=>{a=[...a];for(let i=a.length-1;i>0;i--){const j=Math.floor(random()*(i+1));[a[i],a[j]]=[a[j],a[i]];}return a;};
+export const RAINBOW=['Rot','Orange','Gelb','Grün','Blau','Violett'];
+const rainbowHex=['#ff2525','#ff9225','#ffe637','#30cf51','#315cff','#a34bff'];
+export const rainbowCorrect=a=>a.length===6&&a.every((n,i)=>n===i);
+// Idealisierte spektrale Durchlassbereiche der drei Absorptionsfilter.
+export function filterPass(filter,w){return filter==='Gelb'?w>=500:filter==='Cyan'?w<=590:filter==='Magenta'?w<500||w>590:true;}
+const SM=1.35, LM=.48, FM=.84;
+export function enlargedRay(w){const p=prismRay(w);if(!p)return null;const [x,z]=p[2],slope=(p[3][1]-z)/(p[3][0]-x),lz=z+(LM-x)*slope;
+ const ref=prismRay(550),refSlope=(ref[3][1]-ref[2][1])/(ref[3][0]-ref[2][0]),axisZ=ref[2][1]+(LM-ref[2][0])*refSlope;
+ // Dünne negative Zylinderlinse, paraxiale Näherung: f = -0.045 m.
+ const outSlope=slope+(lz-axisZ)/.045;
+ return [...p.slice(0,3),[LM,lz],[FM,lz+(FM-LM)*outSlope],[SM,lz+(SM-LM)*outSlope]];
+}
+function prismModel(){const shape=new THREE.Shape();PRISM_TRI.forEach(([x,z],i)=>i?shape.lineTo(x,-z):shape.moveTo(x,-z));shape.closePath();const geom=new THREE.ExtrudeGeometry(shape,{depth:.31,bevelEnabled:false});geom.rotateX(-PI/2);const g=new THREE.Group();g.name='Glasprisma';const glass=new THREE.Mesh(geom,new THREE.MeshPhysicalMaterial({color:0xcde9f1,transparent:true,opacity:.30,roughness:.10,metalness:0,side:THREE.DoubleSide,depthWrite:false}));glass.castShadow=false;g.add(glass,new THREE.LineSegments(new THREE.EdgesGeometry(geom),new THREE.LineBasicMaterial({color:0x9ecbd7,transparent:true,opacity:.85})));return g;}
+function digitDisplay(parent,x,y,z,digit){const p=panel(.18,.17,(c,W,H)=>{c.fillStyle='#12382b';c.fillRect(0,0,W,H);text(c,String(digit),W/2,H/2,H*.82,'#b7ffda','center');});p.position.set(x,y,z);parent.add(p);p.visible=false;return ()=>{p.visible=true;};}
+function prismStation(engine,prism,digit,onSolved){
+ const t=bench(engine,-5.25,-3.65,3.45,2.25,PI/2),y=1.07;
+ // Fassung nahe der vorderen Tischkante; Spektrum fächert zur Rückseite auf.
+ const g=new THREE.Group();g.position.z=.42;t.add(g);
+ const lens=box(.045,.105,.105,basic(0xffffff),-1.249,y,.05);g.add(box(.34,.32,.29,M(0x3d4850),-1.43,1.00,.05),lens);
+ const pad=box(.58,.055,.64,M(0x34444c),0,.8275,-.02);g.add(pad);
+ const hint=panel(.55,.18,(c,W,H)=>{c.fillStyle='#24343d';c.fillRect(0,0,W,H);text(c,'Finde das Prisma',W/2,H*.31,H*.25,'#fff','center');text(c,'im Labor',W/2,H*.72,H*.25,'#fff','center');});hint.rotation.x=-PI/2;hint.position.set(0,.857,-.02);g.add(hint);
+ let mounted=false,on=true,filter='Kein Filter',done=false;
+ const wavelengths=Array.from({length:61},(_,i)=>400+5*i),paths=wavelengths.map(w=>enlargedRay(w).map(([x,z])=>[x,-z])),zs=paths.map(p=>p[5][1]),minZ=Math.min(...zs),maxZ=Math.max(...zs),midZ=(minZ+maxZ)/2,span=maxZ-minZ;
+ const screenWidth=span*2,screen=box(.035,.54,screenWidth,M(0xe3e5e4,{roughness:1}),SM+.02,1.12,midZ);g.add(screen,box(.12,.05,screenWidth+.04,M(0x43515a),SM+.02,.825,midZ));
+ const lz=paths[30][3][1];const magnifier=new THREE.Mesh(new THREE.BoxGeometry(.026,.28,.19),new THREE.MeshPhysicalMaterial({color:0xb9dfe9,transparent:true,opacity:.22,roughness:.1,depthWrite:false}));magnifier.position.set(LM,y,lz);g.add(magnifier,box(.12,.055,.24,M(0x34444c),LM,.8275,lz));
+ const fzs=paths.map(p=>p[4][1]),fmin=Math.min(...fzs),fmax=Math.max(...fzs);const filterMat=new THREE.MeshPhysicalMaterial({color:0xffffff,transparent:true,opacity:.30,roughness:.25,depthWrite:false});const filterPlate=box(.015,.28,fmax-fmin+.08,filterMat,FM,y,(fmin+fmax)/2);filterPlate.castShadow=false;g.add(filterPlate);
+ const source=new THREE.SpotLight(0xffffff,0,1.22,.055,.08,1);source.position.set(-1.22,y,.05);source.target.position.set(0,y,.05);g.add(source,source.target);
+ const light=new THREE.Group(),straight=new THREE.Group();g.add(light,straight);
+ rayLine(light,paths[0].slice(0,2).map(([x,z])=>V(x,y,z)),0xffffff,.85);
+ rayLine(light,paths[30].slice(1,3).map(([x,z])=>V(x,y,z)),0xffffff,.8);
+ const outgoing=[];wavelengths.forEach((w,i)=>{if(i%5!==0)return;const p=paths[i];rayLine(light,p.slice(2,5).map(([x,z])=>V(x,y,z)),spectralColor(w),.8);outgoing.push([w,rayLine(light,p.slice(4).map(([x,z])=>V(x,y,z)),spectralColor(w),.85)]);});
+ const spec=document.createElement('canvas');spec.width=1024;spec.height=96;const sc=spec.getContext('2d'),tex=texture(spec);
+ const spectrum=new THREE.Mesh(new THREE.PlaneGeometry(span,.16),new THREE.MeshBasicMaterial({map:tex,toneMapped:false,side:THREE.DoubleSide,transparent:true,alphaTest:.01}));spectrum.rotation.y=-PI/2;spectrum.position.set(SM+.001,y,midZ);light.add(spectrum);
+ // Ohne Prisma durchläuft das Weisslicht den geraden Strahlengang.
+ rayLine(straight,[V(-1.22,y,.05),V(SM,y,.05)],0xffffff,.95);
+ function sync(){light.visible=on&&mounted;straight.visible=on&&!mounted;source.intensity=on?2:0;lens.material.color.setHex(on?0xffffff:0x34434b);hint.visible=!mounted;filterPlate.visible=mounted&&filter!=='Kein Filter';filterMat.color.setHex({Gelb:0xffff00,Cyan:0x00ffff,Magenta:0xff00ff}[filter]??0xffffff);outgoing.forEach(([w,o])=>o.visible=filterPass(filter,w));sc.clearRect(0,0,spec.width,spec.height);for(let i=0;i<spec.width;i++){const z=minZ+span*(i+.5)/spec.width;let j=0;while(j<zs.length-2&&zs[j+1]<z)j++;const f=(z-zs[j])/(zs[j+1]-zs[j]),w=wavelengths[j]+5*f;if(filterPass(filter,w)){sc.fillStyle='#'+spectralColor(w).getHexString();sc.fillRect(i,0,1,spec.height);}}tex.needsUpdate=true;}
+ key(engine,t,-1.17,.98,'Weisslicht schalten',()=>{on=!on;sync();},{w:.48});['Gelb','Cyan','Magenta','Kein Filter'].forEach((name,i)=>key(engine,t,-.62+i*.43,.98,name,()=>{filter=name;sync();},{w:.40}));
+ // Nur ein tatsächlicher Blicktreffer auf die Fassung in Reichweite rastet ein.
+ const options=engine.objects.get(prism);Object.assign(options,{isMounted:()=>mounted,onGrab(){mounted=false;sync();return true;},onHeldPlace(){engine.setRay();const hits=engine.ray.intersectObject(pad,false);const h=hits[0];if(!h||h.distance>engine.interactionReach||!engine.withinReach(prism))return null;for(const hit of engine.ray.intersectObjects(engine.scene.children,true)){if(hit.distance>=h.distance-.004)break;if(!hit.object.isMesh||engine.related(hit.object,prism))continue;let visible=true;for(let node=hit.object;node;node=node.parent)if(!node.visible){visible=false;break;}if(visible&&hit.object!==hint&&hit.object.material?.transparent!==true)return null;}const target=g.localToWorld(V(0,.855,0));if(target.distanceTo(engine.camera.position)>engine.interactionReach)return false;prism.position.copy(target);prism.quaternion.copy(g.getWorldQuaternion(new THREE.Quaternion())).multiply(new THREE.Quaternion().setFromAxisAngle(V(0,1,0),PI));mounted=true;sync();return true;}});
+ hint.raycast=()=>{};const sorting=board(engine,-4.10,1.96,-3.65,PI/2,2.35,.46,(c,W,H)=>{c.fillStyle='#192730';c.fillRect(0,0,W,H);text(c,'1 · Regenbogenfarben ordnen',W/2,H*.20,H*.18,'#fff','center');});
+ for(const x of [-1.11,1.11])sorting.add(box(.035,1.0,.04,M(0x43515a),x,-.65,-.03));
+ const pool=shuffle([0,1,2,3,4,5]),order=[];const keys=[];const showDigit=digitDisplay(sorting,1.02,.13,.032,digit);
+ const result=panel(2.18,.12,(c,W,H)=>{});result.position.set(0,-.10,.028);sorting.add(result);
+ function refresh(){const cv=result.material.map.image,c=cv.getContext('2d');c.fillStyle='#24343d';c.fillRect(0,0,cv.width,cv.height);for(let i=0;i<6;i++){c.fillStyle=order[i]===undefined?'#41515b':rainbowHex[order[i]];c.fillRect(i*cv.width/6+3,3,cv.width/6-6,cv.height-6);}result.material.map.needsUpdate=true;}
+ pool.forEach((n,i)=>{const k=new THREE.Group();k.position.set((i-2.5)*.34,.025,.04);k.name=RAINBOW[n];k.add(box(.30,.12,.025,M(0x46535b)));const f=panel(.28,.10,(c,W,H)=>{c.fillStyle=rainbowHex[n];c.fillRect(0,0,W,H);text(c,RAINBOW[n],W/2,H/2,H*.35,'#101820','center');});f.position.z=.014;k.add(f);sorting.add(k);engine.register(k,{solid:false,interactive:true,hoverHint:RAINBOW[n],onClick(){if(done||!mounted)return;if(order.includes(n))order.splice(order.indexOf(n),1);else order.push(n);refresh();}});keys.push(k);});
+ key(engine,t,-1.12,.77,'Reihe prüfen',()=>{if(done)return;if(!mounted||!on){engine.showInteractionNotice('Finde das Prisma im Labor und schalte das Weisslicht ein.');return;}if(!rainbowCorrect(order)){engine.audio.play('error');engine.showInteractionNotice('Noch nicht richtig.');order.length=0;refresh();return;}done=true;showDigit();onSolved();engine.audio.play('confirm');},{w:.48});
+ key(engine,t,-.56,.77,'Zurücksetzen',()=>{if(!done){order.length=0;refresh();}},{w:.46});refresh();sync();
  board(engine,-8.34,2.1,-3.65,PI/2,2.7,1.08,(c,W,H)=>{c.fillStyle='#192730';c.fillRect(0,0,W,H);text(c,'Weisslicht und Prisma',50,68,60);text(c,'Weisses Licht enthält verschiedene Wellenlängen.',50,144,37);const cy=H*.56; c.strokeStyle='#b3d6e5';c.lineWidth=5;c.beginPath();c.moveTo(490,cy-110);c.lineTo(390,cy+105);c.lineTo(650,cy+105);c.closePath();c.stroke();c.strokeStyle='#fff';c.beginPath();c.moveTo(100,cy);c.lineTo(445,cy);c.stroke();for(let i=0;i<7;i++){c.strokeStyle=['#f44','#f90','#ff0','#4f4','#0cf','#45f','#b7f'][i];c.beginPath();c.moveTo(575,cy+22);c.lineTo(1150,cy-40+i*32);c.stroke();}text(c,'Unterschiedliche Brechung trennt die Farben.',50,H-43,38);});
 }
 export function reflectedRGB(reflectance,illumination){return reflectance.map((r,i)=>r*illumination[i]);}
-function absorptionStation(engine){
+export function cubePermutation(pool,previous=null,random=Math.random){const a=shuffle(pool,random);if(previous&&a.every((v,i)=>v===previous[i]))[a[0],a[1]]=[a[1],a[0]];return a;}
+// Idealisiert: keine weissen Glanzreflexe auf absorbierenden Farbkanälen.
+function absorptionMaterial(){const m=M(0xffffff,{roughness:.75,metalness:.05,emissive:0x000000});m.onBeforeCompile=shader=>{shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>','outgoingLight *= diffuseColor.rgb;\n#include <opaque_fragment>');};m.customProgramCacheKey=()=>'lab4-absorption-mask-v1';return m;}
+function bevelCube(){const a=.116,b=.011,sh=new THREE.Shape();sh.moveTo(-a,-a);sh.lineTo(a,-a);sh.lineTo(a,a);sh.lineTo(-a,a);sh.closePath();const geom=new THREE.ExtrudeGeometry(sh,{depth:2*a,bevelEnabled:true,bevelSize:b,bevelThickness:b,bevelSegments:2,steps:1});geom.translate(0,0,-a);geom.computeVertexNormals();return geom;}
+function absorptionStation(engine,digit,onSolved){
  const t=bench(engine,5.5,-4.75,3.4,1.20,-PI/2),g=new THREE.Group();t.add(g);
  const backdrop=M(0x14191e);g.add(box(3.26,.66,.05,backdrop,0,1.13,-.48),box(.045,.66,.96,backdrop,-1.64,1.13,0),box(.045,.66,.96,backdrop,1.64,1.13,0));
- const state=[1,1,1],objects=[];
- samples.forEach(([name,hex],i)=>{const x=(i-3.5)*.38;const c=new THREE.Color(hex),reflectance=[c.r,c.g,c.b];
-  const material=basic(hex),shape=i%2?new THREE.BoxGeometry(.24,.25,.24):new THREE.SphereGeometry(.135,40,24),obj=new THREE.Mesh(shape,material);obj.position.set(x,.95,-.15);g.add(obj,box(.29,.03,.28,M(0x68727a),x,.815,-.15));objects.push({material,reflectance});
-  const p=panel(.33,.075,(c,W,H)=>{c.fillStyle='#273039';c.fillRect(0,0,W,H);text(c,name,W/2,H/2,H*.61,'#e5edf0','center');});p.rotation.x=-PI/2;p.position.set(x,.805,.075);g.add(p);
- });
- const lamp=box(.46,.16,.20,M(0x46535b),0,1.51,.39);g.add(lamp,box(.05,.70,.05,M(0x45535e),-.20,1.15,.39),box(.05,.70,.05,M(0x45535e),.20,1.15,.39));const lens=box(.36,.025,.15,basic(0xffffff),0,1.419,.39);g.add(lens);
- const light=new THREE.SpotLight(0xffffff,5,2.2,PI/3,.30,1.5);light.position.set(0,1.42,.39);light.target.position.set(0,.90,-.15);g.add(light,light.target);
- const keys=[];function sync(){light.color.setRGB(...state);light.intensity=state.some(Boolean)?5:0;objects.forEach(({material,reflectance})=>material.color.setRGB(...reflectedRGB(reflectance,state)));lens.material.color.setRGB(...state);keys.forEach((m,i)=>m.color.setHex(state[i]?channels[i]:0x34444e));}
- ['Rot','Grün','Blau'].forEach((name,i)=>keys.push(key(engine,t,-.63+i*.42,.43,name+' schalten',()=>{state[i]=1-state[i];sync();},{w:.39})));key(engine,t,.77,.43,'Weisslicht',()=>{state.fill(1);sync();},{w:.45});sync();
+ // Sieben aus acht: Schwarz und Weiss immer, fünf zufällig gewählte Buntfarben.
+ const palette=[...shuffle([0,1,2,3,4,5]).slice(0,5),6,7];let order=cubePermutation(palette),state=[1,0,0],answers=Array(7).fill(null),reveal=0,done=false;
+ const objects=[],fields=[];let closeDialog=null,revealTimer=null;
+ const geo=bevelCube();
+ for(let i=0;i<7;i++){const x=(i-3)*.43,material=absorptionMaterial();const obj=new THREE.Mesh(geo,material);obj.position.set(x,.927,-.15);obj.castShadow=obj.receiveShadow=true;g.add(obj,box(.29,.018,.28,M(0x68727a),x,.809,-.15));objects.push(material);
+  const field=new THREE.Group();field.position.set(x,.815,.14);field.name=`Würfel ${i+1}: Farbe wählen`;field.add(box(.38,.018,.16,M(0x34444e)));const face=panel(.35,.13,(c,W,H)=>{});face.rotation.x=-PI/2;face.position.y=.010;field.add(face);g.add(field);fields.push(face);engine.register(field,{solid:false,interactive:true,hoverHint:field.name,onClick(){if(!done&&!reveal)openSelect(i);}});
+ }
+ function drawFields(){fields.forEach((f,i)=>{const c=f.material.map.image,ctx=c.getContext('2d');ctx.fillStyle='#24343d';ctx.fillRect(0,0,c.width,c.height);text(ctx,answers[i]===null?'Farbe wählen ▾':samples[answers[i]][0]+' ▾',c.width/2,c.height/2,c.height*.40,'#eef5f7','center');f.material.map.needsUpdate=true;});}
+ function openSelect(i){if(engine.dialogOpen||engine.state!=='playing')return;const d=document.createElement('dialog'),select=document.createElement('select'),label=document.createElement('label'),ok=document.createElement('button'),cancel=document.createElement('button');Object.assign(d.style,{background:'#192b35',color:'#eef5f7',padding:'18px',border:'1px solid #78909a',borderRadius:'8px'});label.textContent=`Würfel ${i+1}: `;const empty=document.createElement('option');empty.value='';empty.textContent='Farbe wählen';select.append(empty);samples.forEach(([name],n)=>{const o=document.createElement('option');o.value=String(n);o.textContent=name;select.append(o);});select.value=answers[i]===null?'':String(answers[i]);label.append(select);ok.textContent='Übernehmen';cancel.textContent='Abbrechen';d.append(label,ok,cancel);document.body.append(d);engine.dialogOpen=true;engine.releaseMouse();engine.syncHUD();const close=(resume=true)=>{if(closeDialog!==close)return;closeDialog=null;d.remove();engine.dialogOpen=false;engine.syncHUD();if(resume&&engine.state==='playing')engine.captureMouse();};closeDialog=close;ok.onclick=()=>{answers[i]=select.value===''?null:Number(select.value);drawFields();close();};cancel.onclick=()=>close();d.addEventListener('cancel',e=>{e.preventDefault();close();});try{d.showModal();select.focus();}catch{close(false);}}
+ // Materialfarbe = idealer spektraler Reflexionsgrad × ausgewähltes Licht.
+ // Gerichtete RGB-Beleuchtung mit binärer Kanalmaske (0/1); dieselbe
+ // Maske nochmals mit 0/1 zu multiplizieren ändert die diffuse Farbe nicht.
+ const lamp=box(2.98,.105,.20,M(0x46535b),0,1.89,-.22);g.add(lamp,box(.05,1.09,.05,M(0x45535e),-1.49,1.345,-.22),box(.05,1.09,.05,M(0x45535e),1.49,1.345,-.22));const lens=box(2.80,.015,.14,basic(0xff0000),0,1.828,-.22);g.add(lens);
+ const lights=[];for(let i=0;i<3;i++){const light=new THREE.SpotLight(0xffffff,4.2,1.55,PI/3,.35,1.5);lights.push(light);light.position.set((i-1)*1.02,1.82,-.22);light.target.position.set((i-1)*1.02,.92,-.14);g.add(light,light.target);}
+ const keys=[];function sync(){lights.forEach(l=>l.color.setRGB(...state));objects.forEach((material,i)=>{const c=new THREE.Color(samples[order[i]][1]);material.color.setRGB(...reflectedRGB([c.r,c.g,c.b],state));});lens.material.color.setRGB(...state);keys.forEach((m,i)=>m.color.setHex(state[i]&&!reveal&&!done?channels[i]:0x34444e));drawFields();}
+ ['Rot','Grün','Blau'].forEach((name,i)=>keys.push(key(engine,t,-.80+i*.44,.43,name,()=>{if(!done&&!reveal){state=[0,0,0];state[i]=1;sync();}},{w:.40})));
+ const stationLabel=panel(.14,.12,(c,W,H)=>{c.fillStyle="#24343d";c.fillRect(0,0,W,H);text(c,"2",W/2,H/2,H*.75,"#fff","center");});stationLabel.position.set(-1.39,1.89,-.098);g.add(box(.18,.15,.022,M(0x43515a),-1.39,1.89,-.111),stationLabel);g.add(box(.22,.19,.022,M(0x43515a),1.39,1.89,-.111));const showDigit=digitDisplay(g,1.39,1.89,-.098,digit);
+ key(engine,t,.80,.43,'Antworten prüfen',()=>{if(done||reveal)return;if(answers.some(a=>a===null)){engine.showInteractionNotice('Wähle für jeden Würfel eine Farbe.');return;}const correct=answers.every((a,i)=>a===order[i]);state=[1,1,1];if(correct){done=true;showDigit();sync();engine.audio.play('confirm');onSolved();}else{reveal=performance.now()+2500;sync();revealTimer=setTimeout(resetRound,2500);engine.audio.play('error');}},{w:.62});sync();
  board(engine,8.34,2.1,-4.75,-PI/2,3.0,1.0,(c,W,H)=>{c.fillStyle='#192730';c.fillRect(0,0,W,H);text(c,'Reflexion und Absorption',50,66,58);text(c,'Ein Körper reflektiert nur einen Teil des einfallenden Lichts.',50,140,35);const cy=H*.60;for(let i=0;i<3;i++){c.strokeStyle=['#ff4444','#44ff66','#4488ff'][i];c.lineWidth=10;c.beginPath();c.moveTo(80,cy-80+i*45);c.lineTo(460,cy);c.stroke();}c.fillStyle='#f33';c.fillRect(460,cy-68,180,136);c.strokeStyle='#ff4444';c.beginPath();c.moveTo(550,cy-60);c.lineTo(900,cy-112);c.stroke();text(c,'reflektiert',930,cy-110,34,'#ff7777');text(c,'absorbiert',930,cy+30,34,'#a8b4ba');text(c,'Die Farbe hängt vom Licht und vom Gegenstand ab.',50,H-40,38);});
+ function resetRound(){if(!reveal)return;clearTimeout(revealTimer);revealTimer=null;reveal=0;order=cubePermutation(palette,order);answers.fill(null);state=[1,0,0];sync();}
+ return {update(dt){if(reveal>0&&performance.now()>=reveal)resetRound();},dispose(){clearTimeout(revealTimer);revealTimer=null;reveal=0;closeDialog?.(false);}};
 }
 // Additive Komplementärfarben: nur volle Kanäle (0/255), Summe = Weiss.
 export const complement=levels=>levels.map(n=>2-n);
 export function complementTargets(random=Math.random){return [[2,0,0],[0,2,0],[0,0,2]].map(a=>random()<.5?a:complement(a));}
-function complementStation(engine,onSolved){
+function complementStation(engine,digit,onSolved){
  const t=bench(engine,-5.15,.10,2.65,1.00,PI/2);
  const target=complementTargets(),entries=target.map(()=>[0,0,0]);let done=false;
  const root=new THREE.Group();root.position.set(-5.60,1.49,.10);root.rotation.y=PI/2;engine.add(root,{solid:false});
+ const showDigit=digitDisplay(root,1.10,.43,.031,digit);
  const rim=M(0x475762);root.add(box(2.51,1.16,.06,rim,0,0,-.04),box(2.42,1.08,.04,M(0x26343e),0,0,0));
- const header=panel(2.35,.14,(c,W,H)=>{c.fillStyle='#253640';c.fillRect(0,0,W,H);text(c,'Komplementärfarben · Ergänze zu Weiss',W/2,H/2,H*.62,'#eaf0f2','center');});header.position.set(0,.44,.025);root.add(header);
+ const header=panel(2.35,.14,(c,W,H)=>{c.fillStyle='#253640';c.fillRect(0,0,W,H);text(c,'4 · Komplementärfarben · Ergänze zu Weiss',W/2,H/2,H*.62,'#eaf0f2','center');});header.position.set(0,.44,.025);root.add(header);
  const swatch=(levels,x,y)=>{const m=new THREE.Mesh(new THREE.PlaneGeometry(.27,.23),basic(0));m.position.set(x,y,.029);root.add(m);m.material.color.setRGB(...levels.map(n=>n/2),THREE.SRGBColorSpace);return m;};
  
  target.forEach((a,i)=>{const x=(i-1)*.78;swatch(a,x-.19,.20);const mix=swatch(entries[i],x+.19,.20);
@@ -79,33 +118,46 @@ function complementStation(engine,onSolved){
   // Die gewählte Farbe ist sichtbar; richtig/falsch erst nach Gesamtprüfung.
   for(let j=0;j<3;j++){const k=new THREE.Group();k.position.set(x+(j-1)*.19,-.09,.05);k.name=`Komplementärfarbe ${i+1} ${['R','G','B'][j]}`;const body=box(.15,.18,.04,M(0x42535e));k.add(body);const number=panel(.13,.14,(c,W,H)=>{c.fillStyle='#24313a';c.fillRect(0,0,W,H);text(c,['R','G','B'][j]+' 0',W/2,H/2,H*.45,['#ff7777','#75ef93','#8fb8ff'][j],'center');});number.position.z=.023;k.add(number);root.add(k);engine.register(k,{solid:false,interactive:true,hoverHint:k.name,onClick(){if(done)return;entries[i][j]=2-entries[i][j];const cv=number.material.map.image,c=cv.getContext('2d');c.fillStyle='#24313a';c.fillRect(0,0,cv.width,cv.height);text(c,['R','G','B'][j]+' '+entries[i][j],cv.width/2,cv.height/2,cv.height*.45,['#ff7777','#75ef93','#8fb8ff'][j],'center');number.material.map.needsUpdate=true;mix.material.color.setRGB(...entries[i].map(n=>n/2),THREE.SRGBColorSpace);}});}
  });
- const check=new THREE.Group();check.position.set(0,-.39,.052);check.add(box(.68,.17,.04,M(0x43545e)));const p=panel(.64,.14,(c,W,H)=>{c.fillStyle='#263c45';c.fillRect(0,0,W,H);text(c,'Farben prüfen',W/2,H/2,H*.64,'#edf5f6','center');});p.position.z=.023;check.add(p);root.add(check);engine.register(check,{solid:false,interactive:true,hoverHint:'Komplementärfarben prüfen',onClick(){if(done)return;if(!target.every((a,i)=>complement(a).every((n,j)=>n===entries[i][j]))){engine.audio.play('error');engine.showInteractionNotice('Noch nicht richtig.');return;}done=true;rim.color.setHex(0x22865a);rim.emissive.setHex(0x1ccd73);rim.emissiveIntensity=.7;engine.audio.play('confirm');onSolved();}});
+ const check=new THREE.Group();check.position.set(0,-.39,.052);check.add(box(.68,.17,.04,M(0x43545e)));const p=panel(.64,.14,(c,W,H)=>{c.fillStyle='#263c45';c.fillRect(0,0,W,H);text(c,'Farben prüfen',W/2,H/2,H*.64,'#edf5f6','center');});p.position.z=.023;check.add(p);root.add(check);engine.register(check,{solid:false,interactive:true,hoverHint:'Komplementärfarben prüfen',onClick(){if(done)return;if(!target.every((a,i)=>complement(a).every((n,j)=>n===entries[i][j]))){engine.audio.play('error');engine.showInteractionNotice('Noch nicht richtig.');return;}done=true;rim.color.setHex(0x22865a);rim.emissive.setHex(0x1ccd73);rim.emissiveIntensity=.7;showDigit();engine.audio.play('confirm');onSolved();}});
  board(engine,-8.34,2.85,.10,PI/2,2.6,.95,(c,W,H)=>{c.fillStyle='#192730';c.fillRect(0,0,W,H);text(c,'Additive Komplementärfarben',50,63,54);text(c,'Zwei Lichtfarben ergänzen sich zu weissem Licht.',50,139,36);const cy=H*.62;for(const [x,s,col] of [[W*.17,'A','#888'],[W*.42,'B','#888'],[W*.78,'Weiss','#fff']]){c.fillStyle=col;c.fillRect(x-85,cy-60,170,120);text(c,s,x,cy,39,'#17232c','center');}text(c,'+',W*.295,cy,70,'#fff','center');text(c,'=',W*.60,cy,70,'#fff','center');});
 }
-function uvStation(engine){
- const t=bench(engine,-5.35,5.0,3.15,1.15,PI/2);
- createLabFlashlight(engine,-5.30,5.95,PI/2);createLabFlashlight(engine,-5.30,5.45,PI/2);
- const lamp=new THREE.Group();lamp.name='UV-Taschenlampe';lamp.position.set(-5.3,.878,4.90);lamp.rotation.y=-PI/2;
+function rgbFlashlight(engine,x,z,yaw){
+ const root=new THREE.Group();root.name='RGB-Taschenlampe';root.position.set(x,.878,z);root.rotation.y=yaw;
+ const metal=M(0x434750,{metalness:.55}),dark=M(0x262b32),lens=M(0x27343d,{emissive:0x000000,emissiveIntensity:0});
+ function tube(r,h,z,mat){const o=new THREE.Mesh(new THREE.CylinderGeometry(r,r,h,32),mat);o.rotation.x=PI/2;o.position.z=z;o.castShadow=o.receiveShadow=true;root.add(o);}
+ tube(.055,.26,-.205,metal);tube(.078,.075,-.0395,dark);tube(.06,.006,-.003,lens);
+ const rig=createShadowSpotLight(root,{color:0xff0000,intensity:9,distance:6,decay:1,angle:PI/7,penumbra:.10,near:.04,far:6});let mode=0;
+ engine.register(root,{draggable:true,rotatable:true,interactive:true,compoundCollider:true,rotationStep:15,hoverHint:'RGB-Taschenlampe · Rechtsklick: Licht wechseln',onRightClick(){mode=(mode+1)%4;const color=mode?channels[mode-1]:0x000000;rig.light.color.setHex(color);rig.setOn(mode!==0);lens.emissive.setHex(color);lens.emissiveIntensity=mode?1.1:0;}});engine.trackSpotLight(rig.light,null);return {root,light:rig.light,get mode(){return mode;}};
+}
+function rearStation(engine){
+ const t=bench(engine,-4.65,6.95,4.6,1.55,PI);t.updateMatrixWorld(true);
+ const at=(x,y,z)=>t.localToWorld(V(x,y,z));
+ const rgbLamps=[];for(const x of [-1.95,-1.50,-1.05]){const p=at(x,.878,.52);rgbLamps.push(rgbFlashlight(engine,p.x,p.z,PI));}
+ const prism=prismModel();prism.position.copy(at(1.88,.80,.12));prism.rotation.y=PI;engine.register(prism,{draggable:true,rotatable:false,solid:true,surface:'both',lift:.08,hoverHint:'Glasprisma'});
+ const lamp=new THREE.Group();lamp.name='UV-Taschenlampe';lamp.position.copy(at(-.60,.878,.52));lamp.rotation.y=PI;
  const metal=M(0x434750,{metalness:.55}),dark=M(0x262b32),lensMat=M(0x312a48,{emissive:0x743bff,emissiveIntensity:0});
  function tube(r,h,z,mat){const o=new THREE.Mesh(new THREE.CylinderGeometry(r,r,h,32),mat);o.rotation.x=PI/2;o.position.z=z;o.castShadow=o.receiveShadow=true;lamp.add(o);}
  tube(.055,.26,-.205,metal);tube(.078,.075,-.0395,dark);tube(.06,.006,-.003,lensMat);
  const beam=createShadowSpotLight(lamp,{color:0x7750ff,intensity:.65,distance:5,decay:1,angle:PI/8,penumbra:.18,near:.04,far:5});let on=false;
  engine.register(lamp,{draggable:true,rotatable:true,interactive:true,compoundCollider:true,rotationStep:15,hoverHint:'UV-Taschenlampe · Rechtsklick: schalten',onRightClick(){on=!on;beam.setOn(on);lensMat.emissiveIntensity=on?.55:0;}});engine.trackSpotLight(beam.light,null);
- const items=[];for(const [i,color,fluor] of [[0,0x45664c,0x6cff37],[1,0x756347,0xffb72d],[2,0x65516a,0xff42cf],[3,0x9e9fa2,0]]){const mat=M(color,{emissive:fluor,emissiveIntensity:0});const o=new THREE.Mesh(i%2?new THREE.BoxGeometry(.18,.17,.18):new THREE.SphereGeometry(.095,32,20),mat);o.position.set(-5.42,.8+(i%2?.085:.095),4.42-i*.25);o.castShadow=o.receiveShadow=true;engine.register(o,{draggable:true,rotatable:true,surface:'both',hoverHint:'Materialprobe'});items.push({o,mat,fluor});}
+ const items=[];const palette=[0xff0000,0x00ff00,0x0000ff,0xffff00,0x00ffff,0xff00ff,0xffffff,0x161616,0xe57a20,0x8541bc];
+ const shapes=[()=>new THREE.SphereGeometry(.12,32,24),()=>new THREE.ConeGeometry(.13,.26,4),()=>new THREE.ConeGeometry(.13,.25,32),()=>new THREE.CylinderGeometry(.12,.12,.24,3),()=>new THREE.CylinderGeometry(.11,.11,.25,32)];
+ palette.forEach((color,i)=>{const fluor=[0,0x65ff3f,0,0xffc338,0,0xff42cf,0,0,0x5aff9c,0][i];const mat=M(color,{roughness:.75,metalness:.05,emissive:fluor,emissiveIntensity:0});mat.onBeforeCompile=shader=>{shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>','outgoingLight = (outgoingLight - totalEmissiveRadiance) * step(vec3(0.00001), diffuseColor.rgb) + totalEmissiveRadiance;\n#include <opaque_fragment>');};mat.customProgramCacheKey=()=>'lab4-rear-mask-v1';const geometry=shapes[i%shapes.length]();geometry.computeBoundingBox();const o=new THREE.Mesh(geometry,mat);o.position.copy(at(-1.85+(i%5)*.76,.8-geometry.boundingBox.min.y,-.49+Math.floor(i/5)*.35));o.castShadow=o.receiveShadow=true;engine.register(o,{draggable:true,rotatable:true,surface:'both',hoverHint:'Farbprobe'});items.push({o,mat,fluor,base:new THREE.Color(color)});});
  // UV-Tinte: keine sichtbare Fläche und kein Hover im normalen Licht. Fragmentgenaue Kegelmaske.
  const c=document.createElement('canvas');c.width=1536;c.height=384;const ctx=c.getContext('2d');ctx.clearRect(0,0,c.width,c.height);ctx.font='600 170px system-ui';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillStyle='#fff';ctx.fillText('für Carmen',768,192);
  const tex=texture(c),origin=V(),direction=V(0,0,1),uniforms={ink:{value:tex},lampOrigin:{value:origin},lampDirection:{value:direction},enabled:{value:0},blocked:{value:0}};
  const ink=new THREE.Mesh(new THREE.PlaneGeometry(2.30,.575),new THREE.ShaderMaterial({uniforms,transparent:true,depthWrite:false,toneMapped:false,vertexShader:'varying vec2 vUv; varying vec3 vP; void main(){vUv=uv;vP=(modelMatrix*vec4(position,1.)).xyz;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',fragmentShader:'uniform sampler2D ink; uniform vec3 lampOrigin,lampDirection; uniform float enabled,blocked; varying vec2 vUv; varying vec3 vP; void main(){vec3 d=vP-lampOrigin;float l=length(d);float cone=smoothstep(0.92388,0.95106,dot(normalize(d),lampDirection));float a=texture2D(ink,vUv).a*cone*(1.-smoothstep(4.,5.,l))*enabled*(1.-blocked);if(a<0.005)discard;gl_FragColor=vec4(0.45,1.,0.54,a);}' }));ink.position.set(-8.375,1.65,5.35);ink.rotation.y=PI/2;ink.raycast=()=>{};ink.visible=false;engine.add(ink,{solid:false});
+ const symbolsCanvas=document.createElement('canvas');symbolsCanvas.width=1024;symbolsCanvas.height=256;const sym=symbolsCanvas.getContext('2d');sym.clearRect(0,0,1024,256);sym.strokeStyle='#fff';sym.lineWidth=9;for(let i=0;i<3;i++){const x=180+i*330;sym.beginPath();for(let j=0;j<10;j++){const a=-PI/2+j*PI/5,r=j%2?37:83;const px=x+r*Math.cos(a),py=128+r*Math.sin(a);if(j===0)sym.moveTo(px,py);else sym.lineTo(px,py);}sym.closePath();sym.stroke();}
+ const symbolUniforms={...uniforms,ink:{value:texture(symbolsCanvas)},blocked:{value:0}};const symbols=new THREE.Mesh(new THREE.PlaneGeometry(1.10,.275),new THREE.ShaderMaterial({uniforms:symbolUniforms,transparent:true,depthWrite:false,toneMapped:false,vertexShader:ink.material.vertexShader,fragmentShader:ink.material.fragmentShader}));symbols.position.copy(at(.63,.804,.52));symbols.rotation.set(-PI/2,0,0);symbols.raycast=()=>{};symbols.visible=false;engine.add(symbols,{solid:false});
  const cone=new THREE.Mesh(new THREE.ConeGeometry(Math.tan(PI/8)*5,5,48,1,true),new THREE.MeshBasicMaterial({color:0x7854ed,transparent:true,opacity:.012,side:THREE.DoubleSide,depthWrite:false,blending:THREE.AdditiveBlending,toneMapped:false}));cone.raycast=()=>{};cone.visible=false;engine.add(cone,{solid:false});
- const ray=new THREE.Raycaster(),up=V(0,1,0);function clearTo(p,target){const delta=p.clone().sub(origin),distance=delta.length();if(distance<.04)return true;ray.set(origin,delta.normalize());ray.near=.025;ray.far=Math.max(.025,distance-.025);for(const h of ray.intersectObjects(engine.scene.children,true)){if(!h.object.isMesh)continue;let skip=false;for(let n=h.object;n;n=n.parent){if(!n.visible||n===lamp||n===cone||n===ink||n===target){skip=true;break;}}if(!skip&&h.object.material?.transparent!==true)return false;}return true;}
- function update(){lamp.updateWorldMatrix(true,true);lamp.getWorldPosition(origin);direction.set(0,0,1).applyQuaternion(lamp.getWorldQuaternion(new THREE.Quaternion())).normalize();uniforms.enabled.value=on?1:0;ink.visible=on;cone.visible=on;if(on){cone.position.copy(origin).addScaledVector(direction,2.5);cone.quaternion.setFromUnitVectors(up,direction.clone().negate());uniforms.blocked.value=clearTo(ink.position,ink)?0:1;}for(const {o,mat,fluor} of items){const p=o.getWorldPosition(V()),delta=p.clone().sub(origin),dist=delta.length(),dot=dist>0?delta.dot(direction)/dist:1;const strength=on&&fluor&&dist<5&&dot>Math.cos(PI/8)&&clearTo(p,o)?Math.min(1,Math.max(0,(dot-Math.cos(PI/8))/.06))*(1-dist/5):0;mat.emissiveIntensity=2.2*strength;}}
- return update;
+ const ray=new THREE.Raycaster(),up=V(0,1,0);function clearTo(p,target,from=origin,source=lamp){const delta=p.clone().sub(from),distance=delta.length();if(distance<.04)return true;ray.set(from,delta.normalize());ray.near=.025;ray.far=Math.max(.025,distance-.025);for(const h of ray.intersectObjects(engine.scene.children,true)){if(!h.object.isMesh)continue;let skip=false;for(let n=h.object;n;n=n.parent){if(!n.visible||n===source||n===cone||n===ink||n===symbols||n===target){skip=true;break;}}if(!skip&&h.object.material?.transparent!==true)return false;}return true;}
+ function update(){if(on||rgbLamps.some(r=>r.mode))engine.scene.updateMatrixWorld(true);const activeRGB=rgbLamps.filter(r=>r.mode).map(r=>({root:r.root,origin:r.root.getWorldPosition(V()),direction:V(0,0,1).applyQuaternion(r.root.getWorldQuaternion(new THREE.Quaternion())).normalize(),channel:r.mode-1}));lamp.updateWorldMatrix(true,true);lamp.getWorldPosition(origin);direction.set(0,0,1).applyQuaternion(lamp.getWorldQuaternion(new THREE.Quaternion())).normalize();uniforms.enabled.value=on?1:0;ink.visible=on;symbols.visible=on;cone.visible=on;if(on){cone.position.copy(origin).addScaledVector(direction,2.5);cone.quaternion.setFromUnitVectors(up,direction.clone().negate());uniforms.blocked.value=clearTo(ink.position,ink)?0:1;symbolUniforms.blocked.value=clearTo(symbols.position,symbols)?0:1;}for(const {o,mat,fluor,base} of items){const p=o.getWorldPosition(V()),mask=[0,0,0];for(const r of activeRGB){const d=p.clone().sub(r.origin),len=d.length();if(len>0&&len<6&&d.dot(r.direction)/len>Math.cos(PI/7)&&clearTo(p,o,r.origin,r.root))mask[r.channel]=1;}mat.color.copy(base);if(mask.some(Boolean))mat.color.setRGB(...reflectedRGB([base.r,base.g,base.b],mask));const delta=p.clone().sub(origin),dist=delta.length(),dot=dist>0?delta.dot(direction)/dist:1;const strength=on&&fluor&&dist<5&&dot>Math.cos(PI/8)&&clearTo(p,o)?Math.min(1,Math.max(0,(dot-Math.cos(PI/8))/.06))*(1-dist/5):0;mat.emissiveIntensity=2.2*strength;}}
+ return {update,prism,dispose(){tex.dispose();symbolUniforms.ink.value.dispose();}};
 }
 function materialTable(engine){
  const t=bench(engine,5.45,5.10,2.85,1.15,-PI/2);
- createLabFlashlight(engine,5.52,6.20,-PI/2);
  const colors=[0xb81919,0x22943a,0x2059b9,0xf3d322,0xf1f1ed,0x181a1d];
  colors.forEach((color,i)=>{const g=new THREE.Mesh(i%2?new THREE.BoxGeometry(.20,.19,.20):new THREE.SphereGeometry(.10,32,24),M(color));g.position.set(5.30,.8+(i%2?.095:.10),4.0+i*.32);g.castShadow=g.receiveShadow=true;engine.register(g,{draggable:true,rotatable:true,surface:'both',hoverHint:'Farbprobe'});});
  board(engine,8.34,2.1,5.10,-PI/2,2.75,1.15,(c,W,H)=>{c.fillStyle='#192730';c.fillRect(0,0,W,H);text(c,'Additive Farbmischung',50,66,59);text(c,'Lichtfarben überlagern sich.',50,142,38);c.fillStyle='#000';c.fillRect(450,188,500,H-235);c.globalCompositeOperation='lighter';const r=H*.205;for(const [x,y,col] of [[700,H*.49,'#f00'],[700-r*.55,H*.49+r*.85,'#0f0'],[700+r*.55,H*.49+r*.85,'#00f']]){c.fillStyle=col;c.beginPath();c.arc(x,y,r,0,2*PI);c.fill();}c.globalCompositeOperation='source-over';text(c,'Rot, Grün und Blau',50,H-41,36);});
 }
-export function installExperiments(engine,onComplementSolved){prismStation(engine);absorptionStation(engine);complementStation(engine,onComplementSolved);materialTable(engine);return uvStation(engine);}
+export function installExperiments(engine,{digits,onSolved}){const rear=rearStation(engine);prismStation(engine,rear.prism,digits[0],()=>onSolved(0));const absorption=absorptionStation(engine,digits[1],()=>onSolved(1));complementStation(engine,digits[3],()=>onSolved(3));materialTable(engine);return {update(dt){absorption.update(dt);rear.update();},dispose(){absorption.dispose();rear.dispose();}};}
