@@ -1,9 +1,10 @@
 // Optik-Labor – Level 4: Additive RGB-Farbmischung.
 // Eigenständiges ES-Modul; der bestehende Level-Loader und Türübergang bleiben erhalten.
 import {THREE, TABLE, box} from './engine.js';
-import {installWallVideo} from './wall-video.js';
+import {installWallVideo} from './wall-video.js?v=5.27';
+import {installExperiments} from './level4-experiments.js?v=5.27';
 
-export const INSTRUCTIONS = 'Mische Licht mit den drei Drehknöpfen am Projektor. Bestimme die RGB-Stufen der vier Zielfarben. Stelle sie an der Code-Tafel ein und prüfe den Code.';
+export const INSTRUCTIONS = 'Mische Licht am RGB-Projektor und bestimme die vier Zielfarben. Ergänze die drei Komplementärfarben zu Weiss. Prüfe beide Tafeln. Untersuche auch das Prisma und die Wirkung farbigen Lichts auf Gegenstände.';
 export const MEDIA = Object.freeze({videoSrc:'./assets/video4.mp4',videoTitle:'ADDITIVE RGB-FARBMISCHUNG',wikiPage:'lichtmodelle/das-wellenmodell/farben-mischen'});
 export const RGB_VALUES = Object.freeze([0,128,255]);
 const CHANNELS = ['Rot','Grün','Blau'];
@@ -118,7 +119,7 @@ function buildProjector(engine,projection){
  }
  sync();
 }
-function buildCodeBoard(engine,targets){
+function buildCodeBoard(engine,targets,onSolved){
  const board=new THREE.Group();board.position.set(2.87,1.60,SCREEN_Z);board.name='Code-Tafel';
  const border=M(0x425460,{emissive:0x17242a,emissiveIntensity:.20}),back=M(0x222d36);
  board.add(box(2.59,1.47,.05,border,0,0,-.014),box(2.47,1.35,.04,back,0,0,.006));
@@ -144,7 +145,7 @@ function buildCodeBoard(engine,targets){
   if(solved)return;
   if(!matchesTargets(targets,entries)){engine.audio.play('error');engine.showInteractionNotice('Noch nicht richtig.');return;}
   solved=true;border.color.setHex(0x21875b);border.emissive.setHex(0x28df83);border.emissiveIntensity=1.05;checkMat.color.setHex(0x1d784c);checkMat.emissive.setHex(0x1de480);checkMat.emissiveIntensity=.6;
-  engine.completeLevel();
+  onSolved();
  }});
 }
 function installResearchComputer(engine){
@@ -180,7 +181,11 @@ export function buildLevel(engine){
  const wall=new THREE.Group();wall.add(box(5.98,2.86,.16,M(0x35414a),1.38,1.43,SCREEN_Z-.12));
  wall.add(box(W+.12,H+.12,.04,M(0xf2f2f2,{roughness:1,metalness:0}),0,SCREEN_Y,SCREEN_Z-.024));
  furniture(engine,wall);
- const projection=buildProjection(engine);buildProjector(engine,projection);buildCodeBoard(engine,chooseTargets());
+ const projection=buildProjection(engine);buildProjector(engine,projection);
+ let rgbDone=false,complementDone=false;
+ const checkExit=()=>{if(rgbDone&&complementDone)engine.completeLevel();};
+ buildCodeBoard(engine,chooseTargets(),()=>{rgbDone=true;engine.audio.play('confirm');checkExit();});
+ engine.setUpdate(installExperiments(engine,()=>{complementDone=true;checkExit();}));
  installResearchComputer(engine);
- installWallVideo(engine,{videoSrc:MEDIA.videoSrc,videoTitle:MEDIA.videoTitle,compact:true});
+ installWallVideo(engine,{videoSrc:MEDIA.videoSrc,videoTitle:MEDIA.videoTitle,compact:true,clickToPower:true,nativeFallback:true});
 }
