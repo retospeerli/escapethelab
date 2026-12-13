@@ -304,50 +304,116 @@ function makeBustPlaque(spec){
 }
 
 const THINGLINK_URL='https://www.thinglink.com/view/scene/2141548912161325733';
-// Gegenüber der Ausgangstür. Die Wandstation verteilt sich bewusst über die
-// freie Rückwand; ein Klick öffnet direkt die interaktive ThingLink-Seite.
+// Projektion einer HTML-Ebene direkt auf die WebGL-Wand, ohne Dialog.
+// X/Y sind CSS-Pixel des iframes, A/B/C die homogenen Clip-Koordinaten
+// des Ursprungs und der zwei lokalen Einheitsrichtungen. CSS dividiert
+// die Bildschirmkoordinaten durch dasselbe W wie die 3D-Kamera.
+export function wallIframeMatrix(A,B,C,viewportWidth,viewportHeight){
+ const X=v=>(v.x+v.w)*viewportWidth/2;
+ const Y=v=>(v.w-v.y)*viewportHeight/2;
+ const n=A.w;
+ return [X(B)/n,Y(B)/n,0,B.w/n, X(C)/n,Y(C)/n,0,C.w/n,
+         0,0,1,0, X(A)/n,Y(A)/n,0,1];
+}
+
 export function installThingLink(engine,{x=3.55,wallZ=8.30}={}){
+ const W=960,H=720,width=3.35,height=width*H/W;
+ const SHOW_DISTANCE=4.0,INTERACT_DISTANCE=2.65,REARM_DISTANCE=3.05;
  const group=new THREE.Group();group.name='Die Physiker – ThingLink';group.position.set(x,2.08,wallZ);group.rotation.y=Math.PI;
- const width=3.35,height=2.46;
  const frame=box(width+.12,height+.12,.075,material(0x28343b),0,0,-.025);frame.castShadow=false;group.add(frame);
- const c=document.createElement('canvas');c.width=1280;c.height=900;const ctx=c.getContext('2d');
- ctx.fillStyle='#f0eee8';ctx.fillRect(0,0,1280,900);
- ctx.fillStyle='#24343c';ctx.fillRect(0,0,1280,120);
- ctx.fillStyle='#fbfaf5';ctx.textAlign='center';ctx.textBaseline='middle';ctx.font='bold 60px system-ui';ctx.fillText('Die Physiker',640,62);
- ctx.fillStyle='#40545d';ctx.font='34px system-ui';ctx.fillText('Interaktive Ausstellung · direkt anklicken',640,164);
- ctx.fillStyle='#d7e4ec';ctx.fillRect(86,226,1108,540);
- const cols=[120,420,720,1020],rows=[260,455];
- ctx.font='bold 28px system-ui';
- ['Büsten','Audio','Optik','Geschichte','Forschen','Museum','Licht','Entdecken'].forEach((label,i)=>{
-   const x0=cols[i%4],y0=rows[(i/4)|0];
-   ctx.fillStyle='#295d8a';ctx.beginPath();ctx.arc(x0,y0,18,0,Math.PI*2);ctx.fill();
-   ctx.fillStyle='#ffffff';ctx.beginPath();ctx.arc(x0,y0,7,0,Math.PI*2);ctx.fill();
-   ctx.fillStyle='#27424d';ctx.fillRect(x0+38,y0-20,154,40);
-   ctx.fillStyle='#f8fbff';ctx.textAlign='left';ctx.fillText(label,x0+56,y0+1);
- });
- ctx.strokeStyle='#8ba0ac';ctx.lineWidth=4;ctx.strokeRect(86,226,1108,540);
- ctx.fillStyle='#334b56';ctx.font='30px system-ui';ctx.textAlign='center';ctx.fillText('ThingLink · im Labor anklicken · Maus wird automatisch freigegeben',640,830);
- const tex=new THREE.CanvasTexture(c);tex.colorSpace=THREE.SRGBColorSpace;
- const screen=new THREE.Mesh(new THREE.PlaneGeometry(width,height),new THREE.MeshBasicMaterial({map:tex,toneMapped:false}));screen.position.z=.023;group.add(screen);
- let closeDialog=null,disposed=false;
- function open(){
-  if(disposed||closeDialog||engine.state!=='playing'||engine.dialogOpen||engine.held||!engine.withinReach(group))return;
-  engine.closeMuseumProfile();
-  const dialog=document.createElement('dialog');dialog.setAttribute('aria-label','Die Physiker – ThingLink');
-  Object.assign(dialog.style,{width:'min(1240px,96vw)',height:'min(900px,96vh)',maxWidth:'96vw',maxHeight:'96vh',padding:'0',overflow:'hidden',background:'#fff',color:'#22313a',border:'1px solid #7c8b93',borderRadius:'10px'});
-  const layout=document.createElement('div');Object.assign(layout.style,{display:'flex',flexDirection:'column',height:'100%'});
-  const toolbar=document.createElement('header');Object.assign(toolbar.style,{display:'flex',alignItems:'center',flexWrap:'wrap',gap:'10px',padding:'8px 12px',background:'#e5edf1'});
-  const title=document.createElement('strong');title.textContent='Die Physiker';title.style.marginRight='auto';
-  const link=document.createElement('a');link.href=THINGLINK_URL;link.target='_blank';link.rel='noopener noreferrer';link.textContent='Im neuen Browser-Tab öffnen';link.style.color='#194c80';
-  const closeButton=document.createElement('button');closeButton.type='button';closeButton.textContent='×';closeButton.setAttribute('aria-label','ThingLink schliessen');closeButton.style.padding='6px 14px';
-  const iframe=document.createElement('iframe');iframe.title='Die Physiker';iframe.width='960';iframe.height='720';iframe.dataset.originalWidth='1448';iframe.dataset.originalHeight='1086';iframe.setAttribute('allow','gyroscope; accelerometer; magnetometer; fullscreen');iframe.allowFullscreen=true;iframe.setAttribute('scrolling','no');
-  Object.assign(iframe.style,{border:'none',width:'100%',flex:'1',minHeight:'0',background:'#fff'});
-  toolbar.append(title,link,closeButton);layout.append(toolbar,iframe);dialog.append(layout);document.body.append(dialog);
-  engine.dialogOpen=true;engine.releaseMouse();engine.syncHUD();
-  const close=(resume=true)=>{if(closeDialog!==close)return;closeDialog=null;iframe.src='about:blank';dialog.remove();engine.dialogOpen=false;engine.syncHUD();if(resume&&engine.state==='playing')engine.captureMouse();};
-  closeDialog=close;closeButton.onclick=()=>close();dialog.addEventListener('cancel',event=>{event.preventDefault();close();});
-  try{dialog.showModal();iframe.src=THINGLINK_URL;}catch(error){close(false);console.error(error);}
+ const screen=box(width,height,.012,new THREE.MeshBasicMaterial({color:0x202a30,toneMapped:false}),0,0,.022);screen.castShadow=screen.receiveShadow=false;group.add(screen);
+ const title=makeTextPanel('Die Physiker',width,.19,'#28343b','#f7f7f0');title.position.set(0,height/2+.12,.025);group.add(title);
+ engine.add(group,{solid:false});
+ // Das unveränderte Original-iframe bleibt während des gesamten Levelbesuchs
+ // im DOM. Keine Kopie, kein Screenshot und kein Ein-/Ausschaltknopf.
+ const layer=document.createElement('div');
+ Object.assign(layer.style,{position:'absolute',inset:'0',zIndex:'2',overflow:'hidden',pointerEvents:'none'});
+ const iframe=document.createElement('iframe');iframe.title='Die Physiker';iframe.width=String(W);iframe.height=String(H);iframe.dataset.originalWidth='1448';iframe.dataset.originalHeight='1086';
+ iframe.setAttribute('type','text/html');iframe.setAttribute('allow','gyroscope; accelerometer; magnetometer; fullscreen');iframe.setAttribute('scrolling','no');iframe.allowFullscreen=true;iframe.setAttribute('webkitallowfullscreen','');iframe.setAttribute('mozallowfullscreen','');
+ Object.assign(iframe.style,{position:'absolute',left:'0',top:'0',width:W+'px',height:H+'px',border:'none',background:'#202a30',transformOrigin:'0 0',display:'none',pointerEvents:'none'});
+ layer.append(iframe);engine.container.append(layer);iframe.src=THINGLINK_URL;
+ // Das responsive.js der Standard-Einbettung ist hier bewusst nicht nötig:
+ // die feste 4:3-Fläche wird von der Perspektivmatrix des Spiels skaliert.
+ const hint=document.createElement('div');hint.setAttribute('role','status');
+ Object.assign(hint.style,{position:'fixed',bottom:'24px',left:'50%',transform:'translateX(-50%)',zIndex:'3',padding:'9px 15px',background:'#111c24e8',color:'#edf5f7',border:'1px solid #758a94',borderRadius:'8px',font:'14px system-ui',textAlign:'center',pointerEvents:'none',maxWidth:'90vw',display:'none'});
+ const hintText=document.createElement('span');hintText.textContent='ThingLink direkt bedienen. ';
+ const resume=document.createElement('button');resume.type='button';resume.textContent='Weitergehen';resume.style.cssText='padding:6px 12px;margin-left:8px;pointer-events:auto;font-size:14px';
+ hint.append(hintText,resume);document.body.append(hint);
+ const vp=new THREE.Matrix4(),localToClip=new THREE.Matrix4(),origin=new THREE.Vector4(),dx=new THREE.Vector4(),dy=new THREE.Vector4();
+ const cameraLocal=new THREE.Vector3(),look=new THREE.Vector3(),normal=new THREE.Vector3(),worldPoint=new THREE.Vector3(),dir=new THREE.Vector3();
+ const ray=new THREE.Raycaster();
+ let disposed=false,raf=0,armed=true,shown=false,interacting=false,previousTransform='',lastOcclusion=0,clear=true,lastCameraKey='';
+ function restoreHint(){if(interacting){interacting=false;hint.style.display='none';engine.syncHUD();}}
+ function hide(){iframe.style.display='none';iframe.style.pointerEvents='none';shown=false;restoreHint();}
+ resume.addEventListener('click',()=>{armed=false;engine.captureMouse();});
+ // Verdeckte Wandflächen nicht über davorstehende Möbel/Objekte zeichnen.
+ // Wenige Stichproben, nur in Wandnähe und bei geänderter Kameraposition.
+ function clearView(now){
+  const key=engine.camera.position.toArray().map(n=>n.toFixed(2)).join(',');
+  if(key===lastCameraKey&&now-lastOcclusion<300)return clear;
+  if(now-lastOcclusion<90)return clear;
+  lastOcclusion=now;lastCameraKey=key;clear=true;
+  engine.scene.updateMatrixWorld(true);
+  for(const [u,v] of [[0,0],[-.40,-.40],[.40,-.40],[-.40,.40],[.40,.40]]){
+   worldPoint.set(u*width,v*height,.031);group.localToWorld(worldPoint);
+   dir.copy(worldPoint).sub(engine.camera.position);const d=dir.length();if(d<.05)continue;
+   ray.set(engine.camera.position,dir.normalize());ray.near=.03;ray.far=d-.035;
+   const hits=ray.intersectObjects(engine.scene.children,true);
+   for(const hit of hits){
+    if(!hit.object.isMesh)continue;
+    let skip=false;for(let a=hit.object;a;a=a.parent){if(!a.visible||a===group){skip=true;break;}}
+    if(skip)continue;
+    const mats=Array.isArray(hit.object.material)?hit.object.material:[hit.object.material];
+    if(mats.every(m=>!m||!m.visible||m.colorWrite===false||(m.transparent&&m.opacity<.98)))continue;
+    clear=false;break;
+   }
+   if(!clear)break;
+  }
+  return clear;
  }
- engine.register(group,{solid:false,interactive:true,hoverHint:'ThingLink öffnen',onClick:open});
- return {dispose(){disposed=true;closeDialog?.(false);}};
+ function tick(now){
+  if(disposed)return;raf=requestAnimationFrame(tick);
+  if(engine.state!=='playing'||!engine.canMove||engine.ride||engine.held||document.hidden){hide();armed=true;return;}
+  const cam=engine.camera;cam.updateMatrixWorld(true);group.updateWorldMatrix(true,false);
+  cameraLocal.copy(cam.position);group.worldToLocal(cameraLocal);
+  const distance=Math.hypot(Math.max(0,Math.abs(cameraLocal.x)-width/2),Math.max(0,Math.abs(cameraLocal.y)-height/2),cameraLocal.z-.031);
+  // Der Mittelpunktstrahl muss die Bildschirmfläche tatsächlich treffen,
+  // nicht bloss in deren Nähe zeigen. Seitliches Vorbeigehen bleibt möglich.
+  cam.getWorldDirection(look);normal.set(0,0,1).applyQuaternion(group.quaternion);
+  const facing=look.dot(normal)<-.20;
+  const localLook=look.clone().applyQuaternion(group.quaternion.clone().invert());
+  const t=(.031-cameraLocal.z)/localLook.z;
+  const aimed=facing&&t>0&&Math.abs(cameraLocal.x+t*localLook.x)<width/2&&Math.abs(cameraLocal.y+t*localLook.y)<height/2;
+  if(distance>REARM_DISTANCE||!aimed)armed=true;
+  if(distance>SHOW_DISTANCE||cameraLocal.z<=.14||!facing){hide();return;}
+  vp.multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse);localToClip.multiplyMatrices(vp,group.matrixWorld);
+  origin.set(-width/2,height/2,.031,1).applyMatrix4(localToClip);
+  dx.set(width/W,0,0,0).applyMatrix4(localToClip);dy.set(0,-height/H,0,0).applyMatrix4(localToClip);
+  let minX=Infinity,maxX=-Infinity,minY=Infinity,maxY=-Infinity;
+  for(const [u,v] of [[0,0],[W,0],[0,H],[W,H]]){
+   const w=origin.w+dx.w*u+dy.w*v;
+   if(w<=cam.near){hide();return;}
+   const px=(origin.x+dx.x*u+dy.x*v)/w,py=(origin.y+dx.y*u+dy.y*v)/w;
+   minX=Math.min(minX,px);maxX=Math.max(maxX,px);minY=Math.min(minY,py);maxY=Math.max(maxY,py);
+  }
+  if(maxX<-1||minX>1||maxY<-1||minY>1||!clearView(now)){hide();return;}
+  const cw=engine.container.clientWidth,ch=engine.container.clientHeight;if(!cw||!ch){hide();return;}
+  const matrix=wallIframeMatrix(origin,dx,dy,cw,ch);
+  if(!matrix.every(Number.isFinite)){hide();return;}
+  const css='matrix3d('+matrix.map(n=>n.toFixed(10)).join(',')+')';
+  if(css!==previousTransform){iframe.style.transform=css;previousTransform=css;}
+  if(!shown){iframe.style.display='block';shown=true;}
+  // Nähe + Blick auf den Bildschirm schaltet den Cursor automatisch frei.
+  // Nach Klick neben die Fläche erst erneut freigeben, wenn der Spieler
+  // weggeschaut oder sich entfernt hat (kein Pointer-Lock-Pingpong).
+  if(armed&&aimed&&distance<=INTERACT_DISTANCE&&engine.locked){armed=false;engine.releaseMouse();}
+  if(!engine.locked&&distance<=INTERACT_DISTANCE){
+   if(aimed)armed=false;
+   iframe.style.pointerEvents='auto';hint.style.display='block';interacting=true;
+   if(engine.captureHint)engine.captureHint.hidden=true;
+  }else{iframe.style.pointerEvents='none';restoreHint();}
+
+ }
+ raf=requestAnimationFrame(tick);
+ return {dispose(){disposed=true;cancelAnimationFrame(raf);restoreHint();iframe.src='about:blank';layer.remove();hint.remove();}};
 }
