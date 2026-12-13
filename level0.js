@@ -11,36 +11,48 @@ export const INSTRUCTIONS = "Erkunde das Optik-Museum und lerne die Steuerung Sc
 const material=(color,extra={})=>new THREE.MeshStandardMaterial({color,...extra});
 
 
-// GLB-Dateien direkt in assets/, Y nach oben.
+// Optimierte, indizierte GLB-Büsten in assets/, Y nach oben, Masse in Metern.
+// up:'Y' für bereits Three.js-orientierte Modelle; yaw in Radiant zur Feinausrichtung.
 // Weitere Büsten lassen sich hier ergänzen (maximal 12 freie Sockelplätze).
 export const BUSTS_CONFIG=Object.freeze([
- {name:'Euklid',dates:'um 300 v. Chr.',file:'euklid.glb',up:'Y',yaw:0,description:'Euklid beschrieb die geometrische Optik. Er untersuchte die geradlinige Ausbreitung von Lichtstrahlen und die Geometrie des Sehens.'},
- {name:'Archimedes',dates:'um 287–212 v. Chr.',file:'archimedes.glb',up:'Y',yaw:0,description:'Archimedes untersuchte geometrische und mechanische Zusammenhänge. Ihm werden auch Untersuchungen zu Spiegeln zugeschrieben; die Geschichte von den Brennspiegeln ist historisch nicht gesichert.'},
- {name:'Nikolaus Kopernikus',dates:'1473–1543',file:'nikolaus_kopernikus.glb',up:'Y',yaw:0,description:'Kopernikus entwickelte ein heliozentrisches Weltmodell. Damit schuf er eine neue Grundlage für die astronomische Beobachtung und die Erklärung der Planetenbewegungen.'},
- {name:'Johannes Kepler',dates:'1571–1630',file:'johannes_kepler.glb',up:'Y',yaw:0,description:'Kepler erklärte die Bildentstehung im Auge und beschrieb ein Fernrohr aus zwei Sammellinsen.'},
- {name:'Galileo Galilei',dates:'1564–1642',file:'galileo_galilei.glb',up:'Y',yaw:0,description:'Galilei verbesserte das Fernrohr und nutzte es für astronomische Beobachtungen, etwa der Jupitermonde und der Venusphasen.'},
- {name:'Christiaan Huygens',dates:'1629–1695',file:'christiaan_huygens.glb',up:'Y',yaw:0,description:'Huygens entwickelte eine Wellentheorie des Lichts. Mit seinem Prinzip lassen sich Ausbreitung und Brechung von Wellen erklären.'},
- {name:'Isaac Newton',dates:'1643–1727',file:'isaac_newton.glb',up:'Y',yaw:0,description:'Newton zerlegte weisses Licht mit einem Prisma in Spektralfarben. Er zeigte, dass weisses Licht aus verschiedenen Farben zusammengesetzt ist.'},
- {name:'Heinrich Hertz',dates:'1857–1894',file:'heinrich_hertz.glb',up:'Y',yaw:0,description:'Hertz erzeugte und wies elektromagnetische Wellen experimentell nach. Ihre Reflexion und Brechung bestätigten die Verwandtschaft von Radiowellen und Licht.'},
- {name:'Max Planck',dates:'1858–1947',file:'max_planck.glb',up:'Y',yaw:0,description:'Planck führte bei der Erklärung der Wärmestrahlung Energiequanten ein. Daraus entwickelte sich die Quantenphysik.'},
- {name:'Werner Heisenberg',dates:'1901–1976',file:'werner_heisenberg.glb',up:'Y',yaw:0,description:'Heisenberg war einer der Begründer der Quantenmechanik. Seine Unschärferelation beschreibt grundlegende Grenzen bei der gleichzeitigen Bestimmung bestimmter physikalischer Grössen.'},
- {name:'Albert Einstein',dates:'1879–1955',file:'albert_einstein.glb',up:'Y',yaw:0,description:'Einstein erklärte 1905 den photoelektrischen Effekt mit Lichtquanten. Damit begründete er einen wichtigen Teil der Quantenphysik.'},
- {name:'Alhazen (Ibn al-Haytham)',dates:'um 965–1040',file:'alhazen.glb',up:'Y',yaw:0,description:'Alhazen untersuchte die geradlinige Lichtausbreitung und die Camera obscura. Er erklärte das Sehen durch Licht, das von Gegenständen ins Auge gelangt.'}
+ {name:'Euklid',dates:'um 300 v. Chr.',file:'euklid.glb',aliases:[],up:'Y',yaw:0,description:'Euklid beschrieb die geometrische Optik. Er untersuchte die geradlinige Ausbreitung von Lichtstrahlen und die Geometrie des Sehens.'},
+ {name:'Archimedes',dates:'um 287–212 v. Chr.',file:'archimedes.glb',aliases:[],up:'Y',yaw:0,description:'Archimedes untersuchte geometrische und mechanische Zusammenhänge. Ihm werden auch Untersuchungen zu Spiegeln zugeschrieben; die Geschichte von den Brennspiegeln ist historisch nicht gesichert.'},
+ {name:'Nikolaus Kopernikus',dates:'1473–1543',file:'nikolaus_kopernikus.glb',aliases:[],up:'Y',yaw:0,description:'Kopernikus entwickelte ein heliozentrisches Weltmodell. Damit schuf er eine neue Grundlage für die astronomische Beobachtung und die Erklärung der Planetenbewegungen.'},
+ {name:'Johannes Kepler',dates:'1571–1630',file:'johannes_kepler.glb',aliases:[],up:'Y',yaw:0,description:'Kepler erklärte die Bildentstehung im Auge und beschrieb ein Fernrohr aus zwei Sammellinsen.'},
+ {name:'Galileo Galilei',dates:'1564–1642',file:'galileo_galilei.glb',aliases:[],up:'Y',yaw:0,description:'Galilei verbesserte das Fernrohr und nutzte es für astronomische Beobachtungen, etwa der Jupitermonde und der Venusphasen.'},
+ {name:'Christiaan Huygens',dates:'1629–1695',file:'christiaan_huygens.glb',aliases:[],up:'Y',yaw:0,description:'Huygens entwickelte eine Wellentheorie des Lichts. Mit seinem Prinzip lassen sich Ausbreitung und Brechung von Wellen erklären.'},
+ {name:'Isaac Newton',dates:'1643–1727',file:'isaac_newton.glb',aliases:[],up:'Y',yaw:0,description:'Newton zerlegte weisses Licht mit einem Prisma in Spektralfarben. Er zeigte, dass weisses Licht aus verschiedenen Farben zusammengesetzt ist.'},
+ {name:'Heinrich Hertz',dates:'1857–1894',file:'heinrich_hertz.glb',aliases:[],up:'Y',yaw:0,description:'Hertz erzeugte und wies elektromagnetische Wellen experimentell nach. Ihre Reflexion und Brechung bestätigten die Verwandtschaft von Radiowellen und Licht.'},
+ {name:'Max Planck',dates:'1858–1947',file:'max_planck.glb',aliases:[],up:'Y',yaw:0,description:'Planck führte bei der Erklärung der Wärmestrahlung Energiequanten ein. Daraus entwickelte sich die Quantenphysik.'},
+ {name:'Werner Heisenberg',dates:'1901–1976',file:'werner_heisenberg.glb',aliases:[],up:'Y',yaw:0,description:'Heisenberg war einer der Begründer der Quantenmechanik. Seine Unschärferelation beschreibt grundlegende Grenzen bei der gleichzeitigen Bestimmung bestimmter physikalischer Grössen.'},
+ {name:'Albert Einstein',dates:'1879–1955',file:'albert_einstein.glb',aliases:[],up:'Y',yaw:0,description:'Einstein erklärte 1905 den photoelektrischen Effekt mit Lichtquanten. Damit begründete er einen wichtigen Teil der Quantenphysik.'},
+ {name:'Alhazen (Ibn al-Haytham)',dates:'um 965–1040',file:'alhazen.glb',aliases:[],up:'Y',yaw:0,description:'Alhazen untersuchte die geradlinige Lichtausbreitung und die Camera obscura. Er erklärte das Sehen durch Licht, das von Gegenständen ins Auge gelangt.'}
 ]);
-export function fitBustGeometry(geometry,{up='Y',height=.56}={}){
- const p=geometry.getAttribute('position');if(!p||p.count<3)throw new Error('Leere GLB-Geometrie');
+export function fitBustGeometry(geometry,{up='Z',height=.56}={}){
+ const p=geometry.getAttribute('position');if(!p||p.count<3)throw new Error('Leere Büsten-Geometrie');
  if(up==='Z')geometry.rotateX(-Math.PI/2);else if(up!=='Y')throw new Error('Büsten-Hochachse muss Y oder Z sein');
  geometry.computeBoundingBox();const b=geometry.boundingBox,size=b.getSize(new THREE.Vector3()),center=b.getCenter(new THREE.Vector3());
- if(!Number.isFinite(size.x+size.y+size.z)||size.y<=0||size.x<=0||size.z<=0)throw new Error('Ungültige GLB-Geometrie');
+ if(!Number.isFinite(size.x+size.y+size.z)||size.y<=0||size.x<=0||size.z<=0)throw new Error('Ungültige Büsten-Geometrie');
  const scale=Math.min(height/size.y,.68/size.x,.60/size.z);
- geometry.translate(-center.x,-b.min.y,-center.z);geometry.scale(scale,scale,scale);if(!geometry.hasAttribute("normal"))geometry.computeVertexNormals();geometry.computeBoundingBox();return geometry;
+ geometry.translate(-center.x,-b.min.y,-center.z);geometry.scale(scale,scale,scale);if(!geometry.getAttribute('normal'))geometry.computeVertexNormals();geometry.computeBoundingBox();return geometry;
 }
-function pedestal(engine,bust,spec,index){
+function pedestal(engine,geometry,spec,index,surfaces){
  const side=index<6?-1:1,k=index%6,x=side*7.25,z=-6.2+k*2.25;
  const g=new THREE.Group();g.position.set(x,0,z);g.rotation.y=side<0?Math.PI/2:-Math.PI/2;g.name=spec.name;
  const dark=material(0x393e43,{roughness:.72,metalness:.05}),top=material(0x67615b,{roughness:.55});
  g.add(box(.82,.075,.78,dark,0,.0375,0),box(.72,1.025,.68,top,0,.5875,0),box(.84,.05,.80,dark,0,1.125,0));
- bust.position.y=1.15;bust.rotation.y=spec.yaw||0;bust.castShadow=bust.receiveShadow=true;g.add(bust);
+ const label=makeTextPanel(spec.name,.68,.135,'#242d35','#f6f1e7');label.position.set(0,.98,.344);g.add(label);
+ // Carrara-Marmor aus den gelieferten GLBs: eingebackene Vertexfarben, keine Ersatztextur.
+ const surface=surfaces[0]??(surfaces[0]=material(0xffffff,{vertexColors:true,roughness:.87,metalness:0}));
+ const bust=new THREE.Mesh(geometry,surface);bust.position.y=1.15;bust.rotation.y=spec.yaw||0;bust.castShadow=false;bust.receiveShadow=true;
+ // Die statische Ausstellungsbüste muss nicht bei jedem Frame durch die
+ // Schattenkarten aller Lichtquellen und den Fadenkreuz-Raycaster laufen.
+ // Unsichtbare einfache Trefferbox für Hover und Steckbrief; keine Doppel-Kollision.
+ bust.raycast=()=>{};g.add(bust);
+ geometry.computeBoundingBox();const b=geometry.boundingBox,size=b.getSize(new THREE.Vector3()),center=b.getCenter(new THREE.Vector3());
+ const hit=new THREE.Mesh(new THREE.BoxGeometry(size.x,size.y,size.z),new THREE.MeshBasicMaterial({colorWrite:false,depthWrite:false,visible:false}));
+ hit.position.copy(center.applyAxisAngle(new THREE.Vector3(0,1,0),bust.rotation.y));hit.position.y+=1.15;hit.rotation.y=bust.rotation.y;
+ hit.castShadow=hit.receiveShadow=false;hit.userData.noCollider=true;g.add(hit);
  g.updateMatrixWorld(true);engine.addFurniture(g,new THREE.Box3().setFromObject(g));
  engine.register(g,{solid:false,interactive:true,hoverHint:spec.name,onClick(){engine.showMuseumProfile(g,spec);}});
 }
@@ -69,40 +81,46 @@ function museumExhibits(engine){
  rail.add(box(.11,.17,.18,black,-.58,.37,0),box(.025,.24,.25,material(0xe2e1da,{roughness:.88}),.6,.37,0));movable(rail,'Optische Bank',-3.95,-4.8);
 }
 function installMuseum(engine){
- museumExhibits(engine);let alive=true,ready=false,count=0;const controller=new AbortController();
+ museumExhibits(engine);let alive=true,ready=false,count=0;const controller=new AbortController(),surfaces=[];
  // Der Import erfolgt nur in Level 0. Ein fehlender Addon-Download kann die
-
+ // anderen Labore nicht am Start hindern. Promise.allSettled hält die Zählung stabil.
  async function build(){
   try{
-   const {GLTFLoader}=await import('three/addons/loaders/GLTFLoader.js');
-   const {MeshoptDecoder}=await import('three/addons/libs/meshopt_decoder.module.js');
-   const loader=new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
-   let next=0;
-   async function worker(){
-    while(alive && next<BUSTS_CONFIG.length){
-     const i=next++,spec=BUSTS_CONFIG[i];
-     let bust;
+   const {GLTFLoader}=await import('three/addons/loaders/GLTFLoader.js');if(!alive)return;
+   const loader=new GLTFLoader();
+   async function load(spec){
+    for(const filename of [spec.file,...(spec.aliases||[])]){
+     if(!alive)return null;
+     let geometry=null;
      try{
-      const response=await fetch('./assets/'+spec.file,{signal:controller.signal});
-      if(!response.ok)throw Error('HTTP '+response.status);
-      const data=await response.arrayBuffer();
-      if(!alive)return;
-      const gltf=await loader.parseAsync(data,'');
-      bust=gltf.scene.getObjectByProperty('isMesh',true);
-      if(!bust)throw Error('Keine Geometrie');
-      if(!alive){bust.geometry.dispose();bust.material.dispose();return;}
-      fitBustGeometry(bust.geometry,spec);
-      pedestal(engine,bust,spec,i);
-      count++;
-     }catch(error){
-      bust?.geometry.dispose();bust?.material.dispose();
-      if(alive)console.warn(spec.file,error);
-     }
+      // GLB-Magic prüfen: keine 404-HTML-Seite und keine schwere STL-Rückfallebene.
+      const response=await fetch('./assets/'+encodeURIComponent(filename)+'?v=5.39',{signal:controller.signal});if(!response.ok)continue;
+      const data=await response.arrayBuffer();if(!alive)return null;
+      if(data.byteLength<20||new DataView(data).getUint32(0,true)!==0x46546c67)continue;
+      const gltf=await loader.parseAsync(data,'./assets/');
+      let mesh=null;gltf.scene.traverse(o=>{if(!mesh&&o.isMesh)mesh=o;});
+      if(mesh&&alive){mesh.updateWorldMatrix(true,false);geometry=mesh.geometry.clone();geometry.applyMatrix4(mesh.matrixWorld);}
+      gltf.scene.traverse(o=>{o.geometry?.dispose();if(o.material)for(const m of Array.isArray(o.material)?o.material:[o.material])m.dispose();});
+      if(!geometry||!alive){geometry?.dispose();return null;}
+      if(!geometry.getAttribute('color'))throw new Error('Carrara-Vertexfarben fehlen');
+      return fitBustGeometry(geometry,spec);
+     }catch(error){geometry?.dispose();console.warn('Büste konnte nicht geladen werden:',filename,error);}
     }
+    return null;
    }
-   await Promise.all([worker(),worker()]);
-  }catch(error){console.warn('GLTFLoader nicht verfügbar',error);}
-  finally{if(alive)ready=true;}
+   const specs=BUSTS_CONFIG.slice(0,12);
+   // Kleine Ladegruppen statt zwölf gleichzeitiger Parser- und Upload-Spitzen.
+   for(let base=0;base<specs.length&&alive;base+=3){
+    const batch=specs.slice(base,base+3),result=await Promise.allSettled(batch.map(load));
+    for(let i=0;i<result.length;i++){
+     const r=result[i];if(r.status!=='fulfilled'||!r.value)continue;
+     if(!alive){r.value.dispose();continue;}
+     try{pedestal(engine,r.value,batch[i],count,surfaces);count++;}catch(error){r.value.dispose();console.warn('Büste konnte nicht aufgestellt werden:',batch[i].name,error);}
+    }
+    if(alive)await new Promise(resolve=>setTimeout(resolve,0));
+   }
+  }catch(error){console.warn('GLTFLoader nicht verfügbar:',error);}
+  finally{if(alive){ready=true;if(count===0)console.warn('Keine GLB-Büsten geladen. Dateinamen in BUSTS_CONFIG und assets/ prüfen.');}}
  }
  void build();return {get ready(){return ready;},get count(){return count;},dispose(){alive=false;controller.abort();}};
 }
