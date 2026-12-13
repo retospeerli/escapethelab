@@ -457,7 +457,8 @@ export class LabEngine {
       if(visible){
         const heading=this.rotationHint.querySelector('strong');
         const option=this.objects.get(this.selected);
-        const text=`${option.rotationLabel||'Objekt drehen'} · ${option.rotationStep}°`;
+        const text=option.slideStep?'Papier verschieben · 1 cm':`${option.rotationLabel||'Objekt drehen'} · ${option.rotationStep}°`;
+        this.rotationHint.classList.toggle('slide',!!option.slideStep);
         const zLegend=this.rotationHint.querySelector('#rotationZ');if(zLegend)zLegend.hidden=!!option.rotationKeys&&!option.rotationKeys.includes('T');
         if(heading&&heading.textContent!==text)heading.textContent=text;
       }
@@ -1103,6 +1104,7 @@ export class LabEngine {
     if(this.state!=='playing'||!o?.rotatable||!this.withinReach(obj)||this.isRotating(obj)||this.falling.has(obj))return false;
     // Auch ältere Aufrufer von 'away' verwenden jetzt eine feste Raumachse.
     if(mode==='away')mode='F';
+    if(o.onTurnCommand)return !!o.onTurnCommand(mode,obj,this);
     // Movable lamps are one rigid carry group; only their head is articulated.
     const owner=obj;obj=o.rotationTarget||obj;
     if(!this.withinReach(obj)||this.isRotating(obj))return false;
@@ -1228,12 +1230,12 @@ export class LabEngine {
 // Stellvertreter für UV; Fluoreszenz wird als didaktische Emission simuliert.
 export function installRoomUV(engine,number){
  if(number===4)return null; // vorhandene RGB/UV-Station und Widmung nicht duplizieren.
- const planet=number===3, x=planet?1.91:5.90,z=planet?4.90:6.25,w=planet?.76:1.25,d=planet?.52:.82;
+ const planet=number===3,lab1=number===1, x=lab1?3.82:planet?1.91:5.90,z=lab1?1.80:planet?4.90:6.25,w=planet?.76:1.25,d=planet?.52:.82;
  const root=new THREE.Group();root.name='UV-Experimentiertisch';root.position.set(x,0,z);
  const steel=mat(0x49545c,{metalness:.45,roughness:.58});
  root.add(box(w,.10,d,mat(0x82786b,{roughness:.74}),0,.75,0));
  for(const a of [-w/2+.09,w/2-.09])for(const b of [-d/2+.09,d/2-.09])root.add(box(.065,.70,.065,steel,a,.35,b));
- root.updateMatrixWorld(true);engine.addFurniture(root,new THREE.Box3().setFromObject(root));
+ if(!lab1){root.updateMatrixWorld(true);engine.addFurniture(root,new THREE.Box3().setFromObject(root));}else{root.traverse(o=>{o.geometry?.dispose();o.material?.dispose();});}
  const lamp=new THREE.Group();lamp.name='UV-Taschenlampe';lamp.position.set(x-w*.23,.878,z+.12);lamp.rotation.y=Math.PI;
  const body=mat(0x41464e,{metalness:.55,roughness:.48}),dark=mat(0x292c34),lensMat=mat(0x3d3051,{emissive:0x7540ff,emissiveIntensity:0});
  function tube(r,h,z,m){const mesh=new THREE.Mesh(new THREE.CylinderGeometry(r,r,h,32),m);mesh.rotation.x=Math.PI/2;mesh.position.z=z;mesh.castShadow=mesh.receiveShadow=true;lamp.add(mesh);}
@@ -1243,10 +1245,10 @@ export function installRoomUV(engine,number){
  engine.register(lamp,{draggable:true,rotatable:true,interactive:true,compoundCollider:true,rotationStep:15,hoverHint:'UV-Taschenlampe · Rechtsklick: schalten',onRightClick(){on=!on;beam.setOn(on);lensMat.emissiveIntensity=on?.55:0;}});engine.trackSpotLight(beam.light,null);
  const sample=new THREE.Mesh(new THREE.IcosahedronGeometry(.105,1),mat(0xaaa9a3,{roughness:.75,metalness:0,emissive:0x65ff35,emissiveIntensity:0}));sample.name='Mineralprobe';sample.position.set(x+w*.24,.905,z-.07);sample.castShadow=sample.receiveShadow=true;engine.register(sample,{draggable:true,rotatable:true,surface:'both',hoverHint:'Mineralprobe'});
  const c=document.createElement('canvas');c.width=1536;c.height=384;const ctx=c.getContext('2d');ctx.clearRect(0,0,c.width,c.height);ctx.fillStyle=ctx.strokeStyle='#fff';ctx.textAlign='center';ctx.textBaseline='middle';
- const messages=['😊','Gruss an Carmen!','Gruss an Maria!','Gruss an Olivia!',null,'E = h · f'];
+ const messages=['😊','Für meine Carmen','Gruss an Maria!','Gruss an Olivia!',null,'E = h · f'];
  if(number===0){ // Gezeichnetes Smiley statt plattformabhängiger Emoji-Glyphe.
   ctx.lineWidth=17;ctx.lineCap='round';ctx.beginPath();ctx.arc(768,192,130,0,Math.PI*2);ctx.stroke();for(const dx of [-48,48]){ctx.beginPath();ctx.arc(768+dx,153,14,0,Math.PI*2);ctx.fill();}ctx.beginPath();ctx.arc(768,186,71,.17,Math.PI-.17);ctx.stroke();
- }else{ctx.font='600 152px system-ui';ctx.fillText(messages[number],768,192,1450);}
+ }else if(lab1){ctx.font='italic 150px \"Segoe Print\", \"Bradley Hand\", \"Comic Sans MS\", cursive';ctx.fillText(messages[number],768,192,1450);}else{ctx.font='600 152px system-ui';ctx.fillText(messages[number],768,192,1450);}
  const tex=new THREE.CanvasTexture(c);tex.colorSpace=THREE.SRGBColorSpace;
  const origin=v(),direction=v(0,0,1),uniforms={ink:{value:tex},lampOrigin:{value:origin},lampDirection:{value:direction},enabled:{value:0},blocked:{value:0}};
  const ink=new THREE.Mesh(new THREE.PlaneGeometry(planet?1.80:2.50,planet?.45:.625),new THREE.ShaderMaterial({uniforms,transparent:true,depthWrite:false,toneMapped:false,
@@ -1254,6 +1256,7 @@ export function installRoomUV(engine,number){
  fragmentShader:'uniform sampler2D ink; uniform vec3 lampOrigin,lampDirection; uniform float enabled,blocked; varying vec2 vUv; varying vec3 vP; void main(){vec3 d=vP-lampOrigin;float l=length(d);float cone=smoothstep(0.92388,0.95106,dot(normalize(d),lampDirection));float a=texture2D(ink,vUv).a*cone*(1.-smoothstep(4.,5.,l))*enabled*(1.-blocked);if(a<0.005)discard;gl_FragColor=vec4(0.45,1.,0.54,a);}' }));
  // Freie Wandabschnitte, keine Lehrtafeln oder Video-Leinwände überdecken.
  if(planet){ink.position.set(5.375,.58,.70);ink.rotation.y=-Math.PI/2;}
+ else if(lab1){ink.position.set(8.378,1.65,4.5);ink.rotation.y=-Math.PI/2;}
  else {ink.position.set(5.0,1.65,8.378);ink.rotation.y=Math.PI;}
  ink.raycast=()=>{};ink.visible=false;engine.add(ink,{solid:false});
  const cone=new THREE.Mesh(new THREE.ConeGeometry(Math.tan(Math.PI/8)*5,5,48,1,true),new THREE.MeshBasicMaterial({color:0x7854ed,transparent:true,opacity:.012,side:THREE.DoubleSide,depthWrite:false,blending:THREE.AdditiveBlending,toneMapped:false}));cone.raycast=()=>{};cone.visible=false;engine.add(cone,{solid:false});

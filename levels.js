@@ -1,7 +1,7 @@
 // Zentrale Registrierung; weiterhin genau eine Quelldatei pro Level.
-import {THREE,TABLE,box,installRoomUV} from './engine.js?v=5.41';
-import * as level0 from './level0.js?v=5.43';
-import * as level1 from './level1.js?v=5.42';
+import {THREE,TABLE,box,installRoomUV} from './engine.js?v=5.46';
+import * as level0 from './level0.js?v=5.44';
+import * as level1 from './level1.js?v=5.46';
 import * as level2 from './level2.js?v=5.32';
 import * as level3 from './level3.js?v=5.32';
 import * as level4 from './level4.js?v=5.37';
@@ -11,8 +11,8 @@ import {LEVEL_COUNT} from './crypto.js?v=5.36';
 export const levelModules=Object.freeze([level0,level1,level2,level3,level4,level5,level6]);
 // Einheitlicher Recherche-PC für die bisher noch nicht ausgestatteten Labore.
 // Level 3 und 4 behalten ihre vorhandenen Arbeitsplätze und Einstiegsseiten.
-export function installResearchComputer(engine,{page='startseite',onOpened=()=>{},x=-4.90}={}){
- const z=7.63,yaw=Math.PI,w=1.65,d=1.00;
+export function installResearchComputer(engine,{page='startseite',onOpened=()=>{},x=-4.90,z=7.63,yaw=Math.PI}={}){
+ const w=1.65,d=1.00;
  const desk=new THREE.Group();desk.position.set(x,0,z);desk.rotation.y=yaw;
  const material=(color,extra={})=>new THREE.MeshStandardMaterial({color,roughness:.65,...extra});
  const frame=material(0x49545c,{metalness:.45}),top=material(0x82786b);
@@ -49,6 +49,6 @@ export function loadLevel(number,engine){
  if(number>0)engine.sign.draw(`LABOR ${number} / ${LEVEL_COUNT}`);
  const researchState={opened:false};
  levelModules[number].buildLevel(engine,researchState);
- if([0,1,2,5,6].includes(number))installResearchComputer(engine,{x:number===0?-6.55:-4.90,onOpened:()=>{researchState.opened=true;}});
+ if([0,1,2,5,6].includes(number))installResearchComputer(engine,{...(number===1?{x:-7.89,z:4.4,yaw:Math.PI/2}:{x:number===0?-6.55:-4.90}),onOpened:()=>{researchState.opened=true;}});
  engine.sharedUV=installRoomUV(engine,number===6?5:number);
 }
