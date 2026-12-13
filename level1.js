@@ -4,7 +4,7 @@
 import {THREE,TABLE,REACH,box,glassMaterial} from './engine.js?v=5.32';
 import {installWallVideo} from './wall-video.js?v=5.28';
 
-export const INSTRUCTIONS = "Untersuche, wie sich Schatten verändern, wenn du die Lichtquelle verschiebst oder die Skulpturen drehst. Finde vier Schattenziffern: Station A liefert die ersten zwei, Station B die nächsten zwei. Das Fettfleck-Fotometer (Station E) liefert die letzten zwei Ziffern. Suche eine Taschenlampe und das Fettfleckpapier, gleiche die Helligkeit auf beiden Papierseiten an und kürze das gemessene Verhältnis A : C. Der Türcode hat sechs Ziffern. Nimm die Lampe per Linksklick auf und setze sie mit einem zweiten Klick ab. Schalte das Licht per Rechtsklick ein oder aus. Stelle den Standfuss genau in den Ring (er wird grün, wenn die Position stimmt). Schalte die Lampe ein und richte den Lichtkegel auf die Mitte der Projektionsfläche. Drehe danach die Skulpturen. Licht breitet sich in einem homogenen Medium geradlinig aus: Die Schatten liegen auf der Verlängerung der Strahlen vom Lichtaustritt durch die Metallstücke. Mit Q/E, R/F und T/G richtest du den Lampenkopf in 15°-Schritten aus; die Skulpturen drehen sich in 90°-Schritten. Vergleiche auch die anderen Stationen: Nicht jeder Schatten enthält einen Code. An den Wänden findest du zwei Lehrtafeln zu Schattenraum, Kernschatten und Halbschatten. Schalte den Beamer am Wandschalter ein, klicke auf die Leinwand, um das Lernvideo zu starten. Klicke erneut, um es zu pausieren oder fortzusetzen.";
+export const INSTRUCTIONS = "Suche die Lampen für Station A und B im Raum und stelle sie auf die markierten Plätze. Richte Lampenkopf und Skulptur mit Q/E/R/F so aus, dass die Schattenziffern erscheinen. Station A liefert die ersten zwei Ziffern, Station B die nächsten zwei. Station C ist ein Materialtest ohne Code. Am Fettfleck-Fotometer E suchst du eine Taschenlampe und das Fettfleckpapier, setzt beides auf A und B und verschiebst das Papier mit Q/E auf der Schiene, bis der Fleck verschwindet. Danach kürzt du das Verhältnis A : C und erhältst die letzten zwei Ziffern. Die Beamer an der Wand zeigen ergänzende Videos.";
 const V=(x=0,y=0,z=0)=>new THREE.Vector3(x,y,z);
 const M=(color,extra={})=>new THREE.MeshStandardMaterial({color,roughness:.55,...extra});
 const Y=V(0,1,0), X=V(1,0,0), Z=V(0,0,1), FORWARD=V(0,0,1);
@@ -21,6 +21,23 @@ function panel(text,w,h,bg='#17282f',fg='#e5f0eb'){
  const c=document.createElement('canvas');c.width=1024;c.height=Math.max(64,Math.round(1024*h/w));const ctx=c.getContext('2d');ctx.fillStyle=bg;ctx.fillRect(0,0,c.width,c.height);ctx.fillStyle=fg;ctx.textAlign='center';ctx.textBaseline='middle';ctx.font=`bold ${Math.floor(c.height*.53)}px sans-serif`;ctx.fillText(text,512,c.height/2,970);const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;return new THREE.Mesh(new THREE.PlaneGeometry(w,h),new THREE.MeshBasicMaterial({map:t}));
 }
 function sign(engine,text,p,w=2.0,h=.23,yaw=0){const m=panel(text,w,h);m.position.copy(p);m.rotation.y=yaw;engine.add(m,{solid:false});return m;}
+
+function wallInstruction(engine,{title='',lines=[],position,yaw=0,width=1.9,height=null,bg='#16262f',fg='#eff5f2',accent='#9cc6d2'}){
+ const lineCount=Math.max(1,lines.length+(title?1:0));
+ const h=height||Math.max(.42,.16*lineCount+.12);
+ const c=document.createElement('canvas');c.width=1400;c.height=Math.round(1400*h/width);const ctx=c.getContext('2d');
+ ctx.fillStyle=bg;ctx.fillRect(0,0,c.width,c.height);ctx.strokeStyle=accent;ctx.lineWidth=10;ctx.strokeRect(5,5,c.width-10,c.height-10);
+ ctx.fillStyle=fg;ctx.textAlign='left';ctx.textBaseline='top';let y=38;
+ if(title){ctx.font='bold 52px system-ui';ctx.fillText(title,44,y,c.width-88);y+=72;}
+ ctx.font='bold 34px system-ui';
+ lines.forEach(line=>{ctx.fillText(line,44,y,c.width-88);y+=52;});
+ const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;
+ const mesh=new THREE.Mesh(new THREE.PlaneGeometry(width,h),new THREE.MeshBasicMaterial({map:t,toneMapped:false}));
+ mesh.position.copy(position);mesh.rotation.y=yaw;engine.add(mesh,{solid:false});return mesh;
+}
+function tablePlaque(engine,text,position,yaw=0,w=.84,h=.14,bg='#20333c',fg='#edf3ef'){
+ const m=panel(text,w,h,bg,fg);m.position.copy(position);m.rotation.y=yaw;engine.add(m,{solid:false});return m;
+}
 function table(engine,cx,cz,w,d,wood=false,cart=false){
  const group=new THREE.Group();group.position.set(cx,0,cz);const steel=M(0x3c515a,{metalness:.65}),top=M(wood?0x996941:0x66767d,{metalness:wood?0:.55});
  group.add(box(w,.10,d,top,0,.75,0));for(const x of [-w/2+.13,w/2-.13])for(const z of [-d/2+.15,d/2-.15]){group.add(box(.10,.64,.10,steel,x,.40,z));if(cart){const wheel=cylinder(.085,.085,.06,M(0x24292e),x,.09,z);wheel.rotation.z=Math.PI/2;group.add(wheel);}else group.add(box(.16,.08,.16,steel,x,.04,z));}if(cart)group.add(box(w-.16,.06,d-.16,steel,0,.27,0));
@@ -233,33 +250,36 @@ export function photometerModel(a,b,k,L=2.90){
  return {a,b,k,L,target,unit,ratio:`${a}${b}`,
   measure(d,on=true){const r=L-d,EA=on?6/(d*d):0,EC=(6*b/a)/(r*r);return {EA,EC,rawA:Math.round(d*d/unit),rawC:Math.round(r*r/unit),balanced:on&&Math.abs(d-target)<=.009&&Math.round(d*d/unit)===k*a&&Math.round(r*r/unit)===k*b};}};
 }
+
 function installGreasePhotometer(engine){
  const pairs=[];for(let a=1;a<=9;a++)for(let b=1;b<=9;b++)if(a!==b&&photometerGcd(a,b)===1)pairs.push([a,b]);
  const rnd=new Uint32Array(2);crypto.getRandomValues(rnd);const [a,b]=pairs[rnd[0]%pairs.length],model=photometerModel(a,b,2+rnd[1]%2);
- const AX=2.85,CX=AX+model.L,ZR=2.55,YR=1.12,CENTRE=(AX+CX)/2;
+ const AX=-4.55,CX=AX+model.L,ZR=5.55,YR=1.12,CENTRE=(AX+CX)/2;
  const steel=M(0x3c4d56,{metalness:.6}),dark=M(0x273138),pale=M(0x97a4aa);
- table(engine,CENTRE,2.55,4.20,1.40,true);
- table(engine,-4.3,2.75,2.65,1.20,true);
- sign(engine,'E · FETTFLECK-FOTOMETER',V(CENTRE,2.12,1.87),3.8,.24);
- sign(engine,'Filter und Messpapier',V(-4.3,1.52,2.16),2.2,.18);
- function instructions(){const c=document.createElement('canvas');c.width=1536;c.height=320;const ctx=c.getContext('2d');ctx.fillStyle='#17282f';ctx.fillRect(0,0,c.width,c.height);ctx.fillStyle='#e8f1ec';ctx.textBaseline='middle';ctx.font='bold 43px system-ui';const lines=['1  Taschenlampe finden, auf A legen und rechtsklicken.','2  Fettfleckpapier zwischen den Filtern suchen und auf B setzen.','3  Papier auf der Schiene verschieben, bis der Fleck verschwindet.','4  «Brüche kürzen» anklicken und das Verhältnis A : C eingeben.'];lines.forEach((s,i)=>ctx.fillText(s,30,45+i*76,c.width-60));const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;const m=new THREE.Mesh(new THREE.PlaneGeometry(3.8,.79),new THREE.MeshBasicMaterial({map:t,toneMapped:false}));m.position.set(CENTRE,1.60,1.86);engine.add(m,{solid:false});}
- instructions();
- // Zwei Profil-Schienen, Skala und Aufnahme A. Alle optischen Achsen sind koaxial.
+ table(engine,CENTRE,ZR,4.20,1.30,true);
+ table(engine,-6.55,4.35,2.20,1.15,true);
+ wallInstruction(engine,{title:'E · FETTFLECK-FOTOMETER',lines:['1 Lampe suchen, auf A setzen, mit Rechtsklick einschalten.','2 Fettfleckpapier finden und auf B setzen.','3 Papierwagen anklicken und mit Q / E rasterweise verschieben.','4 Wenn der Fleck verschwindet: «Brüche kürzen» öffnen.'],position:V(CENTRE,1.78,7.83),yaw:Math.PI,width:3.65,height:.82});
+ wallInstruction(engine,{title:'Materialtisch',lines:['Hier steht das Fettfleckpapier zwischen ähnlichen Filtern.'],position:V(-6.55,1.44,4.96),yaw:Math.PI/2,width:1.8,height:.34});
+ tablePlaque(engine,'A · Lampe',V(AX-.12,.93,ZR-.42),Math.PI,.70,.12);
+ tablePlaque(engine,'B · Papier',V(CENTRE,.93,ZR-.42),Math.PI,.74,.12);
+ tablePlaque(engine,'C · Referenz',V(CX+.13,.93,ZR-.42),Math.PI,.82,.12);
  for(const z of [-.13,.13])engine.add(box(3.26,.055,.045,steel,CENTRE,.835,ZR+z),{solid:false});
- const scaleCanvas=document.createElement('canvas');scaleCanvas.width=1600;scaleCanvas.height=116;const sc=scaleCanvas.getContext('2d');sc.fillStyle='#d2d4ce';sc.fillRect(0,0,1600,116);sc.strokeStyle='#253239';sc.fillStyle='#253239';sc.font='23px system-ui';sc.textAlign='center';for(let n=0;n<=290;n+=5){const x=25+n/290*1550;sc.beginPath();sc.moveTo(x,0);sc.lineTo(x,n%50===0?53:n%10===0?36:20);sc.stroke();if(n%50===0||n===290)sc.fillText(String(n),x,88);}sc.fillText('cm',1520,111);const st=new THREE.CanvasTexture(scaleCanvas);st.colorSpace=THREE.SRGBColorSpace;const scaleMesh=new THREE.Mesh(new THREE.PlaneGeometry(2.99,.21),new THREE.MeshBasicMaterial({map:st,toneMapped:false}));scaleMesh.rotation.x=-Math.PI/2;scaleMesh.position.set(CENTRE,.865,ZR+.28);engine.add(scaleMesh,{solid:false});
- function cradle(x,label){const g=new THREE.Group();g.position.set(x,0,ZR);g.add(box(.40,.055,.33,steel,0,.855,0),box(.20,.16,.23,dark,0,.955,0),box(.30,.065,.055,pale,0,1.057,-.105),box(.30,.065,.055,pale,0,1.057,.105));engine.add(g,{solid:false});sign(engine,label,V(x,.99,ZR+.38),.65,.16);return g;}
- cradle(AX-.12,'A · Lampe');
- cradle(CX+.13,'C · Referenz');
- const ref=new THREE.Group();ref.position.set(CX,YR,ZR);ref.rotation.y=-Math.PI/2;const housing=cylinder(.09,.075,.29,dark,0,0,-.15);housing.rotation.x=Math.PI/2;const bulb=cylinder(.065,.065,.012,M(0xffe8c4,{emissive:0xffe8c4,emissiveIntensity:1.0}),0,0,-.003);bulb.rotation.x=Math.PI/2;ref.add(housing,bulb);engine.add(ref,{solid:false});
+ const scaleCanvas=document.createElement('canvas');scaleCanvas.width=1600;scaleCanvas.height=116;const sc=scaleCanvas.getContext('2d');
+ sc.fillStyle='#d2d4ce';sc.fillRect(0,0,1600,116);sc.strokeStyle='#253239';sc.fillStyle='#253239';sc.font='23px system-ui';sc.textAlign='center';
+ for(let n=0;n<=290;n+=5){const x=25+n/290*1550;sc.beginPath();sc.moveTo(x,0);sc.lineTo(x,n%50===0?53:n%10===0?36:20);sc.stroke();if(n%50===0||n===290)sc.fillText(String(n),x,88);}sc.fillText('cm',1520,111);
+ const st=new THREE.CanvasTexture(scaleCanvas);st.colorSpace=THREE.SRGBColorSpace;
+ const scaleMesh=new THREE.Mesh(new THREE.PlaneGeometry(2.99,.21),new THREE.MeshBasicMaterial({map:st,toneMapped:false}));scaleMesh.rotation.x=-Math.PI/2;scaleMesh.position.set(CENTRE,.865,ZR+.28);engine.add(scaleMesh,{solid:false});
+ function cradle(x){const g=new THREE.Group();g.position.set(x,0,ZR);g.add(box(.40,.055,.33,steel,0,.855,0),box(.20,.16,.23,dark,0,.955,0),box(.30,.065,.055,pale,0,1.057,-.105),box(.30,.065,.055,pale,0,1.057,.105));engine.add(g,{solid:false});return g;}
+ cradle(AX-.12);cradle(CX+.13);
+ const ref=new THREE.Group();ref.position.set(CX,YR,ZR);ref.rotation.y=-Math.PI/2;
+ const housing=cylinder(.09,.075,.29,dark,0,0,-.15);housing.rotation.x=Math.PI/2;
+ const bulb=cylinder(.065,.065,.012,M(0xffe8c4,{emissive:0xffe8c4,emissiveIntensity:1.0}),0,0,-.003);bulb.rotation.x=Math.PI/2;ref.add(housing,bulb);engine.add(ref,{solid:false});
  const reference=new THREE.SpotLight(0xffe3a4,6*b/a,0,Math.PI/5,.18,2);reference.position.set(CX,YR,ZR);reference.target.position.set(AX,YR,ZR);reference.castShadow=false;engine.add(reference,{solid:false});engine.add(reference.target,{solid:false});
- // Markierte B-Aufnahme am Mittelpunkt, anschliessend ist B frei verschiebbar.
- sign(engine,'B · Papier',V(CENTRE,.99,ZR-.29),.66,.15);
  const carriage=new THREE.Group();carriage.position.set(CENTRE,0,ZR);carriage.add(box(.20,.07,.35,steel,0,.90,0));engine.add(carriage,{solid:false});
  let mountedLamp=null,paperMounted=false,paperX=CENTRE,solved=false,dialogClose=null,lastVisual='';
  function aimNear(point,radius){engine.setRay();const ray=engine.ray.ray;const t=point.clone().sub(ray.origin).dot(ray.direction);return t>0&&t<=engine.interactionReach+.03&&ray.at(t,V()).distanceTo(point)<=radius;}
- function railAim(){engine.setRay();const ray=engine.ray.ray;if(Math.abs(ray.direction.y)<.05)return null;const t=(YR-ray.origin.y)/ray.direction.y;if(t<=0||t>engine.interactionReach+.04)return null;const p=ray.at(t,V());if(Math.abs(p.z-ZR)>.32||p.x<AX+.34||p.x>CX-.34)return null;return p.x;}
+ function railAim(){engine.setRay();const ray=engine.ray.ray;if(Math.abs(ray.direction.y)<.05)return null;const t=(YR-ray.origin.y)/ray.direction.y;if(t<=0||t>engine.interactionReach+.04)return null;const p=ray.at(t,V());if(Math.abs(p.z-ZR)>.30||p.x<AX+.34||p.x>CX-.34)return null;return p.x;}
  function alignPaper(x){paperX=THREE.MathUtils.clamp(Math.round((x-AX)*100)/100+AX,AX+.36,CX-.36);paper.position.set(paperX,.935,ZR);paper.rotation.set(0,Math.PI/2,0);paper.updateMatrixWorld(true);carriage.position.x=paperX;lastVisual='';}
- // Die vorhandenen drei Taschenlampen können alle in A eingerastet werden.
  for(const [lamp,opts] of engine.objects){if(lamp.name!=='Taschenlampe')continue;const light=lamp.children.find(o=>o.isSpotLight);if(!light)continue;const orig={decay:light.decay,distance:light.distance,shadow:light.castShadow,rotatable:opts.rotatable};
   const oldGrab=opts.onGrab,oldPlace=opts.onHeldPlace,oldMounted=opts.isMounted;
   opts.onHeldPlace=(obj,lab)=>{if(!mountedLamp&&aimNear(V(AX-.12,YR,ZR),.37)){mountedLamp=lamp;lamp.position.set(AX,YR,ZR);lamp.rotation.set(0,Math.PI/2,0);light.decay=2;light.distance=0;light.castShadow=false;opts.rotatable=false;lamp.updateMatrixWorld(true);lastVisual='';return true;}return oldPlace?.(obj,lab);};
@@ -273,61 +293,73 @@ function installGreasePhotometer(engine){
  const paper=new THREE.Group();paper.name='Papier mit Fettfleck';
  paper.add(box(.27,.055,.22,dark,0,.0275,0),box(.038,.055,.04,steel,0,.065,0));
  const pf=box(.31,.31,.028,steel,0,.185,0);paper.add(pf);
- const front=new THREE.Mesh(new THREE.PlaneGeometry(.275,.275),new THREE.MeshBasicMaterial({map:right.t,toneMapped:false}));front.position.set(0,.185,.016);const back=new THREE.Mesh(new THREE.PlaneGeometry(.275,.275),new THREE.MeshBasicMaterial({map:left.t,toneMapped:false}));back.position.set(0,.185,-.016);back.rotation.y=Math.PI;paper.add(front,back);
- // Zufälliger Platz zwischen fünf ähnlich gerahmten Farbfiltern.
- const slot=rnd[1]%6;for(let i=0;i<6;i++){const x=-5.35+i*.42;if(i===slot){paper.position.set(x,.8,2.75);continue;}prop(engine,'Farbfilter',x,2.75,i);}
+ const front=new THREE.Mesh(new THREE.PlaneGeometry(.275,.275),new THREE.MeshBasicMaterial({map:right.t,toneMapped:false}));front.position.set(0,.185,.016);
+ const back=new THREE.Mesh(new THREE.PlaneGeometry(.275,.275),new THREE.MeshBasicMaterial({map:left.t,toneMapped:false}));back.position.set(0,.185,-.016);back.rotation.y=Math.PI;paper.add(front,back);
+ const slot=rnd[1]%6;for(let i=0;i<6;i++){const x=-7.25+i*.28;if(i===slot){paper.position.set(x,.8,4.35);continue;}prop(engine,'Farbfilter',x,4.35,i);} 
  engine.register(paper,{draggable:true,rotatable:false,compoundCollider:true,surface:'both',hoverHint:'Papier mit Fettfleck',isMounted:()=>paperMounted,
   onGrab(){paperMounted=false;lastVisual='';return true;},
   onHeldPlace(){const x=railAim();if(x===null&&!aimNear(V(CENTRE,YR,ZR),.35))return;paperMounted=true;alignPaper(x??CENTRE);return true;}});
- // Beobachtungsfenster sind die simulierten Spiegelansichten der beiden
- // tatsächlichen Papierseiten; keine unabhängigen Rätselbilder.
- const views=new THREE.Group();views.position.set(CENTRE,1.25,ZR+.37);views.add(box(.69,.36,.06,dark));
- for(const [i,face,label] of [[0,left,'A'],[1,right,'C']]){const v=new THREE.Mesh(new THREE.PlaneGeometry(.26,.26),new THREE.MeshBasicMaterial({map:face.t,toneMapped:false}));v.position.set(i===0?-.165:.165,.025,.032);views.add(v);const l=panel('Seite '+label,.28,.065);l.position.set(v.position.x,-.13,.033);views.add(l);}views.traverse(o=>{if(o.isMesh){o.castShadow=o.receiveShadow=false;o.raycast=()=>{};}});engine.add(views,{solid:false});views.visible=false;
- function button(text,x,w,fn){const g=new THREE.Group();g.position.set(x,.99,ZR+.56);g.add(box(w,.15,.08,dark));const label=panel(text,w-.035,.115,'#294b58','#f5f5ec');label.position.z=.043;g.add(label);engine.register(g,{solid:false,interactive:true,hoverHint:text,onClick:fn});return g;}
  function shift(amount){if(!paperMounted){engine.showInteractionNotice('Setze zuerst das Fettfleckpapier auf B.');return;}alignPaper(paperX+amount);}
- button('−10 cm',CENTRE-1.31,.48,()=>shift(-.10));button('−1 cm',CENTRE-.78,.46,()=>shift(-.01));button('+1 cm',CENTRE+.78,.46,()=>shift(.01));button('+10 cm',CENTRE+1.31,.48,()=>shift(.10));
+ let movementNoticeShown=false;
+ engine.register(carriage,{solid:false,interactive:true,hoverHint:'Papierwagen wählen · Q / E verschieben',onClick(){if(!movementNoticeShown){engine.showInteractionNotice('Papierwagen gewählt: mit Q / E in 1-cm-Schritten verschieben.');movementNoticeShown=true;}}});
+ const onKey=e=>{if(engine.state!=='playing'||engine.dialogOpen||engine.held||!paperMounted)return;if(engine.selected!==carriage)return;if(e.repeat)return;if(e.code==='KeyQ'){e.preventDefault();shift(-.01);}if(e.code==='KeyE'){e.preventDefault();shift(.01);}};
+ window.addEventListener('keydown',onKey);
+ function button(text,x,w,fn){const g=new THREE.Group();g.position.set(x,.99,ZR-.46);g.add(box(w,.15,.08,dark));const label=panel(text,w-.035,.115,'#294b58','#f5f5ec');label.position.z=.043;g.add(label);engine.register(g,{solid:false,interactive:true,hoverHint:text,onClick:fn});return g;}
  button('Brüche kürzen',CENTRE,1.02,openRatio);
- const rewardCanvas=document.createElement('canvas');rewardCanvas.width=768;rewardCanvas.height=150;const rc=rewardCanvas.getContext('2d');const rt=new THREE.CanvasTexture(rewardCanvas);rt.colorSpace=THREE.SRGBColorSpace;const reward=new THREE.Mesh(new THREE.PlaneGeometry(1.36,.265),new THREE.MeshBasicMaterial({map:rt,toneMapped:false}));reward.position.set(CENTRE,2.43,1.87);reward.visible=false;engine.add(reward,{solid:false});
+ const rewardCanvas=document.createElement('canvas');rewardCanvas.width=768;rewardCanvas.height=150;const rc=rewardCanvas.getContext('2d');const rt=new THREE.CanvasTexture(rewardCanvas);rt.colorSpace=THREE.SRGBColorSpace;
+ const reward=new THREE.Mesh(new THREE.PlaneGeometry(1.36,.265),new THREE.MeshBasicMaterial({map:rt,toneMapped:false}));reward.position.set(CENTRE,2.32,7.17);reward.rotation.y=Math.PI;reward.visible=false;engine.add(reward,{solid:false});
  function lampOn(){return !!mountedLamp?.children.find(o=>o.isSpotLight&&o.intensity>0&&o.visible);}
- function openRatio(){if(solved){engine.showInteractionNotice('Ziffern 5 und 6: '+model.ratio);return;}if(!mountedLamp||!lampOn()||!paperMounted){engine.showInteractionNotice('Taschenlampe auf A einschalten und Fettfleckpapier auf B setzen.');return;}const m=model.measure(paperX-AX);if(!m.balanced){engine.showInteractionNotice('Verschiebe das Papier, bis der Fettfleck auf beiden Seiten nicht mehr erkennbar ist.');return;}
+ function openRatio(){if(solved){engine.showInteractionNotice('Ziffern 5 und 6: '+model.ratio);return;}if(!mountedLamp||!lampOn()||!paperMounted){engine.showInteractionNotice('Taschenlampe auf A einschalten und Fettfleckpapier auf B setzen.');return;}const m=model.measure(paperX-AX);if(!m.balanced){engine.showInteractionNotice('Verschiebe das Papier, bis der Fettfleck verschwindet.');return;}
   const dialog=document.createElement('dialog');dialog.setAttribute('aria-label','Brüche kürzen');Object.assign(dialog.style,{width:'min(92vw,520px)',padding:'24px',color:'#edf5f3',background:'#182b35',border:'1px solid #77929c',borderRadius:'10px'});
   const title=document.createElement('h2');title.textContent='Brüche kürzen';const info=document.createElement('p');info.textContent='Messwerte der quadrierten Abstände (gemeinsame Einheit, gerundet). Kürze das Verhältnis vollständig.';
   const fraction=document.createElement('div');fraction.textContent=`${m.rawA} : ${m.rawC}`;Object.assign(fraction.style,{font:'bold 36px monospace',textAlign:'center',padding:'12px'});
   const form=document.createElement('form');const label=document.createElement('label');label.textContent='Lichtstärke A : C';const input=document.createElement('input');input.placeholder='z. B. 1:6';input.maxLength=12;input.autocomplete='off';label.append(input);const check=document.createElement('button');check.textContent='Überprüfen';check.type='submit';const closeBtn=document.createElement('button');closeBtn.type='button';closeBtn.className='secondary';closeBtn.textContent='Zurück zum Fotometer';const feedback=document.createElement('p');feedback.setAttribute('role','status');form.append(label,check,closeBtn,feedback);dialog.append(title,info,fraction,form);document.body.append(dialog);engine.dialogOpen=true;engine.releaseMouse();engine.syncHUD();
   const close=(resume=true)=>{if(dialogClose!==close)return;dialogClose=null;dialog.remove();engine.dialogOpen=false;engine.syncHUD();if(resume&&engine.state==='playing')engine.captureMouse();};dialogClose=close;closeBtn.onclick=()=>close();dialog.addEventListener('cancel',e=>{e.preventDefault();close();});
   form.onsubmit=e=>{e.preventDefault();const match=input.value.trim().match(/^([1-9])\s*[:/]\s*([1-9])$/);if(!match||Number(match[1])!==model.a||Number(match[2])!==model.b){feedback.textContent='Noch nicht richtig. Kürze beide Zahlen durch denselben gemeinsamen Teiler.';engine.audio.play('error');return;}solved=true;engine.audio.play('confirm');rc.fillStyle='#142a2b';rc.fillRect(0,0,768,150);rc.fillStyle='#a5f2c9';rc.font='bold 59px system-ui';rc.textAlign='center';rc.textBaseline='middle';rc.fillText('Ziffern 5–6: '+model.ratio,384,75,740);rt.needsUpdate=true;reward.visible=true;feedback.textContent='Richtig! Deine letzten zwei Ziffern: '+model.ratio;input.disabled=true;check.disabled=true;};
-  try{dialog.showModal();input.focus();}catch{close(false);}
- }
- function update(){const on=lampOn(),key=`${paperMounted}:${paperX}:${on}`;if(key===lastVisual)return;lastVisual=key;views.visible=paperMounted;views.position.x=paperX;carriage.position.x=paperX;if(!paperMounted){paint(left,220,163);paint(right,220,163);return;}const {EA,EC}=model.measure(paperX-AX,on);const sum=Math.max(.001,EA+EC);const shade=e=>Math.round(30+210*Math.sqrt(THREE.MathUtils.clamp(e/(.64*sum),0,1)));paint(left,shade(.60*EA+.04*EC),shade(.32*EA+.32*EC));paint(right,shade(.60*EC+.04*EA),shade(.32*EC+.32*EA));}
- update();return {update,dispose(){dialogClose?.(false);},get solved(){return solved;},get code(){return model.ratio;}};
+  try{dialog.showModal();input.focus();}catch{close(false);} }
+ function update(){const on=lampOn(),key=`${paperMounted}:${paperX}:${on}`;if(key===lastVisual)return;lastVisual=key;carriage.position.x=paperX;if(!paperMounted){paint(left,220,163);paint(right,220,163);return;}const {EA,EC}=model.measure(paperX-AX,on);const sum=Math.max(.001,EA+EC);const shade=e=>Math.round(30+210*Math.sqrt(THREE.MathUtils.clamp(e/(.64*sum),0,1)));paint(left,shade(.60*EA+.04*EC),shade(.32*EA+.32*EC));paint(right,shade(.60*EC+.04*EA),shade(.32*EC+.32*EA));}
+ update();
+ return {update,dispose(){window.removeEventListener('keydown',onKey);dialogClose?.(false);},get solved(){return solved;},get code(){return model.ratio;}};
 }
 
+
+
 export function buildLevel(engine){
- const code=randomCode();const previous={ambient:engine.ambientLight.intensity,main:engine.mainLight.intensity,fill:engine.fillLight.intensity,top:engine.tableTop.material.color.clone(),mainShadow:engine.mainLight.castShadow};
- engine.ambientLight.intensity=.40;engine.mainLight.intensity=22;engine.mainLight.castShadow=false;engine.fillLight.intensity=9;engine.tableTop.material.color.setHex(0x252b30);engine.setMainTableSize(2.50,1.45);
+ const code=randomCode();
+ const previous={ambient:engine.ambientLight.intensity,main:engine.mainLight.intensity,fill:engine.fillLight.intensity,top:engine.tableTop.material.color.clone(),mainShadow:engine.mainLight.castShadow};
+ engine.ambientLight.intensity=.44;engine.mainLight.intensity=22;engine.mainLight.castShadow=false;engine.fillLight.intensity=9;engine.tableTop.material.color.setHex(0x252b30);engine.setMainTableSize(2.50,1.45);
  engine.setCleanup(()=>{engine.wallMedia?.dispose();engine.ambientLight.intensity=previous.ambient;engine.mainLight.intensity=previous.main;engine.mainLight.castShadow=previous.mainShadow;engine.fillLight.intensity=previous.fill;engine.tableTop.material.color.copy(previous.top);});
- // Alle optischen Koordinaten sind in Metern; S ist der wirkliche Lichtaustritt.
- // Projektionsflächen stehen senkrecht zu S -> B. Keine Zifferntexturen.
- const aS=V(0,1.45,.49),aB=V(0,1.45,-.66),aR=X,aFace=aB.clone().add(V(0,0,.0225));
- screen(engine,aB,1.92,.94);sign(engine,'A · OPTIKBANK',V(0,2.03,-.63),1.36,.15);
+
+ // Station A – an der Südwand, Lampe muss gesucht und auf den Platz gestellt werden.
+ table(engine,0,-5.95,3.10,1.32,true);
+ const aS=V(0,1.45,-6.18),aB=V(0,1.45,-7.18),aR=X,aFace=aB.clone().add(V(0,0,.0225));
+ screen(engine,aB,1.92,.94);tablePlaque(engine,'A · SCHATTENRÄTSEL',V(0,.93,-5.27),0,1.15,.12);
+ wallInstruction(engine,{title:'Station A',lines:['Suche die Lampe im Raum und stelle sie auf den Ring.','Lampe: Q / E drehen, R / F kippen, Rechtsklick = Licht.','Skulptur drehen, bis zwei Schattenziffern sichtbar werden.'],position:V(0,1.78,-7.83),yaw:0,width:3.10,height:.62});
  [-.57,.57].forEach((u,i)=>sculpture(engine,{source:aS,board:aFace,right:aR,digits:[{digit:code[i],u,w:.39,h:.68}],centerU:u,t:.54,initial:i?-90:90,name:`Skulptur ${i+1}`}));
- const la=lamp(engine,aS,aFace,-30,'Lampe A',36,46,X,V(.24,0,0));sign(engine,'A · OPTIKBANK',V(0,.72,.731),.85,.11);
- // B und C: frei erreichbare schmale Tische, mit Durchgang auf der Rückseite.
- table(engine,-4.30,-1.8,1.45,2.60,true);
- const bS=V(-3.81,1.45,-1.8),bB=V(-4.96,1.45,-1.8),bR=V(0,0,-1),bFace=bB.clone().add(V(.0225,0,0));
- screen(engine,bB,1.54,.94,Math.PI/2);sign(engine,'B · WERKBANK',V(-4.93,2.03,-1.8),1.33,.15,Math.PI/2);
+ const la=lamp(engine,aS,aFace,-30,'Lampe A',36,46,X,V(-1.20,0,10.25));
+
+ // Station B – an der Westwand.
+ table(engine,-6.15,-1.8,1.25,2.80,true);
+ const bS=V(-6.18,1.45,-1.8),bB=V(-7.25,1.45,-1.8),bR=V(0,0,-1),bFace=bB.clone().add(V(.0225,0,0));
+ screen(engine,bB,1.54,.94,Math.PI/2);tablePlaque(engine,'B · SCHATTENRÄTSEL',V(-5.47,.93,-1.8),Math.PI/2,1.15,.12);
+ wallInstruction(engine,{title:'Station B',lines:['Suche auch diese Lampe und setze sie auf den Ring.','Q / E drehen, R / F kippen, Rechtsklick = Licht.','Richte Lampe und Skulptur aus und lies zwei Ziffern ab.'],position:V(-7.82,1.78,-1.8),yaw:Math.PI/2,width:2.82,height:.62});
  sculpture(engine,{source:bS,board:bFace,right:bR,digits:[{digit:code[2],u:-.33,w:.35,h:.68},{digit:code[3],u:.33,w:.35,h:.68}],t:.54,initial:90,name:'Metallskulptur B'});
- const lb=lamp(engine,bS,bFace,30,'Lampe B',36,43,Z,V(0,0,.24));sign(engine,'B · WERKBANK',V(-3.569,.72,-1.8),.85,.11,Math.PI/2);
+ const lb=lamp(engine,bS,bFace,30,'Lampe B',36,43,Z,V(10.40,0,6.10));
  microscope(engine,-4.48,-2.85);testTubes(engine,-4.02,-2.76);const trace=oscilloscope(engine,-4.55,-.77);
- table(engine,4.30,-1.8,1.45,2.60,false,true);
- const cS=V(3.81,1.45,-1.8),cB=V(4.96,1.45,-1.8),cR=Z,cFace=cB.clone().add(V(-.0225,0,0));
- screen(engine,cB,1.20,.94,-Math.PI/2);sign(engine,'C · MATERIALTEST',V(4.93,2.03,-1.8),1.15,.15,-Math.PI/2);
+
+ // Station C – Materialtest an der Ostwand, ohne Code.
+ table(engine,6.15,-1.8,1.25,2.80,false,true);
+ const cS=V(6.18,1.45,-1.8),cB=V(7.25,1.45,-1.8),cR=Z,cFace=cB.clone().add(V(-.0225,0,0));
+ screen(engine,cB,1.20,.94,-Math.PI/2);tablePlaque(engine,'C · MATERIALTEST',V(5.47,.93,-1.8),-Math.PI/2,1.18,.12);
+ wallInstruction(engine,{title:'Station C',lines:['Hier darfst du frei testen.','Beobachte Schattenformen und Materialwirkung.','Diese Station liefert keine Ziffer.'],position:V(7.82,1.78,-1.8),yaw:-Math.PI/2,width:2.50,height:.58});
  const ring=[];for(let i=0;i<24;i++){const a=i*Math.PI/12;ring.push(rect(.29*Math.cos(a),.29*Math.sin(a),.10,.075,a+Math.PI/2));}ring.push(rect(0,0,.74,.08,Math.PI/4));
  sculpture(engine,{source:cS,board:cFace,right:cR,polys:ring,t:.54,initial:0,name:'Zahnrad-Warnskulptur',rotatable:false});
- const lc=lamp(engine,cS,cFace,-30,'Lampe C',36,40,Z,V(0,0,-.24));sign(engine,'C · MATERIALTEST',V(3.569,.72,-1.8),.90,.11,-Math.PI/2);const spin=fan(engine,4.45,-2.81);
- // D: schmaler, beidseitig erreichbarer Versuchstisch.
- table(engine,0,4.35,2.80,1.25,true);sign(engine,'D · EXPERIMENTIERTISCH',V(0,.72,3.719),1.56,.11,Math.PI);
- const ld=lamp(engine,V(0,1.45,4.05),V(0,1.45,5.6),30,'Lampe D',30,36,X,V(),false);
+ const lc=lamp(engine,cS,cFace,-30,'Lampe C',36,40,Z,V(-1.10,0,6.35));const spin=fan(engine,4.45,-2.81);
+
+ // Station D – freier Experimentiertisch an der Nordwand.
+ table(engine,0,4.55,2.80,1.25,true);tablePlaque(engine,'D · EXPERIMENTIERTISCH',V(0,.93,3.87),Math.PI,1.56,.12);
+ wallInstruction(engine,{title:'Station D',lines:['Freier Materialtisch mit Hilfsmitteln und Lampen.','Hier stehen zusätzliche Objekte für die Schattenversuche.'],position:V(1.10,1.70,7.82),yaw:Math.PI,width:2.65,height:.44});
+ const ld=lamp(engine,V(0,1.45,4.15),V(0,1.45,5.55),30,'Lampe D',30,36,X,V(),false);
  const extras=[
  ['Schraubenschlüssel',-1.07,.42,0],['Signalgerät',1.07,.42,1],['Farbfilter',-1.06,-.04,0],['Linse',1.06,-.04,1],
  ['Glasflasche',-3.79,-.75,1],['Messgerät',-3.81,-1.12,0],['Werkzeugkiste',-4.70,-2.38,2],['Schraubenschlüssel',-3.80,-2.53,0],['Taschenlampe',-4.00,-2.28,-Math.PI/2],
@@ -339,8 +371,11 @@ export function buildLevel(engine){
  for(const s of [-1,1]){const x=s*8.04;for(const y of [2.72,3.25]){engine.add(box(.52,.08,2.2,M(0x4a5557),x,y,2.1));bottles(engine,x,y+.04,1.55,4);}}
  poster(engine,V(-8.36,2.0,4.6),Math.PI/2);poster(engine,V(8.36,2.0,4.6),-Math.PI/2);wallChart(engine,'kernschatten_halbschatten.png',V(-8.35,1.98,-4.95),Math.PI/2,1095,757,1.90);
  wallChart(engine,'schattenraum.webp',V(8.35,1.98,-4.95),-Math.PI/2,427,468,1.90);
+
  const photometer=installGreasePhotometer(engine);
- installWallVideo(engine,{videoSrc:'./assets/video1.mp4'});terminal(engine,code,photometer);
- const previousCleanup=engine.levelCleanup;engine.setCleanup(()=>{photometer.dispose();previousCleanup?.();});
- engine.setUpdate(dt=>{trace(dt);spin(dt);photometer.update();});
+ const mediaA=installWallVideo(engine,{wallX:4.15,videoTitle:'SCHATTEN · GRUNDVIDEO',sources:[{src:'./assets/video1.mp4',label:'Video 1'},{src:'./assets/video1b.mp4',label:'Video 1b'}]});
+ const mediaE=installWallVideo(engine,{wallX:-3.10,videoSrc:'./assets/video1a.mp4',videoTitle:'FETTFLECK-FOTOMETER',compact:false});
+ terminal(engine,code,photometer);
+ const previousCleanup=engine.levelCleanup;engine.setCleanup(()=>{photometer.dispose();mediaA?.dispose?.();mediaE?.dispose?.();previousCleanup?.();});
+ engine.setUpdate(dt=>{la.update(dt);lb.update(dt);lc.update(dt);ld.update(dt);trace(dt);spin(dt);photometer.update();});
 }
