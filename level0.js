@@ -4,12 +4,65 @@
 // und kein Levelwechsel hier. Das übernimmt index.html.
 // engine.completeLevel() entriegelt die Tür; der Spieler muss selbst hinauslaufen.
 // Für laufende Logik engine.setUpdate(fn), für eigene Listener und Ressourcen engine.setCleanup(fn).
-import {THREE, TABLE, box, glassMaterial} from './engine.js?v=5.32';
+import {THREE, TABLE, box, glassMaterial} from './engine.js?v=5.41';
 import {installWallVideo} from './wall-video.js?v=5.40';
 
 export const INSTRUCTIONS = "Erkunde das Optik-Museum und lerne die Steuerung Schritt für Schritt. Probiere jede Bewegung und jede Drehung in Ruhe aus. Betrachte die Exponate und Physiker-Büsten.";
 
 const material=(color,extra={})=>new THREE.MeshStandardMaterial({color,...extra});
+
+
+function createBustSpeechManager(engine){
+ let currentAudio=null,currentSpec=null,currentIndicator=null,disposed=false;
+ const cache=new Map();
+ function setIndicator(active){currentIndicator?.(false);currentIndicator=null;if(active&&typeof active==='function'){currentIndicator=active;currentIndicator(true);}}
+ function stop(){if(currentAudio){currentAudio.pause();currentAudio.currentTime=0;} currentAudio=null;currentSpec=null;setIndicator(null);} 
+ async function prepare(spec){
+  for(const file of spec.audioFiles||[]){
+   const url=new URL('./assets/'+file,document.baseURI).href;
+   let audio=cache.get(url);
+   if(!audio){audio=new Audio(url);audio.preload='auto';cache.set(url,audio);} 
+   if(await new Promise(resolve=>{
+      if(audio.readyState>0)return resolve(true);
+      const ok=()=>{cleanup();resolve(true);},bad=()=>{cleanup();resolve(false);};
+      const cleanup=()=>{audio.removeEventListener('loadedmetadata',ok);audio.removeEventListener('canplay',ok);audio.removeEventListener('error',bad);};
+      audio.addEventListener('loadedmetadata',ok,{once:true});audio.addEventListener('canplay',ok,{once:true});audio.addEventListener('error',bad,{once:true});
+      audio.load();
+      setTimeout(()=>{cleanup();resolve(audio.readyState>0);},1200);
+   })) return audio;
+  }
+  return null;
+ }
+ return {
+  async play(spec,indicator){
+   if(disposed)return;
+   if(currentSpec===spec&&currentAudio&&!currentAudio.paused){stop();return;}
+   stop();
+   const audio=await prepare(spec);
+   if(!audio){engine.showInteractionNotice(`Audio nicht verfügbar. Erwartete Datei: assets/${(spec.audioFiles||['audio.mp3'])[0]}`);return;}
+   try{audio.pause();audio.currentTime=0;}catch{}
+   const onEnd=()=>{if(currentAudio===audio)stop();audio.removeEventListener('ended',onEnd);audio.removeEventListener('error',onError);};
+   const onError=()=>{if(currentAudio===audio){stop();engine.showInteractionNotice(`Audio konnte nicht abgespielt werden: ${audio.currentSrc.split('/').pop()}`);}audio.removeEventListener('ended',onEnd);audio.removeEventListener('error',onError);};
+   audio.addEventListener('ended',onEnd);audio.addEventListener('error',onError);
+   try{await audio.play();currentAudio=audio;currentSpec=spec;setIndicator(indicator);}catch(error){audio.removeEventListener('ended',onEnd);audio.removeEventListener('error',onError);engine.showInteractionNotice('Der Audiotext konnte nicht gestartet werden.');console.error(error);}
+  },
+  stop,
+  dispose(){disposed=true;stop();for(const audio of cache.values()){audio.pause();audio.removeAttribute('src');audio.load();}cache.clear();}
+ };
+}
+
+function makeAudioButtonMesh(){
+ const group=new THREE.Group();
+ const base=box(.17,.045,.085,material(0x2b3640,{roughness:.55,metalness:.18}),0,.0225,0);
+ const c=document.createElement('canvas');c.width=256;c.height=128;const ctx=c.getContext('2d');
+ ctx.fillStyle='#0f171d';ctx.fillRect(0,0,256,128);ctx.strokeStyle='#7ca3b5';ctx.lineWidth=6;ctx.strokeRect(5,5,246,118);
+ ctx.fillStyle='#eaf4f7';ctx.beginPath();ctx.moveTo(102,33);ctx.lineTo(102,95);ctx.lineTo(165,64);ctx.closePath();ctx.fill();
+ const tex=new THREE.CanvasTexture(c);tex.colorSpace=THREE.SRGBColorSpace;
+ const icon=new THREE.Mesh(new THREE.PlaneGeometry(.12,.06),new THREE.MeshBasicMaterial({map:tex,transparent:true,toneMapped:false}));
+ icon.position.set(0,.046,0);icon.rotation.x=-Math.PI/2;
+ group.add(base,icon);
+ return {group,baseMaterial:base.material,iconTexture:tex};
+}
 
 
 // Optimierte, indizierte GLB-Büsten in assets/, Y nach oben, Masse in Metern.
@@ -19,18 +72,18 @@ const material=(color,extra={})=>new THREE.MeshStandardMaterial({color,...extra}
 // https://insight.oca.eu/en/high-angular-resolution/history-en/124-brief-history-of-astronomical-optics
 // https://pmc.ncbi.nlm.nih.gov/articles/PMC6074172/ (Ibn al-Haytham)
 export const BUSTS_CONFIG=Object.freeze([
- {name:'Euklid',dates:'um 300 v. Chr.',file:'euklid.glb',aliases:[],up:'Y',yaw:0,bio:'Griechischer Mathematiker, der in Alexandria lehrte.',light:'Beschrieb Lichtstrahlen und die Geometrie des Sehens. Seine Vorstellung vom Sehen war noch falsch.',description:'Griechischer Mathematiker, der in Alexandria lehrte. Beitrag zum Licht: Beschrieb Lichtstrahlen und die Geometrie des Sehens. Seine Vorstellung vom Sehen war noch falsch.'},
- {name:'Archimedes',dates:'um 287–212 v. Chr.',file:'archimedes.glb',aliases:[],up:'Y',yaw:0,bio:'Griechischer Mathematiker und Erfinder aus Syrakus.',light:'Mit ihm werden Spiegelversuche verbunden. Die Geschichte von seinen Brennspiegeln ist nicht sicher belegt.',description:'Griechischer Mathematiker und Erfinder aus Syrakus. Beitrag zum Licht: Mit ihm werden Spiegelversuche verbunden. Die Geschichte von seinen Brennspiegeln ist nicht sicher belegt.'},
- {name:'Nikolaus Kopernikus',dates:'1473–1543',file:'nikolaus_kopernikus.glb',aliases:[],up:'Y',yaw:0,bio:'Astronom aus dem damaligen Königreich Polen.',light:'Sein Sonnenmodell veränderte die Deutung von Himmelsbeobachtungen. Er entwickelte keine neue Lichttheorie.',description:'Astronom aus dem damaligen Königreich Polen. Beitrag zum Licht: Sein Sonnenmodell veränderte die Deutung von Himmelsbeobachtungen. Er entwickelte keine neue Lichttheorie.'},
- {name:'Johannes Kepler',dates:'1571–1630',file:'johannes_kepler.glb',aliases:[],up:'Y',yaw:0,bio:'Deutscher Astronom und Mathematiker.',light:'Erklärte das umgekehrte Bild auf der Netzhaut und beschrieb ein Fernrohr mit zwei Sammellinsen.',description:'Deutscher Astronom und Mathematiker. Beitrag zum Licht: Erklärte das umgekehrte Bild auf der Netzhaut und beschrieb ein Fernrohr mit zwei Sammellinsen.'},
- {name:'Galileo Galilei',dates:'1564–1642',file:'galileo_galilei.glb',aliases:[],up:'Y',yaw:0,bio:'Italienischer Physiker und Astronom.',light:'Verbesserte das Fernrohr und beobachtete damit Jupitermonde und Venusphasen.',description:'Italienischer Physiker und Astronom. Beitrag zum Licht: Verbesserte das Fernrohr und beobachtete damit Jupitermonde und Venusphasen.'},
- {name:'Christiaan Huygens',dates:'1629–1695',file:'christiaan_huygens.glb',aliases:[],up:'Y',yaw:0,bio:'Niederländischer Physiker und Mathematiker.',light:'Entwickelte ein Wellenmodell des Lichts und erklärte damit seine Ausbreitung und Brechung.',description:'Niederländischer Physiker und Mathematiker. Beitrag zum Licht: Entwickelte ein Wellenmodell des Lichts und erklärte damit seine Ausbreitung und Brechung.'},
- {name:'Isaac Newton',dates:'1643–1727',file:'isaac_newton.glb',aliases:[],up:'Y',yaw:0,bio:'Englischer Physiker und Mathematiker.',light:'Zeigte mit Prismen, dass weisses Licht aus verschiedenen Farben besteht. Er vertrat ein Teilchenmodell.',description:'Englischer Physiker und Mathematiker. Beitrag zum Licht: Zeigte mit Prismen, dass weisses Licht aus verschiedenen Farben besteht. Er vertrat ein Teilchenmodell.'},
- {name:'Heinrich Hertz',dates:'1857–1894',file:'heinrich_hertz.glb',aliases:[],up:'Y',yaw:0,bio:'Deutscher Physiker und Experimentalforscher.',light:'Wies elektromagnetische Wellen nach. Ihre Eigenschaften zeigten die Verwandtschaft von Radiowellen und Licht.',description:'Deutscher Physiker und Experimentalforscher. Beitrag zum Licht: Wies elektromagnetische Wellen nach. Ihre Eigenschaften zeigten die Verwandtschaft von Radiowellen und Licht.'},
- {name:'Max Planck',dates:'1858–1947',file:'max_planck.glb',aliases:[],up:'Y',yaw:0,bio:'Deutscher Physiker und Begründer der Quantentheorie.',light:'Erklärte die Wärmestrahlung mit Energieportionen (Quanten).',description:'Deutscher Physiker und Begründer der Quantentheorie. Beitrag zum Licht: Erklärte die Wärmestrahlung mit Energieportionen (Quanten).'},
- {name:'Werner Heisenberg',dates:'1901–1976',file:'werner_heisenberg.glb',aliases:[],up:'Y',yaw:0,bio:'Deutscher Physiker und Mitbegründer der Quantenmechanik.',light:'Seine Quantenmechanik hilft zu verstehen, wie Atome Licht aufnehmen und abgeben.',description:'Deutscher Physiker und Mitbegründer der Quantenmechanik. Beitrag zum Licht: Seine Quantenmechanik hilft zu verstehen, wie Atome Licht aufnehmen und abgeben.'},
- {name:'Albert Einstein',dates:'1879–1955',file:'albert_einstein.glb',aliases:[],up:'Y',yaw:0,bio:'Physiker, der auch in der Schweiz lebte und arbeitete.',light:'Erklärte 1905 den photoelektrischen Effekt mit Lichtquanten: Licht kann Elektronen aus Metall lösen.',description:'Physiker, der auch in der Schweiz lebte und arbeitete. Beitrag zum Licht: Erklärte 1905 den photoelektrischen Effekt mit Lichtquanten: Licht kann Elektronen aus Metall lösen.'},
- {name:'Ibn al-Haytham (Alhazen)',dates:'um 965–1040',file:'alhazen.glb',aliases:[],up:'Y',yaw:0,bio:'Gelehrter aus Basra, der später in Kairo forschte.',light:'Erklärte, dass Licht ins Auge gelangt. Untersuchte Schatten, Spiegel und die Lochkamera.',description:'Gelehrter aus Basra, der später in Kairo forschte. Beitrag zum Licht: Erklärte, dass Licht ins Auge gelangt. Untersuchte Schatten, Spiegel und die Lochkamera.'}
+ {name:'Euklid',dates:'um 300 v. Chr.',file:'euklid.glb',audioFiles:['euklid.mp3'],aliases:[],up:'Y',yaw:0,bio:'Griechischer Mathematiker, der in Alexandria lehrte.',light:'Beschrieb Lichtstrahlen und die Geometrie des Sehens. Seine Vorstellung vom Sehen war noch falsch.',description:'Griechischer Mathematiker, der in Alexandria lehrte. Beitrag zum Licht: Beschrieb Lichtstrahlen und die Geometrie des Sehens. Seine Vorstellung vom Sehen war noch falsch.'},
+ {name:'Archimedes',dates:'um 287–212 v. Chr.',file:'archimedes.glb',audioFiles:['archimedes.mp3'],aliases:[],up:'Y',yaw:0,bio:'Griechischer Mathematiker und Erfinder aus Syrakus.',light:'Mit ihm werden Spiegelversuche verbunden. Die Geschichte von seinen Brennspiegeln ist nicht sicher belegt.',description:'Griechischer Mathematiker und Erfinder aus Syrakus. Beitrag zum Licht: Mit ihm werden Spiegelversuche verbunden. Die Geschichte von seinen Brennspiegeln ist nicht sicher belegt.'},
+ {name:'Nikolaus Kopernikus',dates:'1473–1543',file:'nikolaus_kopernikus.glb',audioFiles:['kopernikus.mp3','copernicus.mp3'],aliases:[],up:'Y',yaw:0,bio:'Astronom aus dem damaligen Königreich Polen.',light:'Sein Sonnenmodell veränderte die Deutung von Himmelsbeobachtungen. Er entwickelte keine neue Lichttheorie.',description:'Astronom aus dem damaligen Königreich Polen. Beitrag zum Licht: Sein Sonnenmodell veränderte die Deutung von Himmelsbeobachtungen. Er entwickelte keine neue Lichttheorie.'},
+ {name:'Johannes Kepler',dates:'1571–1630',file:'johannes_kepler.glb',audioFiles:['kepler.mp3'],aliases:[],up:'Y',yaw:0,bio:'Deutscher Astronom und Mathematiker.',light:'Erklärte das umgekehrte Bild auf der Netzhaut und beschrieb ein Fernrohr mit zwei Sammellinsen.',description:'Deutscher Astronom und Mathematiker. Beitrag zum Licht: Erklärte das umgekehrte Bild auf der Netzhaut und beschrieb ein Fernrohr mit zwei Sammellinsen.'},
+ {name:'Galileo Galilei',dates:'1564–1642',file:'galileo_galilei.glb',audioFiles:['galilei.mp3','galileo.mp3'],aliases:[],up:'Y',yaw:0,bio:'Italienischer Physiker und Astronom.',light:'Verbesserte das Fernrohr und beobachtete damit Jupitermonde und Venusphasen.',description:'Italienischer Physiker und Astronom. Beitrag zum Licht: Verbesserte das Fernrohr und beobachtete damit Jupitermonde und Venusphasen.'},
+ {name:'Christiaan Huygens',dates:'1629–1695',file:'christiaan_huygens.glb',audioFiles:['huygens.mp3'],aliases:[],up:'Y',yaw:0,bio:'Niederländischer Physiker und Mathematiker.',light:'Entwickelte ein Wellenmodell des Lichts und erklärte damit seine Ausbreitung und Brechung.',description:'Niederländischer Physiker und Mathematiker. Beitrag zum Licht: Entwickelte ein Wellenmodell des Lichts und erklärte damit seine Ausbreitung und Brechung.'},
+ {name:'Isaac Newton',dates:'1643–1727',file:'isaac_newton.glb',audioFiles:['newton.mp3'],aliases:[],up:'Y',yaw:0,bio:'Englischer Physiker und Mathematiker.',light:'Zeigte mit Prismen, dass weisses Licht aus verschiedenen Farben besteht. Er vertrat ein Teilchenmodell.',description:'Englischer Physiker und Mathematiker. Beitrag zum Licht: Zeigte mit Prismen, dass weisses Licht aus verschiedenen Farben besteht. Er vertrat ein Teilchenmodell.'},
+ {name:'Heinrich Hertz',dates:'1857–1894',file:'heinrich_hertz.glb',audioFiles:['hertz.mp3'],aliases:[],up:'Y',yaw:0,bio:'Deutscher Physiker und Experimentalforscher.',light:'Wies elektromagnetische Wellen nach. Ihre Eigenschaften zeigten die Verwandtschaft von Radiowellen und Licht.',description:'Deutscher Physiker und Experimentalforscher. Beitrag zum Licht: Wies elektromagnetische Wellen nach. Ihre Eigenschaften zeigten die Verwandtschaft von Radiowellen und Licht.'},
+ {name:'Max Planck',dates:'1858–1947',file:'max_planck.glb',audioFiles:['planck.mp3','max_planck.mp3'],aliases:[],up:'Y',yaw:0,bio:'Deutscher Physiker und Begründer der Quantentheorie.',light:'Erklärte die Wärmestrahlung mit Energieportionen (Quanten).',description:'Deutscher Physiker und Begründer der Quantentheorie. Beitrag zum Licht: Erklärte die Wärmestrahlung mit Energieportionen (Quanten).'},
+ {name:'Werner Heisenberg',dates:'1901–1976',file:'werner_heisenberg.glb',audioFiles:['heisenberg.mp3'],aliases:[],up:'Y',yaw:0,bio:'Deutscher Physiker und Mitbegründer der Quantenmechanik.',light:'Seine Quantenmechanik hilft zu verstehen, wie Atome Licht aufnehmen und abgeben.',description:'Deutscher Physiker und Mitbegründer der Quantenmechanik. Beitrag zum Licht: Seine Quantenmechanik hilft zu verstehen, wie Atome Licht aufnehmen und abgeben.'},
+ {name:'Albert Einstein',dates:'1879–1955',file:'albert_einstein.glb',audioFiles:['einstein.mp3'],aliases:[],up:'Y',yaw:0,bio:'Physiker, der auch in der Schweiz lebte und arbeitete.',light:'Erklärte 1905 den photoelektrischen Effekt mit Lichtquanten: Licht kann Elektronen aus Metall lösen.',description:'Physiker, der auch in der Schweiz lebte und arbeitete. Beitrag zum Licht: Erklärte 1905 den photoelektrischen Effekt mit Lichtquanten: Licht kann Elektronen aus Metall lösen.'},
+ {name:'Ibn al-Haytham (Alhazen)',dates:'um 965–1040',file:'alhazen.glb',audioFiles:['alhazen.mp3','ibn_al_haytham.mp3'],aliases:[],up:'Y',yaw:0,bio:'Gelehrter aus Basra, der später in Kairo forschte.',light:'Erklärte, dass Licht ins Auge gelangt. Untersuchte Schatten, Spiegel und die Lochkamera.',description:'Gelehrter aus Basra, der später in Kairo forschte. Beitrag zum Licht: Erklärte, dass Licht ins Auge gelangt. Untersuchte Schatten, Spiegel und die Lochkamera.'}
 ]);
 export function fitBustGeometry(geometry,{up='Z',height=.56}={}){
  const p=geometry.getAttribute('position');if(!p||p.count<3)throw new Error('Leere Büsten-Geometrie');
@@ -40,18 +93,15 @@ export function fitBustGeometry(geometry,{up='Z',height=.56}={}){
  const scale=Math.min(height/size.y,.68/size.x,.60/size.z);
  geometry.translate(-center.x,-b.min.y,-center.z);geometry.scale(scale,scale,scale);if(!geometry.getAttribute('normal'))geometry.computeVertexNormals();geometry.computeBoundingBox();return geometry;
 }
-function pedestal(engine,geometry,spec,index,surfaces){
+function pedestal(engine,geometry,spec,index,surfaces,speech){
  const side=index<6?-1:1,k=index%6,x=side*7.25,z=-6.2+k*2.25;
  const g=new THREE.Group();g.position.set(x,0,z);g.rotation.y=side<0?Math.PI/2:-Math.PI/2;g.name=spec.name;
  const dark=material(0x393e43,{roughness:.72,metalness:.05}),top=material(0x67615b,{roughness:.55});
  g.add(box(.82,.075,.78,dark,0,.0375,0),box(.72,1.025,.68,top,0,.5875,0),box(.84,.05,.80,dark,0,1.125,0));
  const label=makeBustPlaque(spec);label.position.set(0,.765,.344);g.add(label);
- // Carrara-Marmor aus den gelieferten GLBs: eingebackene Vertexfarben, keine Ersatztextur.
+ const audioButton=makeAudioButtonMesh();audioButton.group.position.set(.235,.17,.345);g.add(audioButton.group);
  const surface=surfaces[0]??(surfaces[0]=material(0xffffff,{vertexColors:true,roughness:.87,metalness:0}));
  const bust=new THREE.Mesh(geometry,surface);bust.position.y=1.15;bust.rotation.y=spec.yaw||0;bust.castShadow=false;bust.receiveShadow=true;
- // Die statische Ausstellungsbüste muss nicht bei jedem Frame durch die
- // Schattenkarten aller Lichtquellen und den Fadenkreuz-Raycaster laufen.
- // Unsichtbare einfache Trefferbox für Hover und Steckbrief; keine Doppel-Kollision.
  bust.raycast=()=>{};g.add(bust);
  geometry.computeBoundingBox();const b=geometry.boundingBox,size=b.getSize(new THREE.Vector3()),center=b.getCenter(new THREE.Vector3());
  const hit=new THREE.Mesh(new THREE.BoxGeometry(size.x,size.y,size.z),new THREE.MeshBasicMaterial({colorWrite:false,depthWrite:false,visible:false}));
@@ -59,6 +109,7 @@ function pedestal(engine,geometry,spec,index,surfaces){
  hit.castShadow=hit.receiveShadow=false;hit.userData.noCollider=true;g.add(hit);
  g.updateMatrixWorld(true);engine.addFurniture(g,new THREE.Box3().setFromObject(g));
  engine.register(g,{solid:false,interactive:true,hoverHint:spec.name,onClick(){engine.showMuseumProfile(g,spec);}});
+ engine.register(audioButton.group,{solid:false,interactive:true,hoverHint:`Audiotext abspielen · ${spec.name}`,onClick(){speech.play(spec,active=>{audioButton.baseMaterial.emissive.setHex(active?0x3f86c2:0x000000);audioButton.baseMaterial.emissiveIntensity=active ? .65 : 0;});}});
 }
 function exhibitTable(engine,x,z,w=2.5,d=1.15){
  const g=new THREE.Group();g.position.set(x,0,z);const frame=material(0x48565d,{metalness:.5,roughness:.5});
@@ -84,7 +135,7 @@ function museumExhibits(engine){
  const ring=new THREE.Mesh(new THREE.TorusGeometry(.12,.018,12,48),black);ring.rotation.y=Math.PI/2;ring.position.set(.05,.37,0);rail.add(ring);const disk=new THREE.Mesh(new THREE.CircleGeometry(.116,48),glass());disk.rotation.y=Math.PI/2;disk.position.copy(ring.position);rail.add(disk);
  rail.add(box(.11,.17,.18,black,-.58,.37,0),box(.025,.24,.25,material(0xe2e1da,{roughness:.88}),.6,.37,0));movable(rail,'Optische Bank',-3.95,-4.8);
 }
-function installMuseum(engine){
+function installMuseum(engine,speech){
  museumExhibits(engine);let alive=true,ready=false,count=0;const controller=new AbortController(),surfaces=[];
  // Der Import erfolgt nur in Level 0. Ein fehlender Addon-Download kann die
  // anderen Labore nicht am Start hindern. Promise.allSettled hält die Zählung stabil.
@@ -119,7 +170,7 @@ function installMuseum(engine){
     for(let i=0;i<result.length;i++){
      const r=result[i];if(r.status!=='fulfilled'||!r.value)continue;
      if(!alive){r.value.dispose();continue;}
-     try{pedestal(engine,r.value,batch[i],count,surfaces);count++;}catch(error){r.value.dispose();console.warn('Büste konnte nicht aufgestellt werden:',batch[i].name,error);}
+     try{pedestal(engine,r.value,batch[i],count,surfaces,speech);count++;}catch(error){r.value.dispose();console.warn('Büste konnte nicht aufgestellt werden:',batch[i].name,error);}
     }
     if(alive)await new Promise(resolve=>setTimeout(resolve,0));
    }
@@ -133,10 +184,11 @@ function installMuseum(engine){
 export const TUTORIAL_STEPS=9;
 export function buildLevel(engine,researchState={opened:false}) {
   engine.interactionReach=1.80;
-  const museum=installMuseum(engine);
-  const thinglink=installThingLink(engine);
-  const video=installWallVideo(engine,{videoSrc:'./assets/video0.mp4',videoTitle:'DIE PHYSIKER',wallX:-4.2,switchSide:1});
-  engine.setCleanup(()=>{thinglink.dispose();video.dispose();museum.dispose();});
+  const speech=createBustSpeechManager(engine);
+  const museum=installMuseum(engine,speech);
+  const thinglink=installThingLink(engine,{x:3.55});
+  const video=installWallVideo(engine,{videoSrc:'./assets/video0.mp4',videoTitle:'DIE PHYSIKER',wallX:-2.35,switchSide:1});
+  engine.setCleanup(()=>{thinglink.dispose();video.dispose();museum.dispose();speech.dispose();});
   const tasks=[
     'Schaue dich in Ruhe mit der Maus um und bewege dich mit den Pfeiltasten nach vorn, hinten, links und rechts.',
     'Gehe auf die andere Seite des Tisches.',
@@ -252,18 +304,29 @@ function makeBustPlaque(spec){
 }
 
 const THINGLINK_URL='https://www.thinglink.com/view/scene/2141548912161325733';
-// Gegenüber der Ausgangstür. Die interaktive HTML-Seite wird beim Klick
-// in einem nativen Dialog eingebettet (WebGL kann kein lebendes iframe texturieren).
-export function installThingLink(engine){
- const group=new THREE.Group();group.name='Die Physiker – ThingLink';group.position.set(0,2.08,8.30);group.rotation.y=Math.PI;
- const width=3.2,height=2.4;
- const frame=box(width+.10,height+.10,.075,material(0x28343b),0,0,-.025);frame.castShadow=false;group.add(frame);
- const c=document.createElement('canvas');c.width=1024;c.height=768;const ctx=c.getContext('2d');
- ctx.fillStyle='#eae7df';ctx.fillRect(0,0,1024,768);ctx.fillStyle='#28343b';ctx.fillRect(0,0,1024,126);
- ctx.fillStyle='#faf7ef';ctx.textAlign='center';ctx.textBaseline='middle';ctx.font='bold 58px system-ui';ctx.fillText('Die Physiker',512,65);
- ctx.fillStyle='#28343b';ctx.font='38px system-ui';ctx.fillText('Interaktive Ausstellung',512,250);
- ctx.fillStyle='#344c56';ctx.fillRect(242,345,540,112);ctx.fillStyle='#fff';ctx.font='bold 39px system-ui';ctx.fillText('Ausstellung öffnen',512,402);
- ctx.fillStyle='#4d5e65';ctx.font='30px system-ui';ctx.fillText('ThingLink · anklicken',512,620);
+// Gegenüber der Ausgangstür. Die Wandstation verteilt sich bewusst über die
+// freie Rückwand; ein Klick öffnet direkt die interaktive ThingLink-Seite.
+export function installThingLink(engine,{x=3.55,wallZ=8.30}={}){
+ const group=new THREE.Group();group.name='Die Physiker – ThingLink';group.position.set(x,2.08,wallZ);group.rotation.y=Math.PI;
+ const width=3.35,height=2.46;
+ const frame=box(width+.12,height+.12,.075,material(0x28343b),0,0,-.025);frame.castShadow=false;group.add(frame);
+ const c=document.createElement('canvas');c.width=1280;c.height=900;const ctx=c.getContext('2d');
+ ctx.fillStyle='#f0eee8';ctx.fillRect(0,0,1280,900);
+ ctx.fillStyle='#24343c';ctx.fillRect(0,0,1280,120);
+ ctx.fillStyle='#fbfaf5';ctx.textAlign='center';ctx.textBaseline='middle';ctx.font='bold 60px system-ui';ctx.fillText('Die Physiker',640,62);
+ ctx.fillStyle='#40545d';ctx.font='34px system-ui';ctx.fillText('Interaktive Ausstellung · direkt anklicken',640,164);
+ ctx.fillStyle='#d7e4ec';ctx.fillRect(86,226,1108,540);
+ const cols=[120,420,720,1020],rows=[260,455];
+ ctx.font='bold 28px system-ui';
+ ['Büsten','Audio','Optik','Geschichte','Forschen','Museum','Licht','Entdecken'].forEach((label,i)=>{
+   const x0=cols[i%4],y0=rows[(i/4)|0];
+   ctx.fillStyle='#295d8a';ctx.beginPath();ctx.arc(x0,y0,18,0,Math.PI*2);ctx.fill();
+   ctx.fillStyle='#ffffff';ctx.beginPath();ctx.arc(x0,y0,7,0,Math.PI*2);ctx.fill();
+   ctx.fillStyle='#27424d';ctx.fillRect(x0+38,y0-20,154,40);
+   ctx.fillStyle='#f8fbff';ctx.textAlign='left';ctx.fillText(label,x0+56,y0+1);
+ });
+ ctx.strokeStyle='#8ba0ac';ctx.lineWidth=4;ctx.strokeRect(86,226,1108,540);
+ ctx.fillStyle='#334b56';ctx.font='30px system-ui';ctx.textAlign='center';ctx.fillText('ThingLink · im Labor anklicken · Maus wird automatisch freigegeben',640,830);
  const tex=new THREE.CanvasTexture(c);tex.colorSpace=THREE.SRGBColorSpace;
  const screen=new THREE.Mesh(new THREE.PlaneGeometry(width,height),new THREE.MeshBasicMaterial({map:tex,toneMapped:false}));screen.position.z=.023;group.add(screen);
  let closeDialog=null,disposed=false;
@@ -271,11 +334,11 @@ export function installThingLink(engine){
   if(disposed||closeDialog||engine.state!=='playing'||engine.dialogOpen||engine.held||!engine.withinReach(group))return;
   engine.closeMuseumProfile();
   const dialog=document.createElement('dialog');dialog.setAttribute('aria-label','Die Physiker – ThingLink');
-  Object.assign(dialog.style,{width:'min(960px,94vw)',height:'min(820px,94vh)',maxWidth:'94vw',maxHeight:'94vh',padding:'0',overflow:'hidden',background:'#fff',color:'#22313a',border:'1px solid #7c8b93',borderRadius:'10px'});
+  Object.assign(dialog.style,{width:'min(1240px,96vw)',height:'min(900px,96vh)',maxWidth:'96vw',maxHeight:'96vh',padding:'0',overflow:'hidden',background:'#fff',color:'#22313a',border:'1px solid #7c8b93',borderRadius:'10px'});
   const layout=document.createElement('div');Object.assign(layout.style,{display:'flex',flexDirection:'column',height:'100%'});
   const toolbar=document.createElement('header');Object.assign(toolbar.style,{display:'flex',alignItems:'center',flexWrap:'wrap',gap:'10px',padding:'8px 12px',background:'#e5edf1'});
   const title=document.createElement('strong');title.textContent='Die Physiker';title.style.marginRight='auto';
-  const link=document.createElement('a');link.href=THINGLINK_URL;link.target='_blank';link.rel='noopener noreferrer';link.textContent='Bei Blockierung im neuen Tab öffnen';link.style.color='#194c80';
+  const link=document.createElement('a');link.href=THINGLINK_URL;link.target='_blank';link.rel='noopener noreferrer';link.textContent='Im neuen Browser-Tab öffnen';link.style.color='#194c80';
   const closeButton=document.createElement('button');closeButton.type='button';closeButton.textContent='×';closeButton.setAttribute('aria-label','ThingLink schliessen');closeButton.style.padding='6px 14px';
   const iframe=document.createElement('iframe');iframe.title='Die Physiker';iframe.width='960';iframe.height='720';iframe.dataset.originalWidth='1448';iframe.dataset.originalHeight='1086';iframe.setAttribute('allow','gyroscope; accelerometer; magnetometer; fullscreen');iframe.allowFullscreen=true;iframe.setAttribute('scrolling','no');
   Object.assign(iframe.style,{border:'none',width:'100%',flex:'1',minHeight:'0',background:'#fff'});
@@ -285,6 +348,6 @@ export function installThingLink(engine){
   closeDialog=close;closeButton.onclick=()=>close();dialog.addEventListener('cancel',event=>{event.preventDefault();close();});
   try{dialog.showModal();iframe.src=THINGLINK_URL;}catch(error){close(false);console.error(error);}
  }
- engine.register(group,{solid:false,interactive:true,hoverHint:'Die Physiker – ThingLink öffnen',onClick:open});
+ engine.register(group,{solid:false,interactive:true,hoverHint:'ThingLink öffnen',onClick:open});
  return {dispose(){disposed=true;closeDialog?.(false);}};
 }
