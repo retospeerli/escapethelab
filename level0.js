@@ -75,7 +75,8 @@ function installMuseum(engine){
  async function build(){
   try{
    const {GLTFLoader}=await import('three/addons/loaders/GLTFLoader.js');
-   const loader=new GLTFLoader();
+   const {MeshoptDecoder}=await import('three/addons/libs/meshopt_decoder.module.js');
+   const loader=new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
    let next=0;
    async function worker(){
     while(alive && next<BUSTS_CONFIG.length){
