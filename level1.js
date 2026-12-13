@@ -1,8 +1,8 @@
 // LABOR 1 – DAS 3D-SCHATTENSPIEL
 // Eigenständiges Modul für V5.7. Keine Codebilder: alle Schatten entstehen
 // durch tatsächliche, perspektivisch konstruierte 3D-Körper und SpotLights.
-import {THREE,TABLE,REACH,box,glassMaterial} from './engine.js?v=5.46';
-import {installWallVideo} from './wall-video.js?v=5.46';
+import {THREE,TABLE,REACH,box,glassMaterial} from './engine.js?v=5.47';
+import {installWallVideo} from './wall-video.js?v=5.47';
 
 export const INSTRUCTIONS = "Suche die Lampen für Station A und B im Raum und stelle sie auf die markierten Plätze. Richte Lampenkopf und Skulptur mit Q/E/R/F so aus, dass die Schattenziffern erscheinen. Station A liefert die ersten zwei Ziffern, Station B die nächsten zwei. Station C ist ein Materialtest ohne Code. Am Fettfleck-Fotometer E suchst du eine Taschenlampe und das Fettfleckpapier, setzt beides auf A und B und verschiebst das Papier mit Q/E auf der Schiene, bis der Fleck verschwindet. Danach kürzt du das Verhältnis A : C und erhältst die letzten zwei Ziffern. Die Beamer an der Wand zeigen ergänzende Videos.";
 const V=(x=0,y=0,z=0)=>new THREE.Vector3(x,y,z);
@@ -240,12 +240,40 @@ function prop(engine,kind,x,z,variant=0){
 // E=I/d², spiegelbildlicher Kontrast auf den beiden Papierseiten.
 // Die Messskala ist eine kalibrierte gemeinsame Einheit für d², nicht für d.
 export function photometerGcd(a,b){while(b){[a,b]=[b,a%b];}return a;}
+// Das Raster besteht aus exakten Gleichgewichtspositionen möglicher
+// Lichtstärkenverhältnisse. Die Schrittweite ist bewusst NICHT konstant.
+export function photometerRaster(a,b,k,L=2.90,count=15){
+ const options=[];
+ for(let u=1;u<=9;u++)for(let v=1;v<=9;v++)if(photometerGcd(u,v)===1){
+  const d=L*Math.sqrt(u)/(Math.sqrt(u)+Math.sqrt(v));
+  options.push({a:u,b:v,d,rawA:k*u,rawC:k*v});
+ }
+ options.sort((p,q)=>p.d-q.d);
+ const target=options.find(p=>p.a===a&&p.b===b);
+ if(!target)throw new RangeError('Ungültiges Rasterverhältnis');
+ // Start mit Sollposition und den beiden Grenzen. Danach jeweils die
+ // am weitesten entfernte gültige Position einsetzen: gut sichtbare Rastpunkte.
+ const chosen=new Set([target,options[0],options.at(-1)]);
+ while(chosen.size<Math.min(count,options.length)){
+  let next=null,spacing=-1;
+  for(const p of options)if(!chosen.has(p)){
+   const gap=Math.min(...Array.from(chosen,q=>Math.abs(q.d-p.d)));
+   if(gap>spacing){next=p;spacing=gap;}
+  }
+  chosen.add(next);
+ }
+ return [...chosen].sort((p,q)=>p.d-q.d);
+}
 export function photometerModel(a,b,k,L=2.90){
  if(![a,b,k].every(Number.isInteger)||a<1||a>9||b<1||b>9||a===b||photometerGcd(a,b)!==1||k<2||k>3)throw new RangeError('Ungültiges Lichtstärkenverhältnis');
  const target=L*Math.sqrt(a)/(Math.sqrt(a)+Math.sqrt(b));
  const unit=L*L/(k*(Math.sqrt(a)+Math.sqrt(b))**2);
- return {a,b,k,L,target,unit,ratio:`${a}${b}`,
-  measure(d,on=true){const r=L-d,EA=on?6/(d*d):0,EC=(6*b/a)/(r*r);return {EA,EC,rawA:Math.round(d*d/unit),rawC:Math.round(r*r/unit),balanced:on&&Math.abs(d-target)<=.009&&Math.round(d*d/unit)===k*a&&Math.round(r*r/unit)===k*b};}};
+ const grid=photometerRaster(a,b,k,L);
+ function nearest(d){let n=0;for(let i=1;i<grid.length;i++)if(Math.abs(grid[i].d-d)<Math.abs(grid[n].d-d))n=i;return n;}
+ function step(i,key){return Math.max(0,Math.min(grid.length-1,i+(key==='Q'?1:key==='E'?-1:0)));}
+ return {a,b,k,L,target,unit,grid,nearest,step,ratio:`${a}${b}`,
+  measure(d,on=true){const r=L-d,EA=on?6/(d*d):0,EC=(6*b/a)/(r*r),p=grid[nearest(d)],onGrid=Math.abs(p.d-d)<1e-7;
+   return {EA,EC,rawA:onGrid?p.rawA:null,rawC:onGrid?p.rawC:null,balanced:on&&onGrid&&p.a===a&&p.b===b};}};
 }
 
 function installGreasePhotometer(engine){
@@ -256,7 +284,14 @@ function installGreasePhotometer(engine){
  for(const z of [-.13,.13])engine.add(box(3.26,.055,.045,steel,CENTRE,.835,ZR+z),{solid:false});
  const scaleCanvas=document.createElement('canvas');scaleCanvas.width=1600;scaleCanvas.height=116;const sc=scaleCanvas.getContext('2d');
  sc.fillStyle='#d2d4ce';sc.fillRect(0,0,1600,116);sc.strokeStyle='#253239';sc.fillStyle='#253239';sc.font='23px system-ui';sc.textAlign='center';
- for(let n=0;n<=290;n+=1){const x=1575-n/290*1550;sc.beginPath();sc.moveTo(x,0);sc.lineTo(x,n%50===0?53:n%10===0?36:n%5===0?20:9);sc.stroke();if(n%50===0||n===290)sc.fillText(String(n),x,88);}sc.fillText('cm',1520,111);sc.font='bold 28px system-ui';sc.fillText('A',1564,111);sc.fillText('B',800,111);sc.fillText('C',36,111);
+ // Rastpunkte im Massstab der realen Schiene, von vorn gesehen:
+ // C links (+X), A rechts (-X). Keine Zentimeterstriche und keine Lösungshinweise.
+ const px=d=>800+(model.L/2-d)*1600/2.99;
+ sc.strokeStyle='#596971';sc.lineWidth=3;sc.beginPath();sc.moveTo(px(model.L),36);sc.lineTo(px(0),36);sc.stroke();
+ for(const p of model.grid){sc.fillStyle='#233943';sc.beginPath();sc.arc(px(p.d),36,9,0,Math.PI*2);sc.fill();}
+ sc.fillStyle='#253239';sc.font='bold 29px system-ui';sc.fillText('C',px(model.L),79);sc.fillText('A',px(0),79);
+ sc.font='bold 26px system-ui';sc.fillText('← Q',480,95);sc.fillText('E →',1120,95);
+
  const st=new THREE.CanvasTexture(scaleCanvas);st.colorSpace=THREE.SRGBColorSpace;
  const scaleMesh=new THREE.Mesh(new THREE.PlaneGeometry(2.99,.21),new THREE.MeshBasicMaterial({map:st,toneMapped:false}));scaleMesh.rotation.set(-Math.PI/2,0,Math.PI);scaleMesh.position.set(CENTRE,.823,ZR-.28);engine.add(box(2.99,.02,.21,steel,CENTRE,.81,ZR-.28),{solid:false});engine.add(scaleMesh,{solid:false});
  function cradle(x){const g=new THREE.Group();g.position.set(x,0,ZR);g.add(box(.40,.055,.33,steel,0,.855,0),box(.20,.16,.23,dark,0,.955,0),box(.30,.065,.055,pale,0,1.057,-.105),box(.30,.065,.055,pale,0,1.057,.105));engine.add(g,{solid:false});return g;}
@@ -266,10 +301,11 @@ function installGreasePhotometer(engine){
  const bulb=cylinder(.065,.065,.012,M(0xffe8c4,{emissive:0xffe8c4,emissiveIntensity:1.0}),0,0,-.003);bulb.rotation.x=Math.PI/2;ref.add(housing,bulb);engine.add(ref,{solid:false});
  const reference=new THREE.SpotLight(0xffe3a4,6*b/a,0,Math.PI/5,.18,2);reference.position.set(CX,YR,ZR);reference.target.position.set(AX,YR,ZR);reference.castShadow=false;engine.add(reference,{solid:false});engine.add(reference.target,{solid:false});
  const carriage=new THREE.Group();carriage.position.set(CENTRE,0,ZR);carriage.add(box(.20,.07,.35,steel,0,.90,0));engine.add(carriage,{solid:false});
- let mountedLamp=null,paperMounted=false,paperX=CENTRE,solved=false,dialogClose=null,lastVisual='';
+ let mountedLamp=null,paperMounted=false,paperIndex=model.nearest(model.L/2),paperX=AX+model.grid[paperIndex].d,solved=false,dialogClose=null,lastVisual='';
  function aimNear(point,radius){engine.setRay();const ray=engine.ray.ray;const t=point.clone().sub(ray.origin).dot(ray.direction);return t>0&&t<=engine.interactionReach+.03&&ray.at(t,V()).distanceTo(point)<=radius;}
  function railAim(){engine.setRay();const ray=engine.ray.ray;if(Math.abs(ray.direction.y)<.05)return null;const t=(YR-ray.origin.y)/ray.direction.y;if(t<=0||t>engine.interactionReach+.04)return null;const p=ray.at(t,V());if(Math.abs(p.z-ZR)>.30||p.x<AX+.34||p.x>CX-.34)return null;return p.x;}
- function alignPaper(x){paperX=THREE.MathUtils.clamp(Math.round((x-AX)*100)/100+AX,AX+.36,CX-.36);paper.position.set(paperX,.935,ZR);paper.rotation.set(0,Math.PI/2,0);paper.updateMatrixWorld(true);carriage.position.x=paperX;lastVisual='';}
+ function alignPaper(i){paperIndex=Math.max(0,Math.min(model.grid.length-1,i));paperX=AX+model.grid[paperIndex].d;paper.position.set(paperX,.935,ZR);paper.rotation.set(0,Math.PI/2,0);paper.updateMatrixWorld(true);carriage.position.x=paperX;lastVisual='';}
+ function distances(){const d=model.grid[paperIndex].d;const cm=v=>(v*100).toFixed(1).replace('.',',')+' cm';return `Abstand A: ${cm(d)} · C: ${cm(model.L-d)}`;}
  for(const [lamp,opts] of engine.objects){if(lamp.name!=='Taschenlampe')continue;const light=lamp.children.find(o=>o.isSpotLight);if(!light)continue;const orig={decay:light.decay,distance:light.distance,shadow:light.castShadow,rotatable:opts.rotatable};
   const oldGrab=opts.onGrab,oldPlace=opts.onHeldPlace,oldMounted=opts.isMounted;
   opts.onHeldPlace=(obj,lab)=>{if(!mountedLamp&&aimNear(V(AX-.12,YR,ZR),.37)){mountedLamp=lamp;lamp.position.set(AX,YR,ZR);lamp.rotation.set(0,Math.PI/2,0);light.decay=2;light.distance=0;light.castShadow=false;opts.rotatable=false;lamp.updateMatrixWorld(true);lastVisual='';return true;}return oldPlace?.(obj,lab);};
@@ -287,9 +323,9 @@ function installGreasePhotometer(engine){
  const back=new THREE.Mesh(new THREE.PlaneGeometry(.275,.275),new THREE.MeshBasicMaterial({map:left.t,toneMapped:false}));back.position.set(0,.185,-.016);back.rotation.y=Math.PI;paper.add(front,back);
  const slot=rnd[1]%6;for(let i=0;i<6;i++){const q=at(LAYOUT.M3,(i-2.5)*.53,-.32);if(i===slot){paper.position.copy(q);continue;}prop(engine,'Farbfilter',q.x,q.z,i);} 
  const paperOptions={draggable:true,rotatable:false,compoundCollider:true,surface:'both',hoverHint:'Papier mit Fettfleck',isMounted:()=>paperMounted,
-  onHeldPlace(){const x=railAim();if(x===null&&!aimNear(V(CENTRE,YR,ZR),.35))return;paperMounted=true;alignPaper(x??CENTRE);const o=engine.objects.get(paper);o.draggable=false;o.rotatable=true;o.interactive=true;o.rotationKeys=['Q','E'];o.slideStep=.01;o.hoverHint='Fettfleckpapier · anklicken, Q / E verschieben';engine.select(paper);return true;},
-  onClick(){},onRightClick(){if(!paperMounted)return;paperMounted=false;const o=engine.objects.get(paper);o.draggable=true;o.rotatable=false;o.interactive=false;o.hoverHint='Papier mit Fettfleck';engine.select(null);engine.grab(paper);lastVisual='';},
-  onTurnCommand(key){if(!paperMounted||!['Q','E'].includes(key))return false;alignPaper(paperX+(key==='Q'?.01:-.01));return true;}};
+  onHeldPlace(){const x=railAim();if(x===null&&!aimNear(V(CENTRE,YR,ZR),.35))return;paperMounted=true;alignPaper(model.nearest((x??CENTRE)-AX));const o=engine.objects.get(paper);o.draggable=false;o.rotatable=true;o.interactive=true;o.rotationKeys=['Q','E'];o.slideStep=true;o.slideLabel=()=>distances();o.hoverHint='Fettfleckpapier · Q ← / E → (von vorn)';engine.select(paper);return true;},
+  onClick(){},onRightClick(){if(!paperMounted)return;paperMounted=false;const o=engine.objects.get(paper);o.draggable=true;o.rotatable=false;o.interactive=false;o.slideStep=false;o.hoverHint='Papier mit Fettfleck';engine.select(null);engine.grab(paper);lastVisual='';},
+  onTurnCommand(key){if(!paperMounted||!['Q','E'].includes(key))return false;alignPaper(model.step(paperIndex,key));return true;}};
  engine.register(paper,paperOptions);
  engine.register(carriage,{solid:false,interactive:true,hoverHint:'Papierwagen anklicken',onClick(){if(paperMounted)engine.select(paper);}});
  // Ein echter, flacher Taster auf der Tischplatte statt einer schwebenden Tafel.
@@ -299,7 +335,7 @@ function installGreasePhotometer(engine){
  function lampOn(){return !!mountedLamp?.children.find(o=>o.isSpotLight&&o.intensity>0&&o.visible);}
  function openRatio(){if(solved){engine.showInteractionNotice('Ziffern 5 und 6: '+model.ratio);return;}if(!mountedLamp||!lampOn()||!paperMounted){engine.showInteractionNotice('Taschenlampe auf A einschalten und Fettfleckpapier auf B setzen.');return;}const m=model.measure(paperX-AX);if(!m.balanced){engine.showInteractionNotice('Verschiebe das Papier, bis der Fettfleck verschwindet.');return;}
   const dialog=document.createElement('dialog');dialog.setAttribute('aria-label','Brüche kürzen');Object.assign(dialog.style,{width:'min(92vw,520px)',padding:'24px',color:'#edf5f3',background:'#182b35',border:'1px solid #77929c',borderRadius:'10px'});
-  const title=document.createElement('h2');title.textContent='Brüche kürzen';const info=document.createElement('p');info.textContent='Messwerte der quadrierten Abstände (gemeinsame Einheit, gerundet). Kürze das Verhältnis vollständig.';
+  const title=document.createElement('h2');title.textContent='Brüche kürzen';const info=document.createElement('p');info.textContent='Messwerte der quadrierten Abstände (gemeinsame Einheit). Kürze das Verhältnis vollständig.';
   const fraction=document.createElement('div');fraction.textContent=`${m.rawA} : ${m.rawC}`;Object.assign(fraction.style,{font:'bold 36px monospace',textAlign:'center',padding:'12px'});
   const form=document.createElement('form');const label=document.createElement('label');label.textContent='Lichtstärke A : C';const input=document.createElement('input');input.placeholder='z. B. 1:6';input.maxLength=12;input.autocomplete='off';label.append(input);const check=document.createElement('button');check.textContent='Überprüfen';check.type='submit';const closeBtn=document.createElement('button');closeBtn.type='button';closeBtn.className='secondary';closeBtn.textContent='Zurück zum Fotometer';const feedback=document.createElement('p');feedback.setAttribute('role','status');form.append(label,check,closeBtn,feedback);dialog.append(title,info,fraction,form);document.body.append(dialog);engine.dialogOpen=true;engine.releaseMouse();engine.syncHUD();
   const close=(resume=true)=>{if(dialogClose!==close)return;dialogClose=null;dialog.remove();engine.dialogOpen=false;engine.syncHUD();if(resume&&engine.state==='playing')engine.captureMouse();};dialogClose=close;closeBtn.onclick=()=>close();dialog.addEventListener('cancel',e=>{e.preventDefault();close();});
@@ -346,16 +382,18 @@ export function buildLevel(engine){
  put(M5,'Messgerät',-1.24,.33,1);put(M5,'Glasflasche',-.42,.33,3);put(M5,'Schraubenschlüssel',.42,.33,0);put(M5,'Signalgerät',1.24,.33,3);
  // Freie zentrale Verkehrsachsen. Keine Regale, Tafeln oder Möbel im Bereich der Beamer.
  const photometer=installGreasePhotometer(engine);
- const mediaE=installWallVideo(engine,{wallX:-1.0,switchSide:1,compact:true,videoSrc:'./assets/video1a.mp4',videoTitle:'FETTFLECK-FOTOMETER'});
- const mediaA=installWallVideo(engine,{wallX:4.65,switchSide:1,compact:true,videoTitle:'LICHT UND SCHATTEN',sources:[{src:'./assets/video1.mp4',label:'Video 1'},{src:'./assets/video1b.mp4',label:'Video 1b'}]});
- // Beide Player gemeinsam beim Ausgang anhalten (die Engine kennt sonst nur den letzten).
- const media={powerOff(){mediaA.powerOff();mediaE.powerOff();},dispose(){mediaA.dispose();mediaE.dispose();}};engine.wallMedia=media;
+ const mediaE=installWallVideo(engine,{wallX:-1.75,switchUnder:true,compact:true,videoSrc:'./assets/video1a.mp4',videoTitle:'FETTFLECK-FOTOMETER'});
+ const mediaA=installWallVideo(engine,{wallX:2.1,switchUnder:true,compact:true,videoSrc:'./assets/video1.mp4',videoTitle:'LICHT UND SCHATTEN'});
+ const mediaB=installWallVideo(engine,{wallX:6.0,switchUnder:true,compact:true,videoSrc:'./assets/video1b.mp4',videoTitle:'LICHT UND SCHATTEN · VIDEO 1b'});
+ // Alle drei Player gemeinsam beim Ausgang anhalten.
+ const players=[mediaE,mediaA,mediaB];
+ const media={powerOff(){players.forEach(p=>p.powerOff());},dispose(){players.forEach(p=>p.dispose());}};engine.wallMedia=media;
  terminal(engine,code,photometer);
  const tips=approachInstructions(engine,[
   {table:A,title:'Station A · Schattenrätsel',lines:['Suche die Lampe A und stelle ihren Fuss in den Ring.','Rechtsklick: Licht einschalten.','Q/E drehen, R/F kippen: Lampe und beide Skulpturen ausrichten.','Notiere die beiden sichtbaren Schattenziffern (1–2).']},
   {table:B,title:'Station B · Schattenrätsel',lines:['Suche die Lampe B und stelle sie in den Ring.','Schalte die Lampe ein und richte sie mit Q/E und R/F aus.','Drehe und kippe die Skulptur. Notiere Ziffern 3–4.']},
   {table:C,title:'Station C · Materialtest',lines:['Bringe Lampe C zum Ring und schalte sie ein.','Verändere die Beleuchtung und beobachte den Schatten.','Diese Station liefert keinen Türcode.']},
-  {table:E,title:'Station E · Fettfleck-Fotometer',lines:['Taschenlampe auf A setzen und mit Rechtsklick einschalten.','Fettfleckpapier zwischen den Filtern suchen und auf B setzen.','Papier anklicken: Q/E verschiebt es auf der Schiene (1 cm).','Betrachte beide Papierseiten selbst. Wenn der Fleck verschwindet, «Brüche kürzen» drücken.','Notiere die Ziffern 5–6.']}
+  {table:E,title:'Station E · Fettfleck-Fotometer',lines:['Taschenlampe auf A setzen und mit Rechtsklick einschalten.','Fettfleckpapier zwischen den Filtern suchen und auf B setzen.','Papier anklicken: Q ← Richtung C, E → Richtung A (von vorn). Das Papier rastet an den berechneten Punkten ein. Beide Abstände werden angezeigt.','Betrachte beide Papierseiten selbst. Wenn der Fleck verschwindet, «Brüche kürzen» drücken.','Notiere die Ziffern 5–6.']}
  ]);
  engine.setCleanup(()=>{tips.dispose();photometer.dispose();media.dispose();if(engine.wallMedia===media)engine.wallMedia=null;engine.ambientLight.intensity=previous.ambient;engine.mainLight.intensity=previous.main;engine.mainLight.castShadow=previous.mainShadow;engine.fillLight.intensity=previous.fill;engine.tableTop.material.color.copy(previous.top);});
  engine.setUpdate(dt=>{trace(dt);spin(dt);photometer.update();});

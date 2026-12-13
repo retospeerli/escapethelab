@@ -457,7 +457,7 @@ export class LabEngine {
       if(visible){
         const heading=this.rotationHint.querySelector('strong');
         const option=this.objects.get(this.selected);
-        const text=option.slideStep?'Papier verschieben · 1 cm':`${option.rotationLabel||'Objekt drehen'} · ${option.rotationStep}°`;
+        const text=option.slideStep?(option.slideLabel?.()||'Papier verschieben · Rastpunkte'):`${option.rotationLabel||'Objekt drehen'} · ${option.rotationStep}°`;
         this.rotationHint.classList.toggle('slide',!!option.slideStep);
         const zLegend=this.rotationHint.querySelector('#rotationZ');if(zLegend)zLegend.hidden=!!option.rotationKeys&&!option.rotationKeys.includes('T');
         if(heading&&heading.textContent!==text)heading.textContent=text;

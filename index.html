@@ -117,7 +117,7 @@
   <div id="blackout" aria-hidden="true"></div>
   <div id="captureHint" hidden>Ins Labor klicken, um die Maussteuerung zu aktivieren.</div>
   <aside id="taskBanner" role="status" aria-live="polite" hidden><span id="taskStep"></span><p id="taskText"></p></aside>
-  <aside id="rotationHint" hidden><strong>Objekt drehen · 90°</strong><br><span id="rotationNormal"><kbd>Q / E</kbd> &nbsp; links / rechts (Y)<br><kbd>R / F</kbd> &nbsp; vorne / hinten (X)<br></span><span id="rotationSlide"><kbd>Q / E</kbd> &nbsp; auf der Schiene verschieben</span><span id="rotationZ"><kbd>T / G</kbd> &nbsp; seitlich links / rechts (Z)</span></aside>
+  <aside id="rotationHint" hidden><strong>Objekt drehen · 90°</strong><br><span id="rotationNormal"><kbd>Q / E</kbd> &nbsp; links / rechts (Y)<br><kbd>R / F</kbd> &nbsp; vorne / hinten (X)<br></span><span id="rotationSlide"><kbd>← Q</kbd> Richtung C &nbsp; <kbd>E →</kbd> Richtung A<br>Von vorn · zum nächsten Rastpunkt</span><span id="rotationZ"><kbd>T / G</kbd> &nbsp; seitlich links / rechts (Z)</span></aside>
   <button id="reset" type="button" hidden title="Gegenstände und Versuchsanordnung zurücksetzen">↻ Raum zurücksetzen</button>
 
 
@@ -216,7 +216,7 @@
       // Startsequenz (wichtig für Pointer Lock und Audio nach einem Benutzerklick).
       const [{normalizeName, validateName, codeForLevel, levelFromCode, LEVEL_COUNT},
              {LabEngine}, {levelModules,loadLevel}] = await Promise.all([
-        import('./crypto.js?v=5.36'), import('./engine.js?v=5.46'), import('./levels.js?v=5.46')
+        import('./crypto.js?v=5.36'), import('./engine.js?v=5.47'), import('./levels.js?v=5.47')
       ]);
       let player = '', level = 0, activeCode = null, activeQuiz = null, fadeRevision = 0, pendingBlack=false;
       const blackout=$('blackout');

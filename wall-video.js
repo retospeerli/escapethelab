@@ -18,7 +18,7 @@ function messageTexture(title,lines,playIcon=false){
 }
 const statusMaterial=(title,lines,play=false)=>new THREE.MeshBasicMaterial({map:messageTexture(title,lines,play),toneMapped:false});
 
-export function installWallVideo(engine,{videoSrc='./assets/video1.mp4',videoTitle='LICHT UND SCHATTEN',sources=null,wallZ=8.30,wallX=0,switchSide=-1,compact=false,clickToPower=true,nativeFallback=true}={}){
+export function installWallVideo(engine,{videoSrc='./assets/video1.mp4',videoTitle='LICHT UND SCHATTEN',sources=null,wallZ=8.30,wallX=0,switchSide=-1,switchUnder=false,compact=false,clickToPower=true,nativeFallback=true}={}){
  const playlist=(sources?.length?sources:[{src:videoSrc,label:'Video',title:videoTitle}]).map((item,i)=>({
   src:item.src||videoSrc,
   label:item.label||`Video ${i+1}`,
@@ -43,10 +43,10 @@ export function installWallVideo(engine,{videoSrc='./assets/video1.mp4',videoTit
  engine.register(panel,{solid:true,interactive:true,hoverHint:nativeFallback?'Lernvideo starten / pausieren · Rechtsklick: MP4-Player':'Lernvideo starten / pausieren',onClick:togglePlayback,...(nativeFallback?{onRightClick:openNativePlayer}:{})});
  if(!compact){const title=label('LERNVIDEO · '+videoTitle,3.34,.20);title.position.set(0,1.12,.025);panel.add(title);}
  // Schalter an derselben Wand, auf bequemer Greifhöhe.
- const sw=new THREE.Group();sw.name='Beamer an/aus';sw.position.set(wallX+switchSide*2.08,1.24,8.28+wallOffset);sw.rotation.y=yaw;
+ const sw=new THREE.Group();sw.name='Beamer an/aus';sw.position.set(switchUnder?wallX:wallX+switchSide*2.08,switchUnder?.78:1.24,8.28+wallOffset);sw.rotation.y=yaw;
  const led=M(0x743d35,{emissive:0x9b3229,emissiveIntensity:.4});
  sw.add(box(.34,.38,.10,frame),box(.22,.17,.055,M(0x71848b),0,-.035,.075),box(.09,.055,.03,led,0,.115,.065));
- const switchLabel=label('BEAMER AN/AUS',.80,.18);switchLabel.position.set(0,.32,.06);sw.add(switchLabel);
+ const switchLabel=label('BEAMER AN/AUS',.80,.18);switchLabel.position.set(0,switchUnder?-.32:.32,.06);sw.add(switchLabel);
  engine.register(sw,{interactive:true,...(compact?{hoverHint:'Beamer umschalten'}:{}),onClick:()=>setPower(!powered)});
  // Wandmontierter Kurzdistanz-Beamer; lokale Videodatei als WebGL-Textur.
  const projector=new THREE.Group();projector.position.set(wallX,3.45,7.48+wallOffset);projector.lookAt(center);
