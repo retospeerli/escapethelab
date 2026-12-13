@@ -3,7 +3,7 @@
 import {THREE, TABLE, box, glassMaterial, createShadowSpotLight, createLabFlashlight} from './engine.js?v=5.32';
 import {installWallVideo} from './wall-video.js?v=5.28';
 
-export const INSTRUCTIONS = 'Baue die Schattenstadt nach. Untersuche die 24 geometrischen Körper auf den Nebentischen. Teste die Schatten mit den Prüflampen oder der tragbaren Taschenlampe. Taschenlampe: Linksklick zum Aufnehmen und Abstellen, Rechtsklick zum Schalten, Q/E, R/F, T/G zum Ausrichten. Schalte die Projektionslampe ein und stelle neun passende Körper auf die nummerierten Stellplätze. Beachte die unterschiedlichen Abstände zur Lichtquelle: Je näher ein Körper an der Lampe steht, desto grösser wird sein Schatten. Drehe Körper bei Bedarf mit Q/E, R/F oder T/G. Lies die neun aufgedruckten Ziffern in der Reihenfolge der Stellplätze 1 bis 9 ab. Der grüne Rahmen bestätigt die passende Geometrie bei eingeschalteter Hauptlampe. Nutze auch die Lehrtafeln und das Lernvideo.';
+export const INSTRUCTIONS = 'Untersuche zuerst Kernschatten und Halbschatten: Suche zwei kleine Lampen, einen Quader und sechs Beschriftungsschilder. Baue den Versuch an der Wand auf, schalte die Lampen mit Rechtsklick ein und ordne die Schilder den freien Aufnahmen zu. Erst danach öffnet sich die nächste Aufgabe.';
 // Lokale Videodatei (wie in Labor 1). Einfach durch eigene MP4 ersetzen.
 export const MEDIA = Object.freeze({videoSrc:'./assets/video2.mp4',videoTitle:'STRAHLENSATZ UND SCHATTENGRÖSSE',chart1:'./assets/level2-strahlensatz.png',chart2:'./assets/level2-koerper.png'});
 const V=(x=0,y=0,z=0)=>new THREE.Vector3(x,y,z);
@@ -236,7 +236,7 @@ function chart(engine,path,position,yaw,kind){
 }
 function worldVertices(body){body.mesh.updateWorldMatrix(true,false);return body.data.vertices.map(p=>V(...p).applyMatrix4(body.mesh.matrixWorld).toArray());}
 function shuffle(a){for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]];}return a;}
-export function buildLevel(engine){
+function buildShadowCity(engine){
  const previous={ambient:engine.ambientLight.intensity,main:engine.mainLight.intensity,mainShadow:engine.mainLight.castShadow,fill:engine.fillLight.intensity,top:engine.tableTop.material.color.clone()};
  engine.interactionReach=1.80;engine.setMainTableSize(OPTICS.tableWidth,OPTICS.tableDepth);engine.tableTop.material.color.setHex(0x242e34);engine.ambientLight.intensity=.25;engine.mainLight.intensity=12;engine.mainLight.castShadow=false;engine.fillLight.intensity=4;
  const screen=buildScreen(engine),main=buildMainLamp(engine),slots=SLOTS.map(s=>buildSlot(engine,s));
@@ -290,4 +290,105 @@ export function buildLevel(engine){
  terminal(engine,value=>typeof value==='string'&&/^\d{9}$/.test(value)&&value===expectedCode);
  engine.setUpdate(dt=>{trace(dt);lastCheck+=dt;if(lastCheck>=.24){lastCheck=0;evaluate();}});
  engine.setCleanup(()=>{engine.wallMedia?.dispose();removeChart1();removeChart2();engine.ambientLight.intensity=previous.ambient;engine.mainLight.intensity=previous.main;engine.mainLight.castShadow=previous.mainShadow;engine.fillLight.intensity=previous.fill;engine.tableTop.material.color.copy(previous.top);});
+}
+
+// Erste Aufgabe: zwei Punktlichtquellen und ein fest definiertes Hindernis.
+// Die Lichtquellen sind gleich stark, die Schattenlagen sind reproduzierbar.
+export const SHADOW_SPACE=Object.freeze({cx:-4.7,screenZ:-8.3425,sourceZ:-7.13,sourceY:1.12,sourceOffset:.55,blockZ:-7.71,blockWidth:.90,blockDepth:.12,blockHeight:.75,tableZ:-7.66,tableDepth:1.46,tableWidth:3.90,labelY:1.58});
+export function shadowSpaceIntervals(s=SHADOW_SPACE){
+ const intervals=[-s.sourceOffset,s.sourceOffset].map(x=>{
+  const coords=[];for(const z of [s.blockZ-s.blockDepth/2,s.blockZ+s.blockDepth/2])for(const p of [-s.blockWidth/2,s.blockWidth/2])coords.push(x+(p-x)*(s.screenZ-s.sourceZ)/(z-s.sourceZ));
+  return [Math.min(...coords),Math.max(...coords)];
+ });
+ intervals.sort((a,b)=>a[0]-b[0]);
+ return {left:[intervals[0][0],intervals[1][0]],core:[intervals[1][0],intervals[0][1]],right:[intervals[0][1],intervals[1][1]]};
+}
+// Die Freigabe verlangt beide eingeschalteten Lampen, das Hindernis und alle sechs Schilder.
+export function shadowSpaceComplete(lampPads,blockPad,labels,held=false){
+ return !held&&lampPads.length===2&&lampPads.every(p=>!!p.item?.on)&&!!blockPad.item&&labels.length===6&&labels.every(p=>p.item?.word===p.word);
+}
+function installShadowSpace(engine,onSolved){
+ const s=SHADOW_SPACE,cx=s.cx,steel=M(0x465861,{metalness:.35}),dark=M(0x283740),edge=M(0x81969e),plateMat=M(0xe5e9e2,{roughness:.85});
+ const noCast=o=>{o.traverse(n=>{if(n.isMesh)n.castShadow=false;});return o;};
+ table(engine,cx,s.tableZ,s.tableWidth,s.tableDepth,true);
+ const materialX=4.5,materialZ=-6.65;table(engine,materialX,materialZ,3.80,1.55,true);
+ // Matte Leinwand bündig an der Wand, mit echten Schatten von beiden Lampen.
+ const frame=new THREE.Group();frame.position.set(cx,1.77,s.screenZ-.0225);
+ const back=box(3.82,1.88,.035,dark);back.castShadow=false;frame.add(back);
+ const canvas=new THREE.Mesh(new THREE.PlaneGeometry(3.76,1.82),M(0xf5f3eb,{roughness:1}));canvas.position.z=.0225;canvas.receiveShadow=true;canvas.castShadow=false;frame.add(canvas);engine.add(frame,{solid:false});
+ const lampPads=[-s.sourceOffset,s.sourceOffset].map(x=>({p:V(cx+x,.8,s.sourceZ),item:null}));
+ const blockPad={p:V(cx,.8,s.blockZ),item:null};
+ function mountMark(p,w,d){const g=new THREE.Group();g.position.copy(p);for(const x of [-1,1])g.add(box(.018,.005,d,edge,x*w/2,.003,0));for(const z of [-1,1])g.add(box(w,.005,.018,edge,0,.003,z*d/2));engine.add(noCast(g),{solid:false});}
+ lampPads.forEach(p=>mountMark(p.p,.27,.27));mountMark(blockPad.p,s.blockWidth+.025,s.blockDepth+.025);
+ // Physische Schilder auf Tisch und Wand. Leere Aufnahmen verraten keine Begriffe.
+ const zones=shadowSpaceIntervals(s),middle=range=>(range[0]+range[1])/2;
+ const labels=[
+  {word:'Lichtquelle',p:V(cx-1.26,.80,s.sourceZ),wall:false},
+  {word:'Hindernis',p:V(cx,.80,s.blockZ+.26),wall:false},
+  {word:'Lichtquelle',p:V(cx+1.26,.80,s.sourceZ),wall:false},
+  {word:'Halbschatten',p:V(cx+middle(zones.left),s.labelY-.08,s.screenZ+.025),wall:true},
+  {word:'Kernschatten',p:V(cx+middle(zones.core),s.labelY-.08,s.screenZ+.025),wall:true},
+  {word:'Halbschatten',p:V(cx+middle(zones.right),s.labelY-.08,s.screenZ+.025),wall:true}
+ ];
+ for(const slot of labels){slot.item=null;const g=new THREE.Group();g.position.copy(slot.p);
+  if(slot.wall){g.add(box(.50,.17,.022,edge,0,.081,-.014),box(.47,.14,.024,dark,0,.081,-.012));}
+  else{g.add(box(.50,.014,.115,edge,0,.007,0),box(.47,.014,.093,dark,0,.009,0));}
+  engine.add(noCast(g),{solid:false});
+ }
+ function aimSlot(p,height=.09,radius=.25){engine.setRay();const r=engine.ray.ray,q=p.clone().add(V(0,height,0));const t=q.clone().sub(r.origin).dot(r.direction);return t>0&&t<=engine.interactionReach+.001&&r.at(t,V()).distanceTo(q)<=radius?r.at(t,V()).distanceTo(q):Infinity;}
+ function bestSlot(slots,height,radius){return slots.filter(x=>!x.item).map(x=>({x,d:aimSlot(x.p,height,radius)})).filter(x=>Number.isFinite(x.d)).sort((a,b)=>a.d-b.d)[0]?.x;}
+ function attach(item,slot){slot.item=item;item.slot=slot;item.root.position.copy(slot.p);item.root.rotation.set(0,0,0);item.root.updateMatrixWorld(true);return true;}
+ function detach(item){if(item.slot){item.slot.item=null;item.slot=null;}return true;}
+ const lamps=[];
+ for(let i=0;i<2;i++){
+  const root=new THREE.Group();root.name='Kleine Projektionslampe';root.position.set(materialX-1.40+i*.68,.80,materialZ-.36);
+  root.add(cylinder(.115,.13,.05,steel,0,.025,0),cylinder(.025,.035,.25,steel,0,.175,0));
+  const head=new THREE.Group();head.position.set(0,s.sourceY-.8,0);root.add(head);
+  const body=cylinder(.074,.083,.15,dark,0,0,-.075);body.rotation.x=PI/2;head.add(body);
+  const bulbMat=M(0xcec9b9,{emissive:0xffe7b6,emissiveIntensity:0}),bulb=cylinder(.062,.062,.009,bulbMat,0,0,-.0045);bulb.rotation.x=PI/2;head.add(bulb);
+  noCast(root);head.quaternion.setFromUnitVectors(V(0,0,1),V(0,0,-1));
+  const beam=createShadowSpotLight(head,{color:0xfff5e6,intensity:30,distance:3.3,decay:2,angle:PI/2.65,penumbra:.03,near:.02,far:3.3});
+  engine.trackSpotLight(beam.light,null);const item={root,slot:null,on:false};lamps.push(item);
+  function switchOn(on){item.on=on;beam.setOn(on);bulbMat.emissiveIntensity=on?2.6:0;}
+  engine.register(root,{draggable:true,interactive:true,solid:true,compoundCollider:true,surface:'table',hoverHint:'Kleine Projektionslampe · Rechtsklick: Licht',isMounted:()=>!!item.slot,
+   onGrab(){switchOn(false);return detach(item);},onRightClick(){if(!item.slot){engine.showInteractionNotice('Stelle die Lampe zuerst auf eine freie Lampenaufnahme.');return;}switchOn(!item.on);},
+   onHeldPlace(){const slot=bestSlot(lampPads,.04,.25);if(!slot)return;attach(item,slot);head.quaternion.setFromUnitVectors(V(0,0,1),V(cx-slot.p.x,1.52-s.sourceY,s.screenZ-s.sourceZ).normalize());root.updateMatrixWorld(true);return true;}});
+ }
+ const obstacle=new THREE.Group();obstacle.name='Quader · Hindernis';obstacle.position.set(materialX+.75,.80,materialZ-.33);
+ obstacle.add(box(s.blockWidth,s.blockHeight,s.blockDepth,M(0x39424b,{roughness:.90}),0,s.blockHeight/2,0));const block={root:obstacle,slot:null};
+ engine.register(obstacle,{draggable:true,solid:true,compoundCollider:true,surface:'table',hoverHint:'Quader',isMounted:()=>!!block.slot,onGrab:()=>detach(block),onHeldPlace(){if(blockPad.item||!Number.isFinite(aimSlot(blockPad.p,.035,.40)))return;return attach(block,blockPad);}});
+ const signs=[];shuffle(labels.map(x=>x.word)).forEach((word,i)=>{
+  const root=new THREE.Group();root.name=word;root.position.set(materialX+(i-2.5)*.55,.80,materialZ+.40);
+  root.add(box(.46,.025,.085,steel,0,.0125,0),box(.46,.13,.023,plateMat,0,.080,0));
+  const text=textMesh(word,.44,.115,{bg:'#e5e9e2',fg:'#21343c',font:.56});text.position.set(0,.080,.013);root.add(text);noCast(root);
+  const item={word,root,slot:null};signs.push(item);
+  engine.register(root,{draggable:true,solid:false,surface:'table',compoundCollider:true,hoverHint:word,isMounted:()=>!!item.slot,onGrab:()=>detach(item),onHeldPlace(){const slot=bestSlot(labels,.08,.25);if(!slot)return;return attach(item,slot);}});
+ });
+ // Noch keine Ziffern, Körper oder Aufgabe der Bauklötzestadt erzeugen.
+ let finished=false,last='';
+ const show=text=>{if(text!==last){last=text;engine.setTask('lab',text);}};
+ show('Aufgabe 1 · Schattenräume: Suche zwei kleine Lampen, den Quader und die sechs Schilder. Baue den Versuch auf, schalte beide Lampen ein und beschrifte Tisch und Schattenbild.');
+ function update(){
+  if(finished)return;
+  const setup=lampPads.every(p=>p.item?.on)&&!!blockPad.item;
+  const all=labels.every(p=>p.item);
+  if(shadowSpaceComplete(lampPads,blockPad,labels,!!engine.held)){finished=true;engine.audio.play('confirm');onSolved();return;}
+  if(!setup)show('Aufgabe 1 · Suche zwei kleine Lampen und den Quader. Setze sie auf die markierten Plätze und schalte beide Lampen per Rechtsklick ein. Suche auch die sechs Schilder.');
+  else if(!all)show('Aufgabe 1 · Beschrifte Lichtquellen und Hindernis am Tisch sowie Kernschatten und beide Halbschatten auf der Wand. Nimm die Schilder auf und klicke auf die freien Aufnahmen.');
+  else show('Aufgabe 1 · Noch nicht alle Beschriftungen stimmen. Nimm falsch platzierte Schilder wieder auf und ordne sie neu zu.');
+ }
+ return {update};
+}
+
+export function buildLevel(engine){
+ const before={ambient:engine.ambientLight.intensity,main:engine.mainLight.intensity,fill:engine.fillLight.intensity,mainShadow:engine.mainLight.castShadow};
+ const restore=()=>{engine.ambientLight.intensity=before.ambient;engine.mainLight.intensity=before.main;engine.fillLight.intensity=before.fill;engine.mainLight.castShadow=before.mainShadow;};
+ engine.interactionReach=1.80;engine.setMainTableVisible(false);engine.ambientLight.intensity=.16;engine.mainLight.intensity=6;engine.mainLight.castShadow=false;engine.fillLight.intensity=2;
+ const first=installShadowSpace(engine,()=>{
+  restore();engine.setMainTableVisible(true);
+  // Alte Aufgabe wird erst jetzt gebaut. Ihre Geometrien, Ziffern und Logik bleiben unverändert.
+  buildShadowCity(engine);
+  engine.setTask('lab','Aufgabe 2 · Baue die Schattenstadt nach. Schalte die Projektionslampe ein, stelle neun passende Körper auf die nummerierten Plätze und lies den neunstelligen Türcode ab.');
+ });
+ engine.setUpdate(()=>first.update());engine.setCleanup(restore);
 }
