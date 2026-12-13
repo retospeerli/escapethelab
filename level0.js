@@ -5,6 +5,7 @@
 // engine.completeLevel() entriegelt die Tür; der Spieler muss selbst hinauslaufen.
 // Für laufende Logik engine.setUpdate(fn), für eigene Listener und Ressourcen engine.setCleanup(fn).
 import {THREE, TABLE, box, glassMaterial} from './engine.js?v=5.32';
+import {installWallVideo} from './wall-video.js?v=5.40';
 
 export const INSTRUCTIONS = "Erkunde das Optik-Museum und lerne die Steuerung Schritt für Schritt. Probiere jede Bewegung und jede Drehung in Ruhe aus. Betrachte die Exponate und Physiker-Büsten.";
 
@@ -14,19 +15,22 @@ const material=(color,extra={})=>new THREE.MeshStandardMaterial({color,...extra}
 // Optimierte, indizierte GLB-Büsten in assets/, Y nach oben, Masse in Metern.
 // up:'Y' für bereits Three.js-orientierte Modelle; yaw in Radiant zur Feinausrichtung.
 // Weitere Büsten lassen sich hier ergänzen (maximal 12 freie Sockelplätze).
+// Historische Referenzen zu den Optik-Beiträgen:
+// https://insight.oca.eu/en/high-angular-resolution/history-en/124-brief-history-of-astronomical-optics
+// https://pmc.ncbi.nlm.nih.gov/articles/PMC6074172/ (Ibn al-Haytham)
 export const BUSTS_CONFIG=Object.freeze([
- {name:'Euklid',dates:'um 300 v. Chr.',file:'euklid.glb',aliases:[],up:'Y',yaw:0,description:'Euklid beschrieb die geometrische Optik. Er untersuchte die geradlinige Ausbreitung von Lichtstrahlen und die Geometrie des Sehens.'},
- {name:'Archimedes',dates:'um 287–212 v. Chr.',file:'archimedes.glb',aliases:[],up:'Y',yaw:0,description:'Archimedes untersuchte geometrische und mechanische Zusammenhänge. Ihm werden auch Untersuchungen zu Spiegeln zugeschrieben; die Geschichte von den Brennspiegeln ist historisch nicht gesichert.'},
- {name:'Nikolaus Kopernikus',dates:'1473–1543',file:'nikolaus_kopernikus.glb',aliases:[],up:'Y',yaw:0,description:'Kopernikus entwickelte ein heliozentrisches Weltmodell. Damit schuf er eine neue Grundlage für die astronomische Beobachtung und die Erklärung der Planetenbewegungen.'},
- {name:'Johannes Kepler',dates:'1571–1630',file:'johannes_kepler.glb',aliases:[],up:'Y',yaw:0,description:'Kepler erklärte die Bildentstehung im Auge und beschrieb ein Fernrohr aus zwei Sammellinsen.'},
- {name:'Galileo Galilei',dates:'1564–1642',file:'galileo_galilei.glb',aliases:[],up:'Y',yaw:0,description:'Galilei verbesserte das Fernrohr und nutzte es für astronomische Beobachtungen, etwa der Jupitermonde und der Venusphasen.'},
- {name:'Christiaan Huygens',dates:'1629–1695',file:'christiaan_huygens.glb',aliases:[],up:'Y',yaw:0,description:'Huygens entwickelte eine Wellentheorie des Lichts. Mit seinem Prinzip lassen sich Ausbreitung und Brechung von Wellen erklären.'},
- {name:'Isaac Newton',dates:'1643–1727',file:'isaac_newton.glb',aliases:[],up:'Y',yaw:0,description:'Newton zerlegte weisses Licht mit einem Prisma in Spektralfarben. Er zeigte, dass weisses Licht aus verschiedenen Farben zusammengesetzt ist.'},
- {name:'Heinrich Hertz',dates:'1857–1894',file:'heinrich_hertz.glb',aliases:[],up:'Y',yaw:0,description:'Hertz erzeugte und wies elektromagnetische Wellen experimentell nach. Ihre Reflexion und Brechung bestätigten die Verwandtschaft von Radiowellen und Licht.'},
- {name:'Max Planck',dates:'1858–1947',file:'max_planck.glb',aliases:[],up:'Y',yaw:0,description:'Planck führte bei der Erklärung der Wärmestrahlung Energiequanten ein. Daraus entwickelte sich die Quantenphysik.'},
- {name:'Werner Heisenberg',dates:'1901–1976',file:'werner_heisenberg.glb',aliases:[],up:'Y',yaw:0,description:'Heisenberg war einer der Begründer der Quantenmechanik. Seine Unschärferelation beschreibt grundlegende Grenzen bei der gleichzeitigen Bestimmung bestimmter physikalischer Grössen.'},
- {name:'Albert Einstein',dates:'1879–1955',file:'albert_einstein.glb',aliases:[],up:'Y',yaw:0,description:'Einstein erklärte 1905 den photoelektrischen Effekt mit Lichtquanten. Damit begründete er einen wichtigen Teil der Quantenphysik.'},
- {name:'Alhazen (Ibn al-Haytham)',dates:'um 965–1040',file:'alhazen.glb',aliases:[],up:'Y',yaw:0,description:'Alhazen untersuchte die geradlinige Lichtausbreitung und die Camera obscura. Er erklärte das Sehen durch Licht, das von Gegenständen ins Auge gelangt.'}
+ {name:'Euklid',dates:'um 300 v. Chr.',file:'euklid.glb',aliases:[],up:'Y',yaw:0,bio:'Griechischer Mathematiker, der in Alexandria lehrte.',light:'Beschrieb Lichtstrahlen und die Geometrie des Sehens. Seine Vorstellung vom Sehen war noch falsch.',description:'Griechischer Mathematiker, der in Alexandria lehrte. Beitrag zum Licht: Beschrieb Lichtstrahlen und die Geometrie des Sehens. Seine Vorstellung vom Sehen war noch falsch.'},
+ {name:'Archimedes',dates:'um 287–212 v. Chr.',file:'archimedes.glb',aliases:[],up:'Y',yaw:0,bio:'Griechischer Mathematiker und Erfinder aus Syrakus.',light:'Mit ihm werden Spiegelversuche verbunden. Die Geschichte von seinen Brennspiegeln ist nicht sicher belegt.',description:'Griechischer Mathematiker und Erfinder aus Syrakus. Beitrag zum Licht: Mit ihm werden Spiegelversuche verbunden. Die Geschichte von seinen Brennspiegeln ist nicht sicher belegt.'},
+ {name:'Nikolaus Kopernikus',dates:'1473–1543',file:'nikolaus_kopernikus.glb',aliases:[],up:'Y',yaw:0,bio:'Astronom aus dem damaligen Königreich Polen.',light:'Sein Sonnenmodell veränderte die Deutung von Himmelsbeobachtungen. Er entwickelte keine neue Lichttheorie.',description:'Astronom aus dem damaligen Königreich Polen. Beitrag zum Licht: Sein Sonnenmodell veränderte die Deutung von Himmelsbeobachtungen. Er entwickelte keine neue Lichttheorie.'},
+ {name:'Johannes Kepler',dates:'1571–1630',file:'johannes_kepler.glb',aliases:[],up:'Y',yaw:0,bio:'Deutscher Astronom und Mathematiker.',light:'Erklärte das umgekehrte Bild auf der Netzhaut und beschrieb ein Fernrohr mit zwei Sammellinsen.',description:'Deutscher Astronom und Mathematiker. Beitrag zum Licht: Erklärte das umgekehrte Bild auf der Netzhaut und beschrieb ein Fernrohr mit zwei Sammellinsen.'},
+ {name:'Galileo Galilei',dates:'1564–1642',file:'galileo_galilei.glb',aliases:[],up:'Y',yaw:0,bio:'Italienischer Physiker und Astronom.',light:'Verbesserte das Fernrohr und beobachtete damit Jupitermonde und Venusphasen.',description:'Italienischer Physiker und Astronom. Beitrag zum Licht: Verbesserte das Fernrohr und beobachtete damit Jupitermonde und Venusphasen.'},
+ {name:'Christiaan Huygens',dates:'1629–1695',file:'christiaan_huygens.glb',aliases:[],up:'Y',yaw:0,bio:'Niederländischer Physiker und Mathematiker.',light:'Entwickelte ein Wellenmodell des Lichts und erklärte damit seine Ausbreitung und Brechung.',description:'Niederländischer Physiker und Mathematiker. Beitrag zum Licht: Entwickelte ein Wellenmodell des Lichts und erklärte damit seine Ausbreitung und Brechung.'},
+ {name:'Isaac Newton',dates:'1643–1727',file:'isaac_newton.glb',aliases:[],up:'Y',yaw:0,bio:'Englischer Physiker und Mathematiker.',light:'Zeigte mit Prismen, dass weisses Licht aus verschiedenen Farben besteht. Er vertrat ein Teilchenmodell.',description:'Englischer Physiker und Mathematiker. Beitrag zum Licht: Zeigte mit Prismen, dass weisses Licht aus verschiedenen Farben besteht. Er vertrat ein Teilchenmodell.'},
+ {name:'Heinrich Hertz',dates:'1857–1894',file:'heinrich_hertz.glb',aliases:[],up:'Y',yaw:0,bio:'Deutscher Physiker und Experimentalforscher.',light:'Wies elektromagnetische Wellen nach. Ihre Eigenschaften zeigten die Verwandtschaft von Radiowellen und Licht.',description:'Deutscher Physiker und Experimentalforscher. Beitrag zum Licht: Wies elektromagnetische Wellen nach. Ihre Eigenschaften zeigten die Verwandtschaft von Radiowellen und Licht.'},
+ {name:'Max Planck',dates:'1858–1947',file:'max_planck.glb',aliases:[],up:'Y',yaw:0,bio:'Deutscher Physiker und Begründer der Quantentheorie.',light:'Erklärte die Wärmestrahlung mit Energieportionen (Quanten).',description:'Deutscher Physiker und Begründer der Quantentheorie. Beitrag zum Licht: Erklärte die Wärmestrahlung mit Energieportionen (Quanten).'},
+ {name:'Werner Heisenberg',dates:'1901–1976',file:'werner_heisenberg.glb',aliases:[],up:'Y',yaw:0,bio:'Deutscher Physiker und Mitbegründer der Quantenmechanik.',light:'Seine Quantenmechanik hilft zu verstehen, wie Atome Licht aufnehmen und abgeben.',description:'Deutscher Physiker und Mitbegründer der Quantenmechanik. Beitrag zum Licht: Seine Quantenmechanik hilft zu verstehen, wie Atome Licht aufnehmen und abgeben.'},
+ {name:'Albert Einstein',dates:'1879–1955',file:'albert_einstein.glb',aliases:[],up:'Y',yaw:0,bio:'Physiker, der auch in der Schweiz lebte und arbeitete.',light:'Erklärte 1905 den photoelektrischen Effekt mit Lichtquanten: Licht kann Elektronen aus Metall lösen.',description:'Physiker, der auch in der Schweiz lebte und arbeitete. Beitrag zum Licht: Erklärte 1905 den photoelektrischen Effekt mit Lichtquanten: Licht kann Elektronen aus Metall lösen.'},
+ {name:'Ibn al-Haytham (Alhazen)',dates:'um 965–1040',file:'alhazen.glb',aliases:[],up:'Y',yaw:0,bio:'Gelehrter aus Basra, der später in Kairo forschte.',light:'Erklärte, dass Licht ins Auge gelangt. Untersuchte Schatten, Spiegel und die Lochkamera.',description:'Gelehrter aus Basra, der später in Kairo forschte. Beitrag zum Licht: Erklärte, dass Licht ins Auge gelangt. Untersuchte Schatten, Spiegel und die Lochkamera.'}
 ]);
 export function fitBustGeometry(geometry,{up='Z',height=.56}={}){
  const p=geometry.getAttribute('position');if(!p||p.count<3)throw new Error('Leere Büsten-Geometrie');
@@ -41,7 +45,7 @@ function pedestal(engine,geometry,spec,index,surfaces){
  const g=new THREE.Group();g.position.set(x,0,z);g.rotation.y=side<0?Math.PI/2:-Math.PI/2;g.name=spec.name;
  const dark=material(0x393e43,{roughness:.72,metalness:.05}),top=material(0x67615b,{roughness:.55});
  g.add(box(.82,.075,.78,dark,0,.0375,0),box(.72,1.025,.68,top,0,.5875,0),box(.84,.05,.80,dark,0,1.125,0));
- const label=makeTextPanel(spec.name,.68,.135,'#242d35','#f6f1e7');label.position.set(0,.98,.344);g.add(label);
+ const label=makeBustPlaque(spec);label.position.set(0,.765,.344);g.add(label);
  // Carrara-Marmor aus den gelieferten GLBs: eingebackene Vertexfarben, keine Ersatztextur.
  const surface=surfaces[0]??(surfaces[0]=material(0xffffff,{vertexColors:true,roughness:.87,metalness:0}));
  const bust=new THREE.Mesh(geometry,surface);bust.position.y=1.15;bust.rotation.y=spec.yaw||0;bust.castShadow=false;bust.receiveShadow=true;
@@ -130,7 +134,9 @@ export const TUTORIAL_STEPS=9;
 export function buildLevel(engine,researchState={opened:false}) {
   engine.interactionReach=1.80;
   const museum=installMuseum(engine);
-  engine.setCleanup(()=>museum.dispose());
+  const thinglink=installThingLink(engine);
+  const video=installWallVideo(engine,{videoSrc:'./assets/video0.mp4',videoTitle:'DIE PHYSIKER',wallX:-4.2,switchSide:1});
+  engine.setCleanup(()=>{thinglink.dispose();video.dispose();museum.dispose();});
   const tasks=[
     'Schaue dich in Ruhe mit der Maus um und bewege dich mit den Pfeiltasten nach vorn, hinten, links und rechts.',
     'Gehe auf die andere Seite des Tisches.',
@@ -223,4 +229,62 @@ function makeTextPanel(text,w,h,bg,fg){
   ctx.fillStyle=fg;ctx.font=`bold ${Math.floor(canvas.height*.72)}px sans-serif`;ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(text,canvas.width/2,canvas.height/2,canvas.width*.92);
   const texture=new THREE.CanvasTexture(canvas);texture.colorSpace=THREE.SRGBColorSpace;
   return new THREE.Mesh(new THREE.PlaneGeometry(w,h),new THREE.MeshBasicMaterial({map:texture}));
+}
+
+// Statische Museumstafeln: Name, Lebensdaten, Kurzbiografie und Lichtbeitrag.
+// Ein einziges Canvas pro Sockel, keine zusätzliche Schattenberechnung.
+function makeBustPlaque(spec){
+ const w=.68,h=.55,canvas=document.createElement('canvas');canvas.width=1024;canvas.height=Math.round(1024*h/w);
+ const c=canvas.getContext('2d'),W=canvas.width,H=canvas.height;
+ c.fillStyle='#222b32';c.fillRect(0,0,W,H);c.strokeStyle='#a4a29a';c.lineWidth=3;c.strokeRect(12,12,W-24,H-24);
+ c.textBaseline='top';c.textAlign='left';
+ const margin=42,available=W-2*margin;
+ c.fillStyle='#fff7e9';c.font='bold 55px system-ui';c.fillText(spec.name,margin,36,available);
+ c.font='36px system-ui';c.fillStyle='#d2d9db';c.fillText(spec.dates,margin,110,available);
+ c.strokeStyle='#737f84';c.beginPath();c.moveTo(margin,163);c.lineTo(W-margin,163);c.stroke();
+ function wrap(text,font){c.font=font;const lines=[];let line='';for(const word of text.split(/\s+/)){const next=line?line+' '+word:word;if(line&&c.measureText(next).width>available){lines.push(line);line=word;}else line=next;}if(line)lines.push(line);return lines;}
+ function section(title,text,y){c.font='bold 32px system-ui';c.fillStyle='#e6cb99';c.fillText(title,margin,y);y+=48;
+  const lines=wrap(text,'44px system-ui');c.fillStyle='#f4f1eb';for(const line of lines){c.fillText(line,margin,y,available);y+=56;}return y;}
+ const y=section('KURZBIOGRAFIE',spec.bio,193);
+ section('BEITRAG ZUM LICHT',spec.light,y+27);
+ const texture=new THREE.CanvasTexture(canvas);texture.colorSpace=THREE.SRGBColorSpace;
+ const mesh=new THREE.Mesh(new THREE.PlaneGeometry(w,h),new THREE.MeshBasicMaterial({map:texture,toneMapped:false}));mesh.castShadow=mesh.receiveShadow=false;return mesh;
+}
+
+const THINGLINK_URL='https://www.thinglink.com/view/scene/2141548912161325733';
+// Gegenüber der Ausgangstür. Die interaktive HTML-Seite wird beim Klick
+// in einem nativen Dialog eingebettet (WebGL kann kein lebendes iframe texturieren).
+export function installThingLink(engine){
+ const group=new THREE.Group();group.name='Die Physiker – ThingLink';group.position.set(0,2.08,8.30);group.rotation.y=Math.PI;
+ const width=3.2,height=2.4;
+ const frame=box(width+.10,height+.10,.075,material(0x28343b),0,0,-.025);frame.castShadow=false;group.add(frame);
+ const c=document.createElement('canvas');c.width=1024;c.height=768;const ctx=c.getContext('2d');
+ ctx.fillStyle='#eae7df';ctx.fillRect(0,0,1024,768);ctx.fillStyle='#28343b';ctx.fillRect(0,0,1024,126);
+ ctx.fillStyle='#faf7ef';ctx.textAlign='center';ctx.textBaseline='middle';ctx.font='bold 58px system-ui';ctx.fillText('Die Physiker',512,65);
+ ctx.fillStyle='#28343b';ctx.font='38px system-ui';ctx.fillText('Interaktive Ausstellung',512,250);
+ ctx.fillStyle='#344c56';ctx.fillRect(242,345,540,112);ctx.fillStyle='#fff';ctx.font='bold 39px system-ui';ctx.fillText('Ausstellung öffnen',512,402);
+ ctx.fillStyle='#4d5e65';ctx.font='30px system-ui';ctx.fillText('ThingLink · anklicken',512,620);
+ const tex=new THREE.CanvasTexture(c);tex.colorSpace=THREE.SRGBColorSpace;
+ const screen=new THREE.Mesh(new THREE.PlaneGeometry(width,height),new THREE.MeshBasicMaterial({map:tex,toneMapped:false}));screen.position.z=.023;group.add(screen);
+ let closeDialog=null,disposed=false;
+ function open(){
+  if(disposed||closeDialog||engine.state!=='playing'||engine.dialogOpen||engine.held||!engine.withinReach(group))return;
+  engine.closeMuseumProfile();
+  const dialog=document.createElement('dialog');dialog.setAttribute('aria-label','Die Physiker – ThingLink');
+  Object.assign(dialog.style,{width:'min(960px,94vw)',height:'min(820px,94vh)',maxWidth:'94vw',maxHeight:'94vh',padding:'0',overflow:'hidden',background:'#fff',color:'#22313a',border:'1px solid #7c8b93',borderRadius:'10px'});
+  const layout=document.createElement('div');Object.assign(layout.style,{display:'flex',flexDirection:'column',height:'100%'});
+  const toolbar=document.createElement('header');Object.assign(toolbar.style,{display:'flex',alignItems:'center',flexWrap:'wrap',gap:'10px',padding:'8px 12px',background:'#e5edf1'});
+  const title=document.createElement('strong');title.textContent='Die Physiker';title.style.marginRight='auto';
+  const link=document.createElement('a');link.href=THINGLINK_URL;link.target='_blank';link.rel='noopener noreferrer';link.textContent='Bei Blockierung im neuen Tab öffnen';link.style.color='#194c80';
+  const closeButton=document.createElement('button');closeButton.type='button';closeButton.textContent='×';closeButton.setAttribute('aria-label','ThingLink schliessen');closeButton.style.padding='6px 14px';
+  const iframe=document.createElement('iframe');iframe.title='Die Physiker';iframe.width='960';iframe.height='720';iframe.dataset.originalWidth='1448';iframe.dataset.originalHeight='1086';iframe.setAttribute('allow','gyroscope; accelerometer; magnetometer; fullscreen');iframe.allowFullscreen=true;iframe.setAttribute('scrolling','no');
+  Object.assign(iframe.style,{border:'none',width:'100%',flex:'1',minHeight:'0',background:'#fff'});
+  toolbar.append(title,link,closeButton);layout.append(toolbar,iframe);dialog.append(layout);document.body.append(dialog);
+  engine.dialogOpen=true;engine.releaseMouse();engine.syncHUD();
+  const close=(resume=true)=>{if(closeDialog!==close)return;closeDialog=null;iframe.src='about:blank';dialog.remove();engine.dialogOpen=false;engine.syncHUD();if(resume&&engine.state==='playing')engine.captureMouse();};
+  closeDialog=close;closeButton.onclick=()=>close();dialog.addEventListener('cancel',event=>{event.preventDefault();close();});
+  try{dialog.showModal();iframe.src=THINGLINK_URL;}catch(error){close(false);console.error(error);}
+ }
+ engine.register(group,{solid:false,interactive:true,hoverHint:'Die Physiker – ThingLink öffnen',onClick:open});
+ return {dispose(){disposed=true;closeDialog?.(false);}};
 }
