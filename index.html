@@ -123,9 +123,9 @@
 
   <section class="overlay" id="start" aria-labelledby="startTitle">
     <div class="panel start-panel">
-      <div class="tag">Forschungslabor · Tutorial + 6 Labore</div>
+      <div class="tag">Forschungslabor · Tutorial + 7 Labore</div>
       <h1 id="startTitle">Das verrückte<br>Optik-Labor</h1>
-      <p class="muted">Lerne zuerst die Steuerung im Tutorial. Danach warten sechs Forschungslabore auf dich. Beobachte, experimentiere und entdecke die Gesetzmässigkeiten des Lichts in deinem eigenen Tempo.</p>
+      <p class="muted">Lerne zuerst die Steuerung im Tutorial. Danach warten sieben Forschungslabore auf dich. Beobachte, experimentiere und entdecke die Gesetzmässigkeiten des Lichts in deinem eigenen Tempo.</p>
       <div class="forms">
         <form id="newForm" novalidate>
           <h2>Neues Spiel starten</h2>
@@ -212,11 +212,11 @@
       $('reset').hidden = screen !== null;
     }
     try {
-      // Alle sechs Level-Module sind unabhängig. Vorladen erhält die synchrone
+      // Alle Level-Module sind unabhängig. Vorladen erhält die synchrone
       // Startsequenz (wichtig für Pointer Lock und Audio nach einem Benutzerklick).
       const [{normalizeName, validateName, codeForLevel, levelFromCode, LEVEL_COUNT},
              {LabEngine}, {levelModules,loadLevel}] = await Promise.all([
-        import('./crypto.js?v=5.36'), import('./engine.js?v=5.47'), import('./levels.js?v=5.50')
+        import('./crypto.js?v=5.51'), import('./engine.js?v=5.47'), import('./levels.js?v=5.51')
       ]);
       let player = '', level = 0, activeCode = null, activeQuiz = null, fadeRevision = 0, pendingBlack=false;
       const blackout=$('blackout');
@@ -323,9 +323,9 @@
         pendingBlack=fromBlack; player = name; level = number;
         $('instructionLevel').textContent = level===0?'Level 0 · Tutorial':`Labor ${level} von ${LEVEL_COUNT}`;
         $('rideInstruction').hidden=number!==3;
-        $('reachValue').textContent=(number===0||number===2||number===3||number===4||number===5||number===6)?'1,80':'2,40';
+        $('reachValue').textContent=(number===0||number===2||number===3||number===4||number===5||number===6||number===7)?'1,80':'2,40';
         $('instructionIntro').textContent=levelModules[number].INSTRUCTIONS ?? 'Erkunde das Labor und überprüfe deine Beobachtungen durch eigene Versuche.';
-        $('instructionLevel').textContent=number===3?`Labor 3 von ${LEVEL_COUNT} · Planetarium`:number===4?`Labor 4 von ${LEVEL_COUNT} · Additive RGB-Farbmischung`:number===5?`Labor 5 von ${LEVEL_COUNT} · Geometrische Optik`:number===6?`Labor 6 von ${LEVEL_COUNT} · Camera obscura`:$('instructionLevel').textContent;
+        $('instructionLevel').textContent=number===3?`Labor 3 von ${LEVEL_COUNT} · Planetarium`:number===4?`Labor 4 von ${LEVEL_COUNT} · Additive RGB-Farbmischung`:number===5?`Labor 5 von ${LEVEL_COUNT} · Geometrische Optik`:number===6?`Labor 6 von ${LEVEL_COUNT} · Camera obscura`:number===7?`Labor 7 von ${LEVEL_COUNT} · Bio- & Physiklabor`:$('instructionLevel').textContent;
         show('instructions'); $('go').focus();
       }
       function startLevel(fromBlack=false) {
@@ -348,7 +348,7 @@
         const last = level === LEVEL_COUNT;
         $('successTag').textContent = level===0?'Tutorial geschafft':`Labor ${level} von ${LEVEL_COUNT} geschafft`;
         $('successTitle').textContent = last ? 'Du hast alle Labore geschafft!' : 'Du hast das Labor verlassen!';
-        $('successText').textContent = last ? 'Du hast alle sechs Forschungslabore erfolgreich erkundet.' : `Dein Zugangscode für Labor ${level + 1}:`;
+        $('successText').textContent = last ? 'Du hast alle sieben Forschungslabore erfolgreich erkundet.' : `Dein Zugangscode für Labor ${level + 1}:`;
         $('codeBlock').hidden = last;
         $('nextCode').textContent = last ? '' : codeForLevel(level + 1, player);
         $('codeHint').textContent = last ? '' : `Notiere: Labor ${level + 1}, Code und Spielername ${player}.`;

@@ -6,9 +6,10 @@ export const LEVEL_WORDS = Object.freeze({
   3: 'SPEKTRUM',
   4: 'BRECHUNG',
   5: 'PHOTONEN',
-  6: 'LOCHKAMERA'
+  6: 'LOCHKAMERA',
+  7: 'BIOPHOTON'
 });
-export const LEVEL_COUNT = 6;
+export const LEVEL_COUNT = 7;
 
 export function normalizeName(value) {
   return String(value ?? '').normalize('NFC')

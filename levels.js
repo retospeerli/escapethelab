@@ -7,8 +7,9 @@ import * as level3 from './level3.js?v=5.32';
 import * as level4 from './level4.js?v=5.50';
 import * as level5 from './level5.js?v=5.50';
 import * as level6 from './level6.js?v=5.37';
-import {LEVEL_COUNT} from './crypto.js?v=5.36';
-export const levelModules=Object.freeze([level0,level1,level2,level3,level4,level5,level6]);
+import * as level7 from './level7.js?v=5.51';
+import {LEVEL_COUNT} from './crypto.js?v=5.51';
+export const levelModules=Object.freeze([level0,level1,level2,level3,level4,level5,level6,level7]);
 // Einheitlicher Recherche-PC für die bisher noch nicht ausgestatteten Labore.
 // Level 3 und 4 behalten ihre vorhandenen Arbeitsplätze und Einstiegsseiten.
 export function installResearchComputer(engine,{page='startseite',onOpened=()=>{},x=-4.90,z=7.63,yaw=Math.PI}={}){
@@ -49,6 +50,6 @@ export function loadLevel(number,engine){
  if(number>0)engine.sign.draw(`LABOR ${number} / ${LEVEL_COUNT}`);
  const researchState={opened:false};
  levelModules[number].buildLevel(engine,researchState);
- if([0,1,2,5,6].includes(number))installResearchComputer(engine,{...(number===1?{x:-7.89,z:4.4,yaw:Math.PI/2}:number===5?{x:-7.89,z:-5.5,yaw:Math.PI/2}:{x:number===0?-6.55:-4.90}),onOpened:()=>{researchState.opened=true;}});
- engine.sharedUV=number===5?null:installRoomUV(engine,number===6?5:number);
+ if([0,1,2,5,6,7].includes(number))installResearchComputer(engine,{...(number===1?{x:-7.89,z:4.4,yaw:Math.PI/2}:number===5?{x:-7.89,z:-5.5,yaw:Math.PI/2}:number===7?{x:5.45,z:-7.85,yaw:0}:{x:number===0?-6.55:-4.90}),onOpened:()=>{researchState.opened=true;}});
+ engine.sharedUV=[5,7].includes(number)?null:installRoomUV(engine,number===6?5:number);
 }
