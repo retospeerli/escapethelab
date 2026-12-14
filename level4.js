@@ -209,7 +209,7 @@ function key(engine,parent,x,z,caption,action,{w=.35,d=.15,color=0x34444e}={}){c
 function installRoomLighting(engine){
  const switches=[],listeners=[];let bright=true;
  const overhead=[];for(const x of [-5,5])for(const z of [-5,5]){const l=new THREE.PointLight(0xffffff,0,15,1.5);l.position.set(x,5.5,z);engine.add(l,{solid:false});overhead.push(l);}
- function sync(notify=true){engine.ambientLight.intensity=bright?1.6:.045;engine.mainLight.intensity=bright?100:2;engine.fillLight.intensity=bright?48:1;engine.ceilingLightMaterial.emissiveIntensity=bright?.8:0;overhead.forEach(l=>l.intensity=bright?35:0);switches.forEach(({rocker,led})=>{rocker.rotation.x=bright?-.10:.10;led.emissiveIntensity=bright?0:.32;led.color.setHex(bright?0x544b40:0xad6026);});if(notify)listeners.forEach(fn=>fn(bright));}
+ function sync(notify=true){engine.ambientLight.intensity=bright?1.6:.20;engine.mainLight.intensity=bright?100:10;engine.fillLight.intensity=bright?48:5;engine.ceilingLightMaterial.emissiveIntensity=bright?.8:.15;overhead.forEach(l=>l.intensity=bright?35:3);switches.forEach(({rocker,led})=>{rocker.rotation.x=bright?-.10:.10;led.emissiveIntensity=bright?0:.32;led.color.setHex(bright?0x544b40:0xad6026);});if(notify)listeners.forEach(fn=>fn(bright));}
  function toggle(){bright=!bright;sync();}
  function make(parent,x,y,z,wall=false){const mount=new THREE.Group();mount.position.set(x,y,z);parent.add(mount);if(wall)mount.rotation.x=PI/2;
   const root=new THREE.Group();root.name='Raumlicht';mount.add(root);
