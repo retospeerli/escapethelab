@@ -1,7 +1,7 @@
 // LABOR 1 – DAS 3D-SCHATTENSPIEL
 // Eigenständiges Modul für V5.7. Keine Codebilder: alle Schatten entstehen
 // durch tatsächliche, perspektivisch konstruierte 3D-Körper und SpotLights.
-import {THREE,TABLE,REACH,box,glassMaterial} from './engine.js?v=5.47';
+import {THREE,TABLE,REACH,box,glassMaterial} from './engine.js?v=5.52';
 import {installWallVideo} from './wall-video.js?v=5.47';
 
 export const INSTRUCTIONS = "Suche die Lampen für Station A und B im Raum und stelle sie auf die markierten Plätze. Richte Lampenkopf und Skulptur mit Q/E/R/F so aus, dass die Schattenziffern erscheinen. Station A liefert die ersten zwei Ziffern, Station B die nächsten zwei. Station C ist ein Materialtest ohne Code. Am Fettfleck-Fotometer E suchst du eine Taschenlampe und das Fettfleckpapier, setzt beides auf A und B, schaltest die Referenzlampe C ein und verschiebst das Papier mit Q/E auf der Schiene, bis der Fleck verschwindet. Danach kürzt du das Verhältnis A : C und erhältst die letzten zwei Ziffern. Die Beamer an der Wand zeigen ergänzende Videos.";

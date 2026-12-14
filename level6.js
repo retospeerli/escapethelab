@@ -1,5 +1,5 @@
 // Level 6 – Begehbare Camera obscura. Alle Distanzen in Metern.
-import {THREE,box,EYE} from './engine.js?v=5.32';
+import {THREE,box,EYE} from './engine.js?v=5.52';
 export const INSTRUCTIONS='Betritt die Lochkamera, schliesse die Tür und beobachte das Bild. Schalte die Lichtstrahlen ein und vergleiche das Original mit dem Bild auf dem Schirm. Verlasse die Kamera und schliesse das Experiment ab.';
 export const CAMERA6=Object.freeze({x:3.70,y:1.85,objectZ:-8.36,holeZ:-3.65,imageZ:1.05,width:4.05,height:2.70,halfWidth:2.35,roomHeight:3.70,aperture:.035});
 export const photoURL=n=>`./assets/camera6_${n}.jpg`;
@@ -93,9 +93,11 @@ export function buildLevel(engine){
   if(inside()){engine.showInteractionNotice('Verlasse zuerst die Kamera.');return;}
   engine.completeLevel();
  });
- const lights=[engine.ambientLight,engine.mainLight,engine.fillLight],saved=lights.map(l=>l.intensity);let dim=false;
- function setDim(on){if(on===dim)return;dim=on;lights.forEach((l,i)=>{l.intensity=on?(i===0?.025:0):saved[i];});}
- engine.setCleanup(()=>{alive=false;setDim(false);textures.forEach(t=>t.dispose());});
+ const lights=[engine.ambientLight,engine.mainLight,engine.fillLight],saved=lights.map(l=>l.intensity),ceiling=engine.ceilingLightMaterial.emissiveIntensity;let dim=false,bright=true;
+ function apply(){lights.forEach((l,i)=>{l.intensity=dim?(i===0?.025:0):bright?saved[i]:saved[i]*[.28,.17,.18][i];});engine.ceilingLightMaterial.emissiveIntensity=bright?ceiling:.16;}
+ function setDim(on){if(on===dim)return;dim=on;apply();}
+ engine.roomLightMode={get bright(){return bright;},toggle(){bright=!bright;apply();}};
+ engine.setCleanup(()=>{alive=false;bright=true;dim=false;apply();textures.forEach(t=>t.dispose());});
  engine.setUpdate(dt=>{
   const target=open?1:0;if(!open&&travel>.001&&nearDoor())open=true;
   const goal=open?1:target;travel=THREE.MathUtils.clamp(travel+Math.sign(goal-travel)*Math.min(Math.abs(goal-travel),dt*1.7),0,1);syncDoor();

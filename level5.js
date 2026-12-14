@@ -1,5 +1,5 @@
 // Labor 5 – Geometrische Optik. Alle Strahlen benutzen dieselbe 3D-Strahlverfolgung.
-import {THREE,TABLE,box,glassMaterial,createShadowSpotLight,createLabFlashlight} from './engine.js?v=5.47';
+import {THREE,TABLE,box,glassMaterial,createShadowSpotLight,createLabFlashlight} from './engine.js?v=5.52';
 import {installWallVideo} from './wall-video.js?v=5.47';
 export const INSTRUCTIONS='Bestimme die Brennweite der passenden Sammellinse, richte den Winkellaser auf den Sensor und leite die drei Farblaser mit neun Spiegeln zu ihren Sensoren. Die drei zweistelligen Ergebnisse bilden den Türcode. Laser mit Rechtsklick schalten, Spiegel und Winkellaser mit Q/E verstellen.';
 const V=(x=0,y=0,z=0)=>new THREE.Vector3(x,y,z), Y=V(0,1,0), Z=V(0,0,1), X=V(1,0,0);
@@ -196,7 +196,7 @@ function installUV(engine){
  const sample=box(.20,.20,.20,new THREE.MeshPhysicalMaterial({color:0xc6d0c8,transmission:.40,roughness:.22,thickness:.12,emissive:0x73ff2d,emissiveIntensity:0}),x+.37,.9,z-.08);sample.name='Glaswürfel';engine.register(sample,{draggable:true,rotatable:true,hoverHint:'Glaswürfel'});
  const tex=canvasTexture(1536,384,(c,W,H)=>{c.clearRect(0,0,W,H);c.textAlign='center';c.textBaseline='middle';c.font='italic bold 116px "Segoe Print", "Bradley Hand", "Comic Sans MS", cursive';c.shadowColor='#fff';c.shadowBlur=22;c.fillStyle='rgba(255,255,255,.48)';c.fillText('dieses Labor ist für Maria und Carmen...',W/2,H*.34,W*.94);c.fillText('viel Spass!',W/2,H*.72,W*.94);c.shadowBlur=4;c.fillStyle='#fff';c.fillText('dieses Labor ist für Maria und Carmen...',W/2,H*.34,W*.94);c.fillText('viel Spass!',W/2,H*.72,W*.94);const data=c.getImageData(0,0,W,H).data;let seed=857;const rnd=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;};for(let i=0;i<12000;i++){const px=Math.floor(rnd()*W),py=Math.floor(rnd()*H);if(data[(py*W+px)*4+3]>130){const a=rnd()*Math.PI*2,rr=rnd()*28;c.fillStyle=`rgba(255,255,255,${.07+rnd()*.24})`;c.beginPath();c.arc(px+rr*Math.cos(a),py+rr*Math.sin(a),.4+rnd()*1.9,0,Math.PI*2);c.fill();}}});
  const origin=V(),direction=V();
- const ink=new THREE.Mesh(new THREE.PlaneGeometry(3.70,.925),new THREE.MeshBasicMaterial({map:tex,color:0x92ff91,transparent:true,opacity:0,depthWrite:false,blending:THREE.AdditiveBlending,toneMapped:false}));ink.position.set(8.378,1.68,-3.8);ink.rotation.y=-Math.PI/2;ink.visible=false;ink.userData.laserIgnore=true;ink.raycast=()=>{};engine.add(ink,{solid:false});
+ const ink=new THREE.Mesh(new THREE.PlaneGeometry(3.70,.925),new THREE.MeshBasicMaterial({map:tex,color:0xffb329,transparent:true,opacity:0,depthWrite:false,blending:THREE.AdditiveBlending,toneMapped:false}));ink.position.set(8.378,1.68,-3.8);ink.rotation.y=-Math.PI/2;ink.visible=false;ink.userData.laserIgnore=true;ink.raycast=()=>{};engine.add(ink,{solid:false});
  const ray=new THREE.Raycaster();let lastCharge=-Infinity;
  function clear(p,target){const d=p.clone().sub(origin),l=d.length();if(l<.03)return true;ray.set(origin,d.normalize());ray.near=.025;ray.far=l-.02;return !ray.intersectObjects(engine.scene.children,true).some(h=>{if(!h.object.isMesh||h.object.userData.laserIgnore)return false;for(let n=h.object;n;n=n.parent)if(!n.visible||n===lamp||n===target||n.userData.laserIgnore)return false;return true;});}
  function lit(p,target){const d=p.clone().sub(origin),l=d.length();return l>.025&&l<5&&d.dot(direction)/l>Math.cos(Math.PI/8)&&clear(p,target);}
@@ -211,14 +211,10 @@ function installUV(engine){
 // wird gedimmt, niemals Laser, Taschenlampen oder Experimentbeleuchtung.
 function installRoomLight(engine){
  const lights=[engine.ambientLight,engine.mainLight,engine.fillLight],original=lights.map(l=>l.intensity),ceiling=engine.ceilingLightMaterial.emissiveIntensity;let bright=true;
- const g=new THREE.Group();g.name='Raumlicht';g.position.set(2.85,1.35,-8.35);
- const housing=M(0xb6b5af,{roughness:.7}),plastic=M(0xd0cec5,{roughness:.55}),led=M(0x635347,{emissive:0xff8a22,emissiveIntensity:0});
- g.add(box(.14,.15,.025,housing,0,0,.015));const rocker=new THREE.Group();rocker.position.z=.038;rocker.add(box(.102,.112,.024,plastic),box(.034,.012,.005,led,0,-.036,.015));g.add(rocker);
- const label=plate('Raumlicht',.24,.065,{bg:'#41484c',fg:'#f1eee6'});label.position.set(0,.13,.018);g.add(label);
- function sync(){lights.forEach((l,i)=>l.intensity=bright?original[i]:original[i]*[.19,.12,.14][i]);engine.ceilingLightMaterial.emissiveIntensity=bright?ceiling:Math.max(.12,ceiling*.15);rocker.rotation.x=bright?-.10:.10;led.color.setHex(bright?0x635347:0xff9736);led.emissiveIntensity=bright?0:.85;}
- engine.register(g,{solid:false,interactive:true,hoverHint:'Raumlicht ein/aus',onClick(){bright=!bright;sync();}});sync();
- return {dispose(){lights.forEach((l,i)=>l.intensity=original[i]);engine.ceilingLightMaterial.emissiveIntensity=ceiling;}};
+ function sync(){lights.forEach((l,i)=>l.intensity=bright?original[i]:original[i]*[.22,.15,.16][i]);engine.ceilingLightMaterial.emissiveIntensity=bright?ceiling:Math.max(.15,ceiling*.18);}
+ const control={get bright(){return bright;},toggle(){bright=!bright;sync();},dispose(){lights.forEach((l,i)=>l.intensity=original[i]);engine.ceilingLightMaterial.emissiveIntensity=ceiling;}};engine.roomLightMode=control;sync();return control;
 }
+
 function addPropTables(engine){
  const dark=M(0x34434c,{metalness:.28}),metal=M(0x88959e,{metalness:.6}),wood=M(0x9b7853),colors=[M(0xb74438),M(0x367b57),M(0x4267a9)];
  // Freie Materialtische im südlichen Teil des Labors. Alle Gegenstände

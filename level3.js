@@ -1,5 +1,5 @@
 // Level 3 – Sonne, Erde und Mond. Eigenständiges Modul für V5.20.
-import {THREE,TABLE,EYE,box,glassMaterial,createRoomDimmer,createFloorMaterial,createMuseumWallMaterial} from './engine.js?v=5.32';
+import {THREE,TABLE,EYE,box,glassMaterial,createRoomDimmer,createFloorMaterial,createMuseumWallMaterial} from './engine.js?v=5.52';
 import {installWallVideo} from './wall-video.js?v=5.28';
 export const INSTRUCTIONS='Erkunde das Planetarium. Beginne am beleuchteten Wandmonitor neben der Modellsteuerung. Lege die Jahreszeiten- und Monatskacheln in die Bodenfelder. Sortiere die Mondmodelle auf dem Wandtablar durch Aufnehmen und Tauschen; prüfe die Reihe am Knopf. Untersuche das grosse Himmelsmodell, den Finsternis-Experimentiertisch an der Westwand und den Mitfahr-Modus. Löse die Forschungsaufträge in deinem Tempo; die gesammelten vier Ziffern öffnen die Tür.';
 export const MEDIA=Object.freeze({videoSrc:'./assets/video3.mp4',videoTitle:'Sonnenstand Jahreszeiten: 04 Animation Erdbahn',sky:'./textures/milkyway.jpg',constellations:'./textures/constellations.jpg',earth:'./textures/earth_day.jpg',clouds:'./textures/earth_clouds.jpg',moon:'./textures/moon.jpg',moonBoard:'./assets/mondphasen.jpg'});
@@ -665,7 +665,7 @@ export function buildLevel(engine){
  let a=PI/2,b=phaseAngleFor(a,2),daySpin=0,cloudSpin=0,speed=1,bright=true,research=null;let observing=false;
  function updateModel(){earth.position.copy(earthPosition(a));spin.rotation.y=daySpin;clouds.rotation.y=cloudSpin;moon.position.copy(moonPosition(earth.position,b));moon.lookAt(earth.position);moonOrbit.position.copy(earth.position);mainEarthPos.copy(earth.position);mainMoonPos.copy(moon.position);}
  // Wandsteuerung: ausschliesslich Aktionsknöpfe.
- button(engine,V(3.65,1.78,-5.27),0,'Raumlicht umschalten',()=>{bright=!bright;applyRoomLighting();},{w:1.45,h:.26});
+ engine.roomLightMode={get bright(){return bright;},toggle(){bright=!bright;applyRoomLighting();}};
  const speedButtons=[];[0,1,3,8].forEach((n,i)=>{speedButtons.push(button(engine,V(2.59+i*.71,1.44,-5.27),0,n===0?'Pausieren':`${n}× abspielen`,()=>{speed=n;updateButtons();updateModel();},{w:.63,h:.23}));});
  function updateButtons(){speedButtons.forEach((btn,i)=>{
   const active=[0,1,3,8][i]===speed;
@@ -684,7 +684,7 @@ export function buildLevel(engine){
  // Lokales MP4 als echte VideoTexture. Kein YouTube, kein Browserdialog.
  installWallVideo(engine,{videoSrc:MEDIA.videoSrc,videoTitle:MEDIA.videoTitle,wallZ:5.28});
  keypad(engine,value=>research.verify(value));
- roomDimmer=createRoomDimmer(engine.scene,{exclude:[sunlight,eclipseStation.lamp],ambient:.018});
+ roomDimmer=createRoomDimmer(engine.scene,{exclude:[sunlight,eclipseStation.lamp],ambient:.12});
  // Beschriftungen und Cockpit-Tasten bleiben als schwache Eigenleuchter lesbar.
  // Andere Emissionen (z.B. grüne Stations-LEDs) werden beim Rendern begrenzt.
  // Keine Eingriffe in Modellsonne, Sternhimmel oder laufende Videotextur.
@@ -699,7 +699,7 @@ export function buildLevel(engine){
  const originalEmissions=new Map();
  function applyRoomLighting(){
   roomDimmer?.setDimmed(!bright);eclipseStation.setBright(bright);
-  engine.ceilingLightMaterial.emissiveIntensity=bright?previous.ceiling:0;
+  engine.ceilingLightMaterial.emissiveIntensity=bright?previous.ceiling:.12;
   // Auch die weisse, ausgeschaltete Beamer-Leinwand und passive
   // Mondmodelle duerfen nachts nicht wie selbstleuchtende Lampen strahlen.
   // Die Kuppel und die echte VideoTexture sind hiervon ausgenommen.

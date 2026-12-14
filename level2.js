@@ -1,6 +1,6 @@
 // Optik-Labor V5.10 – Level 2: Bauklötzestadt / Zentralprojektion.
 // Unabhängiges ES-Modul. Alle Masse in Metern; Y ist oben.
-import {THREE, TABLE, box, glassMaterial, createShadowSpotLight, createLabFlashlight} from './engine.js?v=5.32';
+import {THREE, TABLE, box, glassMaterial, createShadowSpotLight, createLabFlashlight} from './engine.js?v=5.52';
 import {installWallVideo} from './wall-video.js?v=5.28';
 
 export const INSTRUCTIONS = 'Untersuche zuerst Kernschatten und Halbschatten: Suche zwei kleine Lampen, einen Quader und sechs Beschriftungsschilder. Baue den Versuch an der Wand auf, schalte die Lampen mit Rechtsklick ein und ordne die Schilder den freien Aufnahmen zu. Erst danach öffnet sich die nächste Aufgabe.';
@@ -25,7 +25,8 @@ const FAMILIES=[
  ['Dreiecksprisma','prism',[3,.10,.095],[3,.15,.14]],
  ['Fünfeckprisma','prism',[5,.086,.075],[5,.126,.12]],
  ['Sechseckprisma','prism',[6,.10,.08],[6,.143,.12]],
- ['Achteckprisma','prism',[8,.082,.09],[8,.123,.14]]
+ ['Achteckprisma','prism',[8,.082,.09],[8,.123,.14]],
+ ['Kugel','sphere',[.066],[.105]]
 ];
 export const BODY_SPECS=Object.freeze(FAMILIES.flatMap(([name,kind,a,b],i)=>[a,b].map((params,j)=>Object.freeze({id:2*i+j,name,size:j?'gross':'klein',kind,params}))));
 // Ein Konvexkörper wird durch tatsächliche Oberflächenpunkte und Flächen definiert.
@@ -55,6 +56,7 @@ export function bodyData(spec){
   case 'box':rings=[square(p[0],0,p[2]),square(p[0],p[1],p[2])];break;
   case 'square':rings=[square(p[0],0),square(p[1],p[2])];break;
   case 'round':rings=[circle(p[0],0,p[3]),circle(p[1],p[2],p[3])];break;
+  case 'sphere':rings=Array.from({length:25},(_,i)=>circle(p[0]*Math.sin(i*PI/24),p[0]*(1-Math.cos(i*PI/24))));break;
   case 'hemi':rings=Array.from({length:17},(_,i)=>circle(p[0]*Math.cos(i*PI/32),p[0]*Math.sin(i*PI/32)));break;
   case 'prism':{
    const [n,r,d]=p,phase=n%2?PI/2:n===6?0:PI/n;
@@ -92,9 +94,32 @@ export function intersection(subject,clip){
  return out;
 }
 export function similarity(a,b){if(a.length<3||b.length<3)return 0;const i=area(intersection(a,b));return i/(area(a)+area(b)-i);}
-// 9 eindeutige Körper; in der Reihenfolge der nummerierten Slots.
-export const TARGET_IDS=Object.freeze([0,8,16,5,10,14,20,2,18]);
-export const TARGETS=Object.freeze(TARGET_IDS.map((id,i)=>projectPoints(placePoints(DATA[id].vertices,SLOTS[i]))));
+// Pro Start neue, geometrisch eindeutige Zielkörper, ohne überlappende Schatten.
+let targetPool;
+export function chooseShadowTargets(random=Math.random){
+ if(!targetPool)targetPool=SLOTS.map(slot=>{
+  const variants=DATA.map(data=>Array.from({length:4},(_,k)=>{
+   const a=k*PI/2,c=Math.cos(a),s=Math.sin(a);
+   return projectPoints(placePoints(data.vertices.map(([x,y,z])=>[c*x+s*z,y,-s*x+c*z]),slot));
+  }));
+  return variants.map((v,id)=>({id,poly:v[0]})).filter(({id,poly})=>{
+   if(poly.length<3||poly.some(([x,y])=>Math.abs(x)>OPTICS.width/2-.015||y<.84||y>.84+OPTICS.height-.015))return false;
+   return variants.every((v,j)=>j===id||v.every(q=>similarity(poly,q)<.985));
+  });
+ });
+ const perm=a=>{a=[...a];for(let i=a.length-1;i>0;i--){const j=Math.floor(random()*(i+1));[a[i],a[j]]=[a[j],a[i]];}return a;};
+ const selected=[],used=new Set();
+ function search(i){if(i===SLOTS.length)return selected.some(c=>BODY_SPECS[c.id].kind==='sphere');
+  for(const c of perm(targetPool[i])){if(used.has(c.id)||selected.some(p=>area(intersection(p.poly,c.poly))>1e-7))continue;
+   // Körper dürfen auch an ihren tatsächlichen Standorten nicht kollidieren.
+   const b=extent(placePoints(DATA[c.id].vertices,SLOTS[i]));
+   if(selected.some((p,j)=>{const a=extent(placePoints(DATA[p.id].vertices,SLOTS[j]));return a.max[0]>b.min[0]+.001&&b.max[0]>a.min[0]+.001&&a.max[2]>b.min[2]+.001&&b.max[2]>a.min[2]+.001;}))continue;
+   selected.push(c);used.add(c.id);if(search(i+1))return true;selected.pop();used.delete(c.id);
+  }return false;
+ }
+ if(!search(0))throw new Error('Keine eindeutige Schattenstadt gefunden.');
+ return {ids:selected.map(c=>c.id),targets:selected.map(c=>c.poly)};
+}
 
 function textMesh(text,w,h,{bg='#192c36',fg='#eff7f5',font=.58}={}){
  const c=document.createElement('canvas');c.width=1024;c.height=Math.max(64,Math.round(1024*h/w));const ctx=c.getContext('2d');ctx.fillStyle=bg;ctx.fillRect(0,0,c.width,c.height);ctx.fillStyle=fg;ctx.font=`bold ${Math.floor(c.height*font)}px system-ui`;ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(text,c.width/2,c.height/2,c.width*.94);
@@ -125,13 +150,13 @@ function makeBody(engine,spec,digit,x,z,yaw,snapPlacement){
  engine.register(g,{draggable:true,rotatable:true,rotationStep:90,solid:true,boundsMesh:mesh,compoundCollider:true,lift:.27,carryMinBottom:1.15,snapPlacement});
  return {g,mesh,spec,digit,data};
 }
-function screenTexture(){
+function screenTexture(targets=[]){
  const c=document.createElement('canvas');c.width=4096;c.height=Math.round(c.width*OPTICS.height/OPTICS.width);const ctx=c.getContext('2d');const bottom=.84;
  const X=x=>(x/OPTICS.width+.5)*c.width,Y=y=>(1-(y-bottom)/OPTICS.height)*c.height;
  ctx.fillStyle='#f7f7ef';ctx.fillRect(0,0,c.width,c.height);
  ctx.strokeStyle='#b2b7b6';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(0,Y(OPTICS.baseY));ctx.lineTo(c.width,Y(OPTICS.baseY));ctx.stroke();
  // Nur die statische SOLL-Kontur wird gezeichnet. Schatten sind WebGL-Schatten.
- TARGETS.forEach((poly,i)=>{
+ targets.forEach((poly,i)=>{
   ctx.beginPath();poly.forEach(([x,y],j)=>j?ctx.lineTo(X(x),Y(y)):ctx.moveTo(X(x),Y(y)));ctx.closePath();ctx.fillStyle='#dfe3e0';ctx.fill();ctx.save();ctx.clip();
   ctx.strokeStyle='#cbd1cf';ctx.lineWidth=2;for(let k=-c.height;k<c.width;k+=24){ctx.beginPath();ctx.moveTo(k,0);ctx.lineTo(k+c.height,c.height);ctx.stroke();}ctx.restore();
   ctx.strokeStyle='#495c60';ctx.lineWidth=4;ctx.setLineDash([15,10]);ctx.stroke();ctx.setLineDash([]);
@@ -146,9 +171,9 @@ function buildScreen(engine){
  const frameMat=M(0x617b83,{emissive:0x142229,emissiveIntensity:.25});
  for(const a of [-1,1]){const side=box(.025,h+.05,.026,frameMat,a*(w/2+.012),0,.021);side.castShadow=false;root.add(side);const edge=box(w+.05,.025,.026,frameMat,0,a*(h/2+.012),.021);edge.castShadow=false;root.add(edge);}
  engine.add(root);sign(engine,'A · SCHATTENSTADT / ZIEL-SILHOUETTE',2.42,.15,0,y+h/2+.10,z+.01);
- return {root,frameMat};
+ return {root,frameMat,setTargets(targets){screen.material.map.dispose();screen.material.map=screenTexture(targets);screen.material.needsUpdate=true;}};
 }
-function buildMainLamp(engine){
+function buildMainLamp(engine,enabled=()=>true){
  const source=V(...OPTICS.source),target=V(0,1.22,OPTICS.screenZ),g=new THREE.Group();g.name='Haupt-Projektionslampe (fest)';g.position.copy(source);g.lookAt(target);
  const metal=M(0x243d49,{metalness:.55}),emitter=M(0xffedc5,{emissive:0xffe0a3,emissiveIntensity:0});
  const body=cylinder(.073,.082,.15,metal,0,0,-.077);body.rotation.x=PI/2;g.add(body);
@@ -158,7 +183,7 @@ function buildMainLamp(engine){
  const lamp=beam.light;engine.trackSpotLight(lamp,null);let on=false;
  const led=M(0x8c4436,{emissive:0x8c4436,emissiveIntensity:.4}),sw=new THREE.Group();sw.name='Projektionslampe an/aus';sw.position.set(.36,.83,.65);sw.add(box(.20,.055,.15,metal),box(.095,.037,.072,led,0,.041,0));
  const tag=textMesh('LICHT AN/AUS',.30,.066);tag.rotation.x=-PI/2;tag.position.set(0,.029,.12);sw.add(tag);
- function toggle(){on=!on;beam.setOn(on);emitter.emissiveIntensity=on?2.8:0;led.color.setHex(on?0x50ba83:0x8c4436);led.emissive.setHex(on?0x50ba83:0x8c4436);}
+ function toggle(){if(!enabled()){engine.showInteractionNotice('Löse zuerst die Schattenraum-Aufgabe.');return;}on=!on;beam.setOn(on);emitter.emissiveIntensity=on?2.8:0;led.color.setHex(on?0x50ba83:0x8c4436);led.emissive.setHex(on?0x50ba83:0x8c4436);}
  engine.register(sw,{interactive:true,onClick:toggle});engine.register(g,{interactive:true,onClick:toggle});
  return {lamp,isOn:()=>on,root:g};
 }
@@ -237,12 +262,13 @@ function chart(engine,path,position,yaw,kind){
 function worldVertices(body){body.mesh.updateWorldMatrix(true,false);return body.data.vertices.map(p=>V(...p).applyMatrix4(body.mesh.matrixWorld).toArray());}
 function shuffle(a){for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]];}return a;}
 function buildShadowCity(engine){
+ let unlocked=false;const {ids:targetIds,targets}=chooseShadowTargets();
  const previous={ambient:engine.ambientLight.intensity,main:engine.mainLight.intensity,mainShadow:engine.mainLight.castShadow,fill:engine.fillLight.intensity,top:engine.tableTop.material.color.clone()};
- engine.interactionReach=1.80;engine.setMainTableSize(OPTICS.tableWidth,OPTICS.tableDepth);engine.tableTop.material.color.setHex(0x242e34);engine.ambientLight.intensity=.25;engine.mainLight.intensity=12;engine.mainLight.castShadow=false;engine.fillLight.intensity=4;
- const screen=buildScreen(engine),main=buildMainLamp(engine),slots=SLOTS.map(s=>buildSlot(engine,s));
+ engine.interactionReach=1.80;engine.setMainTableSize(OPTICS.tableWidth,OPTICS.tableDepth);engine.tableTop.material.color.setHex(0x242e34);engine.ambientLight.intensity=.75;engine.mainLight.intensity=25;engine.mainLight.castShadow=false;engine.fillLight.intensity=12;
+ const screen=buildScreen(engine),main=buildMainLamp(engine,()=>unlocked),slots=SLOTS.map(s=>buildSlot(engine,s));
  sign(engine,'A · BAUTISCH',1.0,.12,0,.72,OPTICS.tableDepth/2+.004);
  // Schmale Seitentische mit 2 x 6 Körpern. Von beiden Längsseiten erreichbar.
- table(engine,-4.7,-1.55,2.8,1.06,true);table(engine,4.7,-1.55,2.8,1.06,false);
+ table(engine,-4.7,-1.55,3.25,1.06,true);table(engine,4.7,-1.55,3.25,1.06,false);
  sign(engine,'B · KÖRPERWERKBANK',1.7,.13,-4.7,.72,-1.01);sign(engine,'C · KÖRPERSAMMLUNG',1.7,.13,4.7,.72,-1.01);
  buildTestStation(engine,-4.7,1.35,'B · SCHATTENPRÜFSTAND');buildTestStation(engine,4.7,1.35,'C · SCHATTENPRÜFSTAND');
  // Zwei Taschenlampen, bequem von der Vorderseite der Prüftische erreichbar.
@@ -261,10 +287,10 @@ function buildShadowCity(engine){
  }
  // Die neun benötigten Ziffern sind pro Neustart zufällig; führende Null bleibt erhalten.
  const digits=BODY_SPECS.map(()=>Math.floor(Math.random()*10)),order=shuffle([...BODY_SPECS]);
- order.forEach((spec,i)=>{const side=i<12?-1:1,k=i%12,x=side*4.7+(k%6-2.5)*.42,z=-1.55+(Math.floor(k/6)-.5)*.48;bodies.push(makeBody(engine,spec,digits[spec.id],x,z,(Math.floor(Math.random()*4))*PI/2,snapPlacement));});
+ function unlock(){if(unlocked)return;unlocked=true;screen.setTargets(targets);order.forEach((spec,i)=>{const side=i<13?-1:1,k=i%13,x=side*4.7+(k%7-3)*.43,z=-1.55+(Math.floor(k/7)-.5)*.48;bodies.push(makeBody(engine,spec,digits[spec.id],x,z,(Math.floor(Math.random()*4))*PI/2,snapPlacement));});}
  const removeChart1=chart(engine,MEDIA.chart1,V(-8.34,2.0,-4.5),PI/2,1),removeChart2=chart(engine,MEDIA.chart2,V(8.34,2.0,-4.5),-PI/2,2);
  installWallVideo(engine,{videoSrc:MEDIA.videoSrc,videoTitle:MEDIA.videoTitle});
- let solved=false,lastCheck=0;
+ let solved=false,lastCheck=0;const acceptedCodes=new Set();
  function evaluate(){
   const assigned=[];let good=0;
   for(let i=0;i<SLOTS.length;i++){
@@ -273,7 +299,7 @@ function buildShadowCity(engine){
     const bb=engine.bounds(b.g),c=bb.getCenter(V());return Math.abs(bb.min.y-OPTICS.baseY)<.004&&Math.hypot(c.x-s.x,c.z-s.z)<.012;
    });
    const b=candidates.length===1?candidates[0]:null;
-   const match=!!b&&similarity(projectPoints(worldVertices(b)),TARGETS[i])>=.985;
+   const match=!!b&&similarity(projectPoints(worldVertices(b)),targets[i])>=.985;
    if(match){good++;assigned.push(b);}
    // Die Slots melden nur Belegung, nicht ob die jeweilige Lösung richtig ist.
    slot.ringMat.color.setHex(b?0x668f9a:0xa0c6cd);
@@ -281,20 +307,21 @@ function buildShadowCity(engine){
   const ready=main.isOn()&&good===9&&new Set(assigned).size===9;
   if(ready&&!solved)engine.audio.play('confirm');solved=ready;
   screen.frameMat.color.setHex(ready?0x48bf87:0x617b83);screen.frameMat.emissive.setHex(ready?0x329765:0x142229);screen.frameMat.emissiveIntensity=ready?1.4:.25;
-  return ready?assigned.map(b=>String(b.digit)).join(''):null;
+  const code=ready?assigned.map(b=>String(b.digit)).join(''):null;if(code!==null)acceptedCodes.add(code);return code;
  }
  // Dieselben Ziffern, die makeBody aufdruckt, ergeben den Türcode in
  // Ziel-/Slot-Reihenfolge. Kein Schatten-, Licht- oder Positions-Veto bei
  // der Eingabe: der korrekte abgelesene Code muss zuverlässig öffnen.
- const expectedCode=TARGET_IDS.map(id=>String(digits[id])).join('');
- terminal(engine,value=>typeof value==='string'&&/^\d{9}$/.test(value)&&value===expectedCode);
- engine.setUpdate(dt=>{trace(dt);lastCheck+=dt;if(lastCheck>=.24){lastCheck=0;evaluate();}});
- engine.setCleanup(()=>{engine.wallMedia?.dispose();removeChart1();removeChart2();engine.ambientLight.intensity=previous.ambient;engine.mainLight.intensity=previous.main;engine.mainLight.castShadow=previous.mainShadow;engine.fillLight.intensity=previous.fill;engine.tableTop.material.color.copy(previous.top);});
+ const expectedCode=targetIds.map(id=>String(digits[id])).join('');
+ acceptedCodes.add(expectedCode);terminal(engine,value=>{if(!unlocked||typeof value!=='string'||!/^\d{9}$/.test(value))return false;evaluate();return acceptedCodes.has(value);});
+ const update=dt=>{trace(dt);if(!unlocked)return;lastCheck+=dt;if(lastCheck>=.24){lastCheck=0;evaluate();}};
+ const dispose=()=>{engine.wallMedia?.dispose();removeChart1();removeChart2();engine.ambientLight.intensity=previous.ambient;engine.mainLight.intensity=previous.main;engine.mainLight.castShadow=previous.mainShadow;engine.fillLight.intensity=previous.fill;engine.tableTop.material.color.copy(previous.top);};
+ return {unlock,update,dispose};
 }
 
 // Erste Aufgabe: zwei Punktlichtquellen und ein fest definiertes Hindernis.
 // Die Lichtquellen sind gleich stark, die Schattenlagen sind reproduzierbar.
-export const SHADOW_SPACE=Object.freeze({cx:-4.7,screenZ:-8.3425,sourceZ:-7.13,sourceY:1.12,sourceOffset:.55,blockZ:-7.71,blockWidth:.90,blockDepth:.12,blockHeight:.75,tableZ:-7.66,tableDepth:1.46,tableWidth:3.90,labelY:1.58});
+export const SHADOW_SPACE=Object.freeze({cx:-4.7,screenZ:-8.3425,sourceZ:-7.13,sourceY:1.12,sourceOffset:.40,blockZ:-7.71,blockWidth:.70,blockDepth:.12,blockHeight:.62,tableZ:-7.66,tableDepth:1.46,tableWidth:3.90,labelY:1.65});
 export function shadowSpaceIntervals(s=SHADOW_SPACE){
  const intervals=[-s.sourceOffset,s.sourceOffset].map(x=>{
   const coords=[];for(const z of [s.blockZ-s.blockDepth/2,s.blockZ+s.blockDepth/2])for(const p of [-s.blockWidth/2,s.blockWidth/2])coords.push(x+(p-x)*(s.screenZ-s.sourceZ)/(z-s.sourceZ));
@@ -315,7 +342,8 @@ function installShadowSpace(engine,onSolved){
  // Matte Leinwand bündig an der Wand, mit echten Schatten von beiden Lampen.
  const frame=new THREE.Group();frame.position.set(cx,1.77,s.screenZ-.0225);
  const back=box(3.82,1.88,.035,dark);back.castShadow=false;frame.add(back);
- const canvas=new THREE.Mesh(new THREE.PlaneGeometry(3.76,1.82),M(0xf5f3eb,{roughness:1}));canvas.position.z=.0225;canvas.receiveShadow=true;canvas.castShadow=false;frame.add(canvas);engine.add(frame,{solid:false});
+ const image=document.createElement('canvas');image.width=752;image.height=364;const ctx=image.getContext('2d'),map=new THREE.CanvasTexture(image);map.colorSpace=THREE.SRGBColorSpace;
+ const canvas=new THREE.Mesh(new THREE.PlaneGeometry(3.76,1.82),new THREE.MeshBasicMaterial({map,toneMapped:false}));canvas.position.z=.0225;canvas.receiveShadow=true;canvas.castShadow=false;frame.add(canvas);engine.add(frame,{solid:false});
  const lampPads=[-s.sourceOffset,s.sourceOffset].map(x=>({p:V(cx+x,.8,s.sourceZ),item:null}));
  const blockPad={p:V(cx,.8,s.blockZ),item:null};
  function mountMark(p,w,d){const g=new THREE.Group();g.position.copy(p);for(const x of [-1,1])g.add(box(.018,.005,d,edge,x*w/2,.003,0));for(const z of [-1,1])g.add(box(w,.005,.018,edge,0,.003,z*d/2));engine.add(noCast(g),{solid:false});}
@@ -347,9 +375,9 @@ function installShadowSpace(engine,onSolved){
   const body=cylinder(.074,.083,.15,dark,0,0,-.075);body.rotation.x=PI/2;head.add(body);
   const bulbMat=M(0xcec9b9,{emissive:0xffe7b6,emissiveIntensity:0}),bulb=cylinder(.062,.062,.009,bulbMat,0,0,-.0045);bulb.rotation.x=PI/2;head.add(bulb);
   noCast(root);head.quaternion.setFromUnitVectors(V(0,0,1),V(0,0,-1));
-  const beam=createShadowSpotLight(head,{color:0xfff5e6,intensity:30,distance:3.3,decay:2,angle:PI/2.65,penumbra:.03,near:.02,far:3.3});
+  const beam=createShadowSpotLight(head,{color:0xfff5e6,intensity:4.0,distance:3.3,decay:2,angle:PI/2.65,penumbra:.03,near:.02,far:3.3});
   engine.trackSpotLight(beam.light,null);const item={root,slot:null,on:false};lamps.push(item);
-  function switchOn(on){item.on=on;beam.setOn(on);bulbMat.emissiveIntensity=on?2.6:0;}
+  function switchOn(on){item.on=on;beam.setOn(on);bulbMat.emissiveIntensity=on?.65:0;}
   engine.register(root,{draggable:true,interactive:true,solid:true,compoundCollider:true,surface:'table',hoverHint:'Kleine Projektionslampe · Rechtsklick: Licht',isMounted:()=>!!item.slot,
    onGrab(){switchOn(false);return detach(item);},onRightClick(){if(!item.slot){engine.showInteractionNotice('Stelle die Lampe zuerst auf eine freie Lampenaufnahme.');return;}switchOn(!item.on);},
    onHeldPlace(){const slot=bestSlot(lampPads,.04,.25);if(!slot)return;attach(item,slot);head.quaternion.setFromUnitVectors(V(0,0,1),V(cx-slot.p.x,1.52-s.sourceY,s.screenZ-s.sourceZ).normalize());root.updateMatrixWorld(true);return true;}});
@@ -365,11 +393,31 @@ function installShadowSpace(engine,onSolved){
   engine.register(root,{draggable:true,solid:false,surface:'table',compoundCollider:true,hoverHint:word,isMounted:()=>!!item.slot,onGrab:()=>detach(item),onHeldPlace(){const slot=bestSlot(labels,.08,.25);if(!slot)return;return attach(item,slot);}});
  });
  // Noch keine Ziffern, Körper oder Aufgabe der Bauklötzestadt erzeugen.
- let finished=false,last='';
+ let finished=false,last='',visualKey='';
+ function renderShadow(){
+  const active=lampPads.map(p=>!!p.item?.on),blockOn=!!blockPad.item,bright=engine.roomLighting?.bright!==false,key=active.join(':')+':'+blockOn+':'+bright;
+  if(key===visualKey)return;visualKey=key;
+  const pixels=ctx.createImageData(image.width,image.height),d=pixels.data,ambient=bright?.12:.035;
+  for(let iy=0;iy<image.height;iy++)for(let ix=0;ix<image.width;ix++){
+   const x=(ix+.5)/image.width*3.76-1.88,y=1.77+.91-(iy+.5)/image.height*1.82;
+   let energy=ambient;
+   for(let j=0;j<2;j++)if(active[j]){
+    const sx=(j?1:-1)*s.sourceOffset,dx=x-sx,dy=y-s.sourceY,dz=s.screenZ-s.sourceZ;
+    let blocked=false;
+    if(blockOn){let lo=0,hi=1;for(const [o,v,a,b] of [[sx,dx,-s.blockWidth/2,s.blockWidth/2],[s.sourceY,dy,.8,.8+s.blockHeight],[s.sourceZ,dz,s.blockZ-s.blockDepth/2,s.blockZ+s.blockDepth/2]]){
+     if(Math.abs(v)<1e-10){if(o<a||o>b){lo=1;hi=0;break;}}else{const t1=(a-o)/v,t2=(b-o)/v;lo=Math.max(lo,Math.min(t1,t2));hi=Math.min(hi,Math.max(t1,t2));}}
+     blocked=lo<=hi;
+    }
+    if(!blocked)energy+=.36*Math.pow(Math.abs(dz)/Math.hypot(dx,dy,dz),.45);
+   }
+   const v=Math.round(255*Math.pow(Math.min(1,energy),1/2.2)),i=(iy*image.width+ix)*4;d[i]=v;d[i+1]=Math.round(v*.99);d[i+2]=Math.round(v*.96);d[i+3]=255;
+  }ctx.putImageData(pixels,0,0);map.needsUpdate=true;
+ }
+ renderShadow();
  const show=text=>{if(text!==last){last=text;engine.setTask('lab',text);}};
  show('Aufgabe 1 · Schattenräume: Suche zwei kleine Lampen, den Quader und die sechs Schilder. Baue den Versuch auf, schalte beide Lampen ein und beschrifte Tisch und Schattenbild.');
  function update(){
-  if(finished)return;
+  renderShadow();if(finished)return;
   const setup=lampPads.every(p=>p.item?.on)&&!!blockPad.item;
   const all=labels.every(p=>p.item);
   if(shadowSpaceComplete(lampPads,blockPad,labels,!!engine.held)){finished=true;engine.audio.play('confirm');onSolved();return;}
@@ -381,14 +429,11 @@ function installShadowSpace(engine,onSolved){
 }
 
 export function buildLevel(engine){
- const before={ambient:engine.ambientLight.intensity,main:engine.mainLight.intensity,fill:engine.fillLight.intensity,mainShadow:engine.mainLight.castShadow};
- const restore=()=>{engine.ambientLight.intensity=before.ambient;engine.mainLight.intensity=before.main;engine.fillLight.intensity=before.fill;engine.mainLight.castShadow=before.mainShadow;};
- engine.interactionReach=1.80;engine.setMainTableVisible(false);engine.ambientLight.intensity=.16;engine.mainLight.intensity=6;engine.mainLight.castShadow=false;engine.fillLight.intensity=2;
+ engine.interactionReach=1.80;engine.setMainTableVisible(true);
+ const city=buildShadowCity(engine);
  const first=installShadowSpace(engine,()=>{
-  restore();engine.setMainTableVisible(true);
-  // Alte Aufgabe wird erst jetzt gebaut. Ihre Geometrien, Ziffern und Logik bleiben unverändert.
-  buildShadowCity(engine);
+  city.unlock();
   engine.setTask('lab','Aufgabe 2 · Baue die Schattenstadt nach. Schalte die Projektionslampe ein, stelle neun passende Körper auf die nummerierten Plätze und lies den neunstelligen Türcode ab.');
  });
- engine.setUpdate(()=>first.update());engine.setCleanup(restore);
+ engine.setUpdate(dt=>{first.update();city.update(dt);});engine.setCleanup(()=>city.dispose());
 }

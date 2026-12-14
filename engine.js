@@ -622,7 +622,7 @@ export class LabEngine {
     this.interactionNoticeClose?.(false);
     this.leaveRide();this.rideTargets.clear();
     this.cancelPointer(); this.falling.clear(); this.rotations.clear(); this.setTask(null,'');
-    this.levelCleanup?.();this.levelCleanup=null;this.levelUpdate=null;this.clearOptics();
+    this.levelCleanup?.();this.roomLighting=null;this.roomLightMode=null;this.levelCleanup=null;this.levelUpdate=null;this.clearOptics();
     this.objects.clear();this.solids.clear();this.furniture.length=0;this.furnitureParts.length=0;this.setMainTableSize();this.setMainTableVisible(true);this.setPlanetariumMode(false);this.interactionReach=REACH;
     const geometries=new Set(),materials=new Set(),textures=new Set();
     this.levelRoot.traverse(o=>{
@@ -1220,7 +1220,7 @@ export class LabEngine {
     if(this.state==='transitioning'&&now-this.transitionAt>=FADE_MS){this.state='won';this.onWin();}
     if(this.ride)this.updateRideCamera(); // nach der Modellbewegung, ohne Frame-Verzögerung
     this.syncOptics();
-    if(this.state==='playing'||this.state==='escaping'){this.updateMuseumProfile();this.sharedUV?.update();}
+    if(this.state==='playing'||this.state==='escaping'){this.updateMuseumProfile();this.sharedUV?.update();this.roomLighting?.update();}
     this.renderer.render(this.scene,this.camera);
   }
 }
@@ -1248,12 +1248,12 @@ export function installRoomUV(engine,number){
  const messages=['😊','Für meine Carmen','Gruss an Maria!','Gruss an Olivia!',null,'E = h · f'];
  if(number===0){ // Gezeichnetes Smiley statt plattformabhängiger Emoji-Glyphe.
   ctx.lineWidth=17;ctx.lineCap='round';ctx.beginPath();ctx.arc(768,192,130,0,Math.PI*2);ctx.stroke();for(const dx of [-48,48]){ctx.beginPath();ctx.arc(768+dx,153,14,0,Math.PI*2);ctx.fill();}ctx.beginPath();ctx.arc(768,186,71,.17,Math.PI-.17);ctx.stroke();
- }else if(lab1){ctx.font='italic 150px \"Segoe Print\", \"Bradley Hand\", \"Comic Sans MS\", cursive';ctx.fillText(messages[number],768,192,1450);}else{ctx.font='600 152px system-ui';ctx.fillText(messages[number],768,192,1450);}
+ }else{paintGraffiti(ctx,c.width,c.height,messages[number]);}
  const tex=new THREE.CanvasTexture(c);tex.colorSpace=THREE.SRGBColorSpace;
  const origin=v(),direction=v(0,0,1),uniforms={ink:{value:tex},lampOrigin:{value:origin},lampDirection:{value:direction},enabled:{value:0},blocked:{value:0}};
- const ink=new THREE.Mesh(new THREE.PlaneGeometry(planet?1.80:2.50,planet?.45:.625),new THREE.ShaderMaterial({uniforms,transparent:true,depthWrite:false,toneMapped:false,
+ const ink=new THREE.Mesh(new THREE.PlaneGeometry(planet?1.80:2.50,planet?.45:.625),new THREE.ShaderMaterial({uniforms,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,toneMapped:false,
  vertexShader:'varying vec2 vUv; varying vec3 vP; void main(){vUv=uv;vP=(modelMatrix*vec4(position,1.)).xyz;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
- fragmentShader:'uniform sampler2D ink; uniform vec3 lampOrigin,lampDirection; uniform float enabled,blocked; varying vec2 vUv; varying vec3 vP; void main(){vec3 d=vP-lampOrigin;float l=length(d);float cone=smoothstep(0.92388,0.95106,dot(normalize(d),lampDirection));float a=texture2D(ink,vUv).a*cone*(1.-smoothstep(4.,5.,l))*enabled*(1.-blocked);if(a<0.005)discard;gl_FragColor=vec4(0.45,1.,0.54,a);}' }));
+ fragmentShader:`uniform sampler2D ink; uniform vec3 lampOrigin,lampDirection; uniform float enabled,blocked; varying vec2 vUv; varying vec3 vP; void main(){vec3 d=vP-lampOrigin;float l=length(d);float cone=smoothstep(0.92388,0.95106,dot(normalize(d),lampDirection));float a=texture2D(ink,vUv).a*cone*(1.-smoothstep(4.,5.,l))*enabled*(1.-blocked);if(a<0.005)discard;gl_FragColor=vec4(${['0.35,1.,0.38','1.,0.24,0.74','1.,0.93,0.15','0.30,0.68,1.','1.,0.25,0.75','1.,0.45,0.17'][number]||'0.4,1.,0.45'},a);}` }));
  // Freie Wandabschnitte, keine Lehrtafeln oder Video-Leinwände überdecken.
  if(planet){ink.position.set(5.375,.58,.70);ink.rotation.y=-Math.PI/2;}
  else if(lab1){ink.position.set(8.378,1.65,4.5);ink.rotation.y=-Math.PI/2;}
@@ -1276,4 +1276,48 @@ export function installRoomUV(engine,number){
   const strength=dist<5&&dot>Math.cos(Math.PI/8)&&clearTo(p,sample)?Math.min(1,Math.max(0,(dot-Math.cos(Math.PI/8))/.06))*(1-dist/5):0;
   sample.material.emissiveIntensity=2.5*strength;
  }};
+}
+
+
+// Eine gemeinsame Raumlicht-Steuerung mit identischen, synchronisierten Wippschaltern.
+// Level-spezifische Lichtmodelle (Farbenlabor, Planetarium, Bio-Labor) bleiben erhalten.
+export function installGlobalRoomLighting(engine,number){
+ const lights=[engine.ambientLight,engine.mainLight,engine.fillLight];
+ const original=lights.map(l=>l.intensity),ceiling=engine.ceilingLightMaterial,originalEmission=ceiling.emissiveIntensity;
+ let bright=true;const own=!engine.roomLightMode;
+ const control=engine.roomLightMode||{get bright(){return bright;},toggle(){bright=!bright;apply();}};
+ function apply(){const base=number===2?[.85,30,13]:number===1?[.60,24,12]:original;const low=number===2?[.28,9,4]:base.map((n,i)=>n*[.24,.15,.18][i]);lights.forEach((l,i)=>l.intensity=(bright?base:low)[i]);ceiling.emissiveIntensity=bright?originalEmission:Math.max(.14,originalEmission*.17);}
+ if(own)apply();
+ const all=[],seen=new Set();let lastBright=null;
+ function make(x,y,z,yaw,wall=false){
+  const root=new THREE.Group();root.name='Raumlicht';root.position.set(x,y,z);root.rotation.y=yaw;
+  const frame=mat(0x555d61,{roughness:.72}),orange=mat(0xbc6326,{roughness:.72,emissive:0xff7918,emissiveIntensity:0});
+  const w=wall?.17:.14,h=wall?.19:.105;
+  const base=box(w*1.4,h+.055,.025,frame,0,wall?.021:-.021,.0125);base.castShadow=false;root.add(base);
+  const rocker=new THREE.Group();rocker.position.z=.032;const key=box(w*.74,h*.76,.025,orange);key.castShadow=false;rocker.add(key);root.add(rocker);
+  const tag=textPanel(w*1.36,.041,(ctx,W,H)=>{ctx.fillStyle='#354049';ctx.fillRect(0,0,W,H);ctx.fillStyle='#e5e8e3';ctx.font=`600 ${Math.floor(H*.62)}px system-ui`;ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText('Raumlicht',W/2,H/2);});tag.draw();tag.mesh.position.set(0,wall?h/2+.04:-h/2-.022,.026);tag.mesh.castShadow=false;root.add(tag.mesh);
+  const halo=new THREE.Mesh(new THREE.PlaneGeometry(w*2.1,h*2.0),new THREE.MeshBasicMaterial({map:glowTexture,color:0xff7016,transparent:true,opacity:.50,depthWrite:false,blending:THREE.AdditiveBlending,toneMapped:false}));halo.position.z=.049;halo.raycast=()=>{};halo.userData.laserIgnore=true;root.add(halo);
+  engine.register(root,{solid:false,interactive:true,hoverHint:'Raumlicht ein/aus',onClick(){control.toggle();update();}});all.push({orange,rocker,halo});
+ }
+ const c=document.createElement('canvas');c.width=c.height=64;const ctx=c.getContext('2d'),g=ctx.createRadialGradient(32,32,3,32,32,32);g.addColorStop(0,'rgba(255,255,255,.85)');g.addColorStop(.5,'rgba(255,255,255,.25)');g.addColorStop(1,'rgba(255,255,255,0)');ctx.fillStyle=g;ctx.fillRect(0,0,64,64);const glowTexture=new THREE.CanvasTexture(c);
+ const half=engine.roomHalf||ROOM;
+ if(number===3){const post=box(.22,.43,.12,mat(0x454f55),-2.14,1.24,-half+.10);post.castShadow=false;engine.add(post,{solid:false});}
+ make(-2.14,1.36,-half+(number===3?.17:.14),0,true);
+ // An der freien, zum Raum gerichteten Tischkante, unterhalb der Tischplatte.
+ for(const b of engine.tableSurfaces()){
+  const cx=(b.min.x+b.max.x)/2,cz=(b.min.z+b.max.z)/2,w=b.max.x-b.min.x,d=b.max.z-b.min.z;
+  if(w<.48||d<.38)continue;const id=[cx,cz,w,d].map(n=>Math.round(n*100)).join(':');if(seen.has(id))continue;seen.add(id);
+  if(Math.abs(cx)>half-2&&Math.abs(cx)>Math.abs(cz)){const side=cx>0?-1:1;make((side<0?b.min.x:b.max.x)+side*.012,.744,cz+Math.min(.27,d*.25),side*Math.PI/2);}
+  else {const side=cz>half-2?-1:1;make(cx-Math.min(.33,w*.27),.744,(side<0?b.min.z:b.max.z)+side*.012,side<0?Math.PI:0);}
+ }
+ function update(){const on=control.bright!==false;if(on===lastBright)return;lastBright=on;for(const {orange,rocker,halo} of all){orange.color.setHex(on?0xbc6326:0xff9b37);orange.emissiveIntensity=on?0:1.35;rocker.rotation.x=on?-.095:.095;halo.visible=!on;}}
+ const previous=engine.levelCleanup;engine.setCleanup(()=>{if(own){lights.forEach((l,i)=>l.intensity=original[i]);ceiling.emissiveIntensity=originalEmission;}previous?.();});
+ engine.roomLighting={get bright(){return control.bright!==false;},update};update();return engine.roomLighting;
+}
+
+// Freihandartige, leicht unregelmässige UV-Schrift mit Sprühsaum.
+export function paintGraffiti(ctx,W,H,message){
+ const text=String(message||'');ctx.textAlign='center';ctx.textBaseline='middle';ctx.font=`italic bold ${Math.round(H*.43)}px "Segoe Print", "Bradley Hand", "Comic Sans MS", cursive`;
+ ctx.save();ctx.translate(W/2,H/2);ctx.rotate(-.018);ctx.shadowColor='#fff';ctx.shadowBlur=H*.045;ctx.fillStyle='rgba(255,255,255,.65)';ctx.fillText(text,0,0,W*.91);ctx.shadowBlur=H*.006;ctx.fillStyle='#fff';ctx.fillText(text,0,0,W*.91);ctx.restore();
+ const data=ctx.getImageData(0,0,W,H).data;let seed=4357;const r=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;};for(let i=0;i<6000;i++){const x=Math.floor(r()*W),y=Math.floor(r()*H);if(data[(y*W+x)*4+3]<170)continue;ctx.fillStyle=`rgba(255,255,255,${.04+r()*.20})`;ctx.beginPath();ctx.arc(x+(r()-.5)*22,y+(r()-.5)*22,.5+r()*1.4,0,Math.PI*2);ctx.fill();}
 }
