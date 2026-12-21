@@ -34,6 +34,13 @@
     .error { min-height:1.3em; margin:0; color:#ffadad; font-size:.86rem; }
     #rideBanner { position:fixed; z-index:4; top:16px; left:50%; transform:translateX(-50%); width:min(720px,calc(100% - 340px)); padding:12px 18px; background:#122632eb; border:1px solid #78b8c2; border-radius:10px; color:#e1f6f5; text-align:center; font-size:.88rem; pointer-events:none; }
     @media(max-width:760px){#rideBanner{top:58px;width:calc(100% - 24px);}}
+    #adminEntry { margin-top:18px; padding:6px 10px; font-size:.82rem; font-weight:500; }
+    #adminQuick { position:fixed; z-index:3; top:58px; right:16px; background:#193d49f0; color:var(--ink); border:1px solid #729da4; font-size:.8rem; padding:8px 12px; }
+    #adminLevels { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+    #adminLevels button { text-align:left; min-height:60px; padding:11px; background:#28434f; color:var(--ink); border:1px solid #6b8b95; }
+    #adminLevels button strong { display:block; color:var(--accent); font-size:.78rem; margin-bottom:4px; }
+    #adminPassword { text-transform:none; }
+    @media(max-width:450px){#adminLevels{grid-template-columns:1fr;}}
     #reset { position:fixed; z-index:3; top:16px; right:16px; background:#0f1c24b8; color:#e0ecef; border:1px solid #7c909980; font-size:.8rem; padding:8px 12px; font-weight:500; }
     #crosshair { position:fixed; left:50%; top:50%; transform:translate(-50%,-50%); z-index:2; pointer-events:none; width:22px; height:22px; color:white; filter:drop-shadow(0 1px 2px #000); }
     #crosshair svg { display:none; width:100%; height:100%; }
@@ -117,6 +124,7 @@
   <aside id="taskBanner" role="status" aria-live="polite" hidden><span id="taskStep"></span><p id="taskText"></p></aside>
   <aside id="rotationHint" hidden><strong>Objekt drehen · 90°</strong><br><span id="rotationNormal"><kbd>Q / E</kbd> &nbsp; links / rechts (Y)<br><kbd>R / F</kbd> &nbsp; vorne / hinten (X)<br></span><span id="rotationSlide"><kbd>← Q</kbd> Richtung C &nbsp; <kbd>E →</kbd> Richtung A<br>Von vorn · zum nächsten Rastpunkt</span><span id="rotationZ"><kbd>T / G</kbd> &nbsp; seitlich links / rechts (Z)</span></aside>
   <button id="reset" type="button" hidden title="Gegenstände und Versuchsanordnung zurücksetzen">↻ Raum zurücksetzen</button>
+  <button id="adminQuick" type="button" hidden title="Esc drücken, dann ein anderes Level auswählen">Admin · Level wechseln</button>
 
 
   <section class="overlay" id="start" aria-labelledby="startTitle">
@@ -142,6 +150,26 @@
           <button type="submit">Labor betreten</button>
           <p class="error" id="loginError" role="alert"></p>
         </form>
+      </div>
+      <button id="adminEntry" type="button" class="secondary">Adminzugang</button>
+    </div>
+  </section>
+
+  <section class="overlay" id="adminDialog" role="dialog" aria-modal="true" aria-labelledby="adminTitle" hidden>
+    <div class="panel">
+      <h2 id="adminTitle">Adminzugang</h2>
+      <form id="adminForm" novalidate>
+        <label for="adminPassword">Kennwort</label>
+        <input id="adminPassword" type="password" autocomplete="off" spellcheck="false" required>
+        <button id="adminUnlock" type="submit">Anmelden</button>
+        <p id="adminError" class="error" role="alert"></p>
+      </form>
+      <div id="adminPicker" hidden>
+        <div id="adminLevels"></div>
+      </div>
+      <div class="actions">
+        <button type="button" id="adminBack" class="secondary">Zurück</button>
+        <button type="button" id="adminLogout" class="secondary" hidden>Abmelden</button>
       </div>
     </div>
   </section>
@@ -205,10 +233,12 @@
   <script type="module">
     // Die HTML-Datei enthält nur die UI und die Ablaufsteuerung.
     const $ = id => document.getElementById(id);
-    const screens = ['start','instructions','success','fatal','codeDialog','quizDialog'];
+    const screens = ['start','instructions','success','fatal','codeDialog','quizDialog','adminDialog'];
+    let adminAuthorized=false;
     function show(screen) {
       for (const id of screens) $(id).hidden = id !== screen;
       $('reset').hidden = screen !== null;
+      $('adminQuick').hidden = screen !== null || !adminAuthorized;
     }
     try {
       // Alle Level-Module sind unabhängig. Vorladen erhält die synchrone
@@ -222,12 +252,80 @@
       function clearFade(){fadeRevision++;blackout.classList.remove('black');}
       const engine = new LabEngine($('viewport'), {
         onWin: showSuccess,
-        onExit: () => { $('reset').hidden=true; blackout.classList.add('black'); },
+        onExit: () => { $('reset').hidden=true; $('adminQuick').hidden=true; blackout.classList.add('black'); },
         onTask: (step,text) => { $('taskBanner').hidden=step===null||level===3; $('taskStep').textContent=step===null?'':step==='exit'?'AUSGANG':step==='lab'?`LABOR ${level} · FORSCHUNG`:`TUTORIAL · ${step} / ${levelModules[0].TUTORIAL_STEPS}`; $('taskText').textContent=text; },
         onQuiz: openQuiz,
         onResearch: openResearch,
         onCode: request => { activeCode=request; $('codeTitle').textContent=request.title; $('doorCode').value=''; $('doorError').textContent=''; $('doorLabel').textContent=request.label || (request.numeric?`${request.length}-stelliger Zahlencode`:'Buchstabencode'); $('doorCode').maxLength=request.numeric?request.length:24; $('doorCode').inputMode=request.numeric?'numeric':'text'; $('doorCode').classList.toggle('numeric',!!request.numeric); $('doorCode').classList.toggle('longPin',!!request.numeric&&request.length>6); $('numberPad').hidden=!request.numeric; show('codeDialog'); $('doorCode').focus(); }
       });
+      // Lokaler Lehrerzugang: lediglich Spielkomfort, keine serverseitige Authentifizierung.
+      const ADMIN_HASH='a562f76ead2ff36b21a4f26fa5d5a88fd8886cdfe7170c0a28de73adf38a3d0d';
+      const adminNames=['Tutorial','Lichtquellen & Helligkeit','Schatten & Strahlensätze','Planetarium','Additive RGB-Farbmischung','Geometrische Optik','Camera obscura','Bio- & Physiklabor'];
+      let adminReturn='start',adminRevision=0;
+      function renderAdmin(){
+        $('adminForm').hidden=adminAuthorized;
+        $('adminPicker').hidden=!adminAuthorized;
+        $('adminLogout').hidden=!adminAuthorized;
+        $('adminTitle').textContent=adminAuthorized?'Level direkt starten':'Adminzugang';
+        if(adminAuthorized)$('adminLevels').querySelector('button')?.focus();
+        else $('adminPassword').focus();
+      }
+      function openAdmin(fromGame=false){
+        if(fromGame&&(!adminAuthorized||engine.dialogOpen||!['playing','escaping'].includes(engine.state)))return;
+        adminReturn=fromGame?'game':'start';
+        adminRevision++;
+        $('adminPassword').value='';$('adminError').textContent='';$('adminUnlock').disabled=false;
+        if(fromGame){engine.dialogOpen=true;engine.releaseMouse();}
+        show('adminDialog');renderAdmin();
+      }
+      function closeAdmin(){
+        adminRevision++;$('adminPassword').value='';$('adminError').textContent='';$('adminUnlock').disabled=false;
+        if(adminReturn==='game'){
+          engine.dialogOpen=false;show(null);engine.syncHUD();engine.captureMouse();
+        }else{show('start');$('adminEntry').focus();}
+        adminReturn='start';
+      }
+      function logoutAdmin(){
+        const returningFromGame=adminReturn==='game';
+        adminAuthorized=false;adminRevision++;adminReturn='start';
+        $('adminPassword').value='';
+        if(returningFromGame)home();
+        else{show('start');$('adminEntry').focus();}
+      }
+      $('adminEntry').addEventListener('click',()=>openAdmin());
+      $('adminQuick').addEventListener('click',()=>openAdmin(true));
+      $('adminBack').addEventListener('click',closeAdmin);
+      $('adminLogout').addEventListener('click',logoutAdmin);
+      document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('adminDialog').hidden){e.preventDefault();closeAdmin();}});
+      $('adminForm').addEventListener('submit',async e=>{
+        e.preventDefault();
+        if(adminAuthorized||$('adminUnlock').disabled||$('adminDialog').hidden)return;
+        const revision=++adminRevision;
+        const value=$('adminPassword').value.trim().toLowerCase();
+        $('adminPassword').value='';$('adminError').textContent='';$('adminUnlock').disabled=true;
+        try{
+          if(!globalThis.crypto?.subtle)throw new Error('Der Adminzugang benötigt HTTPS oder localhost.');
+          const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(value))),v=>v.toString(16).padStart(2,'0')).join('');
+          if(revision!==adminRevision)return;
+          if(hash!==ADMIN_HASH)throw new Error('Das Kennwort stimmt nicht.');
+          adminAuthorized=true;renderAdmin();
+        }catch(error){
+          if(revision!==adminRevision)return;
+          $('adminError').textContent=error.message;$('adminPassword').focus();
+        }finally{if(revision===adminRevision)$('adminUnlock').disabled=false;}
+      });
+      for(let n=0;n<=LEVEL_COUNT;n++){
+        if(typeof levelModules[n]?.buildLevel!=='function')continue;
+        const button=document.createElement('button');button.type='button';
+        const number=document.createElement('strong');number.textContent='LEVEL '+n;
+        button.append(number,document.createTextNode(adminNames[n]||'Labor '+n));
+        button.addEventListener('click',()=>{
+          if(!adminAuthorized||$('adminDialog').hidden)return;
+          adminReturn='start';adminRevision++;pendingBlack=false;clearFade();
+          player='ADMINISTRATOR';level=n;startLevel();
+        });
+        $('adminLevels').append(button);
+      }
       // Alle Recherche-PCs (Level 0–7) öffnen dieselbe Schabi-Seite.
       const researchUrl='https://web.schabi.ch/einbetten/seite/projektaurora';
       let researchSession=null;
@@ -357,7 +455,7 @@
       });
       $('newForm').addEventListener('submit', e => {
         e.preventDefault();
-        try { $('newError').textContent = ''; player=validateName($('newName').value); level=0; startLevel(); }
+        try { $('newError').textContent = ''; player=validateName($('newName').value); adminAuthorized=false; level=0; startLevel(); }
         catch (err) { $('newError').textContent = err.message; }
       });
       $('loginForm').addEventListener('submit', e => {
@@ -367,7 +465,7 @@
           const name = validateName($('loginName').value);
           const target = levelFromCode($('loginCode').value, name);
           if (!target) throw new Error('Der Code passt nicht zu diesem Spielernamen.');
-          prepare(name, target);
+          adminAuthorized=false;prepare(name, target);
         } catch (err) { $('loginError').textContent = err.message; }
       });
       for(const key of ['1','2','3','4','5','6','7','8','9','C','0','⌫']){
