@@ -1,7 +1,7 @@
 // Labor 5 – Geometrische Optik. Alle Strahlen benutzen dieselbe 3D-Strahlverfolgung.
 import {THREE,TABLE,box,glassMaterial,createShadowSpotLight,createLabFlashlight} from './engine.js?v=5.52';
 import {installWallVideo} from './wall-video.js?v=5.47';
-export const INSTRUCTIONS='Bestimme die Brennweite der passenden Sammellinse, richte den Winkellaser auf den Sensor und leite die drei Farblaser mit neun Spiegeln zu ihren Sensoren. Die drei zweistelligen Ergebnisse bilden den Türcode. Laser mit Rechtsklick schalten, Spiegel und Winkellaser mit Q/E verstellen.';
+export const INSTRUCTIONS='Bestimme die Brennweite der passenden Sammellinse, richte den Winkellaser auf den Sensor und leite die drei Farblaser mit Spiegeln um die Trennwände zu ihren Sensoren. Die drei zweistelligen Ergebnisse bilden den Türcode. Laser mit Rechtsklick schalten, Spiegel und Winkellaser mit Q/E verstellen.';
 const V=(x=0,y=0,z=0)=>new THREE.Vector3(x,y,z), Y=V(0,1,0), Z=V(0,0,1), X=V(1,0,0);
 const M=(color,extra={})=>new THREE.MeshStandardMaterial({color,roughness:.66,...extra});
 const EPS=.00035, RAD=Math.PI/180, BEAM_Y=.98, SCALE=10, FOCALS=[45,52,60,68,75,82,90,98];
@@ -66,12 +66,13 @@ export function createLaserWorld(engine){
  function part(geometry,mat){const m=new THREE.Mesh(geometry,mat);m.visible=false;m.raycast=()=>{};m.castShadow=m.receiveShadow=false;root.add(m);return m;}
  function pool(color){const base={transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,toneMapped:false};const coreMat=new THREE.MeshBasicMaterial({...base,color,opacity:.98}),haloMat=new THREE.MeshBasicMaterial({...base,color,opacity:.20,side:THREE.DoubleSide});const spotMat=new THREE.MeshBasicMaterial({...base,map:haloTex,color,opacity:.9,side:THREE.DoubleSide});const whiteMat=new THREE.MeshBasicMaterial({...base,map:haloTex,color:0xffffff,opacity:.99,side:THREE.DoubleSide});const parts=[];
  return {parts,ensure(i){while(parts.length<=i)parts.push({core:part(beamGeo,coreMat),halo:part(beamGeo,haloMat),spot:part(spotGeo,spotMat),white:part(spotGeo,whiteMat)});return parts[i];},hide(){for(const p of parts)for(const m of Object.values(p))m.visible=false;}};}
- function addSource(color,emit,on=()=>true){const s={color,emit,on,pool:pool(color),result:null};sources.push(s);return s;}
- function prepare(){engine.scene.updateMatrixWorld(true);meshes=[];engine.scene.traverseVisible(o=>{if(!o.isMesh||o===player||o.userData.laserIgnore||o.material?.visible===false)return;for(let n=o.parent;n;n=n.parent)if(n.userData.laserIgnore)return;meshes.push(o);});player.position.set(engine.camera.position.x,.85,engine.camera.position.z);player.updateMatrixWorld(true);meshes.push(player);}
+ function addSource(color,emit,on=()=>true){const s={color,emit,on,pool:pool(color),result:null,sensorHits:new Set()};sources.push(s);return s;}
+ function prepare(includePlayer=true){engine.scene.updateMatrixWorld(true);meshes=[];engine.scene.traverseVisible(o=>{if(!o.isMesh||o===player||o.userData.laserIgnore||o.material?.visible===false)return;for(let n=o.parent;n;n=n.parent)if(n.userData.laserIgnore)return;meshes.push(o);});if(includePlayer){player.position.set(engine.camera.position.x,.85,engine.camera.position.z);player.updateMatrixWorld(true);meshes.push(player);}}
  function hitAt(p,d){ray.set(p,d);ray.near=EPS*.5;ray.far=40;return ray.intersectObjects(meshes,false).find(h=>h.face&&h.distance>=EPS*.5)||null;}
  function drawSegment(p,a,b,hit,time,radius,strength=1){const scale=Math.sqrt(Math.max(.025,strength));radius*=scale;const delta=b.clone().sub(a),l=delta.length();if(l<EPS)return;for(const [mesh,r] of [[p.core,.0025],[p.halo,.007]]){mesh.visible=true;mesh.position.copy(a).lerp(b,.5);mesh.quaternion.setFromUnitVectors(Y,delta.clone().normalize());mesh.scale.set(r*scale,l,r*scale);}if(!hit)return;const n=hit.face.normal.clone().applyMatrix3(normalMatrix.getNormalMatrix(hit.object.matrixWorld)).normalize();if(n.dot(delta)>0)n.negate();const pulse=1+.08*Math.sin(time*5);for(const [m,s] of [[p.spot,radius*pulse],[p.white,radius*.30]]){m.visible=true;m.position.copy(hit.point).addScaledVector(n,m===p.white?.0018:.0012);m.quaternion.setFromUnitVectors(Z,n);m.scale.set(s,s,1);}}
- function trace(s,time){
-  s.pool.hide();if(!s.on()){s.result=null;return;}
+ function trace(s,time,probe=false){
+  const sensorHits=new Set();
+  if(!probe){s.pool.hide();s.sensorHits=sensorHits;if(!s.on()){s.result=null;return sensorHits;}}
   const start=s.emit(),pending=[{origin:start.origin.clone(),d:start.direction.clone().normalize(),strength:1,primary:true}],limit=96;
   let used=0,spawned=0;
   for(let cursor=0;cursor<pending.length&&used<limit;cursor++){
@@ -79,7 +80,9 @@ export function createLaserWorld(engine){
    const segments=[],mirrorHits=[],mirrorSurfaces=[],lensHits=[],boundaries=[];
    for(let i=0;i<limit&&used<limit;i++){
     const hit=hitAt(origin,d),end=hit?hit.point:origin.clone().addScaledVector(d,40);
-    drawSegment(s.pool.ensure(used++),origin,end,hit,time,start.spotSize||.045,strength);
+    if(!probe)drawSegment(s.pool.ensure(used),origin,end,hit,time,start.spotSize||.045,strength);
+    used++;
+    if(hit?.object.userData.sensor)sensorHits.add(hit.object);
     segments.push({from:origin.clone(),to:end.clone(),object:hit?.object||null});last=hit;if(!hit)break;
     const info=hit.object.userData,n=hit.face.normal.clone().applyMatrix3(normalMatrix.getNormalMatrix(hit.object.matrixWorld)).normalize();
     if(info.laserMirror&&reflections<10){d=reflectDirection(d,n);reflections++;mirrorHits.push(info.laserSlotId??null);mirrorSurfaces.push(hit.object);}
@@ -99,10 +102,18 @@ export function createLaserWorld(engine){
     }else break;
     origin=hit.point.clone().addScaledVector(d,EPS);
    }
-   if(branch.primary)s.result={hit:last,reflections,lenses,segments,mirrorHits,mirrorSurfaces,lensHits,boundaries};
+   if(branch.primary&&!probe)s.result={hit:last,reflections,lenses,segments,mirrorHits,mirrorSurfaces,lensHits,boundaries};
   }
+  return sensorHits;
  }
- return {addSource,update(time){prepare();for(const s of sources)trace(s,time);},dispose(){player.geometry.dispose();player.material.dispose();beamGeo.dispose();spotGeo.dispose();haloTex.dispose();}};
+ return {addSource,update(time){prepare();for(const s of sources)trace(s,time);},
+  // Sensoren werten ausschliesslich den tatsächlich aufgetroffenen Lichtstrahl
+  // seiner Farbe aus, einschliesslich physikalisch berechneter Teilstrahlen.
+  receives(receiver,color){return sources.some(s=>s.color===color&&s.sensorHits.has(receiver));},
+  // Dieselbe Three.js-Raycaster-Routine, ohne Lichteffekte und ohne Spieler,
+  // prüft jeden Aufbau vor dem Erzeugen des eigentlichen Rätsels.
+  probe(emit,receiver){prepare(false);return trace({emit},0,true).has(receiver);},
+  dispose(){player.geometry.dispose();player.material.dispose();beamGeo.dispose();spotGeo.dispose();haloTex.dispose();}};
 }
 
 // Lasergehäuse: lokales +Z ist die Austrittsrichtung. Alle Strahlursprünge
@@ -136,16 +147,23 @@ function buildLensStation(engine,world){
  engine.add(flatPlate('Optische Bank · 10:1',.86,.11,lx-.85,z+.64),{solid:false});
  const laser=emitter(engine,V(-7.13,lensY,z),X,0xff0000,{multiple:true,low:true});const sources=[-.14,-.07,0,.07,.14].map(u=>world.addSource(0xff0000,()=>laser.emit(u,.027),()=>laser.on));
  const out=display(engine,lx,z+.65,.52,'A');out.set('--');let solved=false;
- const options=[...FOCALS,-48,-62,-77,-94];
+ const options=[...FOCALS,-48,-62,-77,-94],lenses=[];
  options.forEach((mm,i)=>{const home=V(-3.34+(i%4)*.52,.80,z-.66+Math.floor(i/4)*.64);
   engine.add(flatPlate(`${mm<0?'−'+Math.abs(mm):mm} mm`,.30,.085,home.x,home.z+.265,.801),{solid:false});
-  const g=new THREE.Group();g.name=`${mm>0?'Sammellinse':'Zerstreuungslinse'} ${mm} mm`;g.position.copy(home);
+  const g=new THREE.Group();lenses.push(g);g.name=`${mm>0?'Sammellinse':'Zerstreuungslinse'} ${mm} mm`;g.position.copy(home);
   const glass=flatLens(mm);g.add(glass);glass.userData.laserIgnore=true;
   // Die ideale optische Mittelebene ist nur für die Laserberechnung zuständig.
   // Beim Anvisieren kann sie die sichtbare Linse nicht verdecken.
   const optical=new THREE.Mesh(new THREE.PlaneGeometry(.410,.116),new THREE.MeshBasicMaterial({side:THREE.DoubleSide,colorWrite:false,depthWrite:false}));optical.rotation.y=Math.PI/2;optical.position.y=.06;
   optical.userData.noCollider=true;optical.userData.laserLens={mm,f:mm*SCALE/1000,center:()=>optical.getWorldPosition(V()),axis:()=>X.clone().applyQuaternion(g.getWorldQuaternion(new THREE.Quaternion()))};g.add(optical);
-  engine.register(g,{draggable:true,rotatable:true,rotationStep:5,rotationKeys:['Q','E'],level5Lens:true,compoundCollider:true,lift:.08,hoverHint:`${g.name} · aufnehmen / Q/E drehen`});
+  engine.register(g,{draggable:true,rotatable:true,rotationStep:5,rotationKeys:['Q','E'],level5Lens:true,compoundCollider:true,lift:.08,hoverHint:`${g.name} · aufnehmen / Q/E drehen`,
+   onHeldPlace(){
+    // Nur die bestehende Messmarkierung erleichtert die exakte Ablage.
+    // Keine Halterung: ausserhalb kann jede Linse frei abgelegt werden;
+    // keine automatische Drehung, kein Überlagern einer anderen Linse.
+    if(!mountAim(engine,p,.235)||lenses.some(o=>o!==g&&Math.hypot(o.position.x-lx,o.position.z-z)<.41&&Math.abs(o.position.y-.8)<.18))return;
+    g.position.set(lx,.8,z);g.updateMatrixWorld(true);return true;
+   }});
  });
  return {near:V(x,.8,z),areas:[V(x,.8,z),V(-2.55,.8,z)],update(){
   // Die Aufgabe misst weiterhin eine einzelne passende Sammellinse an
@@ -183,69 +201,108 @@ function buildAngleStation(engine,world){
  return {near:V(cx,.8,4.02),update(){const hit=source.result?.hit?.object===detector.face&&source.result.reflections===1&&angle===target;detector.set(hit);if(hit&&!solved){solved=true;engine.audio.play('confirm');}out.set(solved?`${target}°`:'––°',solved);},get solved(){return solved;},code:digits(target),laser:laser.g};
 }
 
-// Rot bleibt unverändert. Grün und Blau haben vier eigenständige
-// nicht-rechtwinklige, teilweise rückläufige Strahlwege mit drei/vier Spiegeln.
+// Undurchsichtige, niedrige Trennwände: genau so hoch wie die Spiegel.
+// Die Öffnung liegt beim jeweiligen physikalischen Umlenkpunkt.
+const WALL_HEIGHT=.30,WALL_THICKNESS=.065,TABLE_EDGE=1.10;
+function wall(x,a,b){return {x,z:(a+b)/2,w:WALL_THICKNESS,d:Math.abs(b-a)};}
 export const ROUTES=Object.freeze([
- {color:0xff0000,label:'Rot',center:-3.8,points:[[-1.58,-.62],[-.83,-.62],[-.83,.62],[1.48,.62]],blockers:[[.0,.02],[.22,-.62]]},
+ {color:0xff0000,label:'Rot',center:-3.8,points:[[-1.58,-.62],[-.83,-.62],[-.83,.62],[1.48,.62]],walls:[wall(.21,-TABLE_EDGE,.31)]},
  {color:0x00ff00,label:'Grün',center:0},
  {color:0x0000ff,label:'Blau',center:3.8}
 ]);
-const DIAGONAL_ROUTES=[
- [
-  [[-1.58,-.68],[-.98,.45],[-.08,-.59],[.72,.64],[1.48,-.27]],
-  [[-1.58,-.65],[-.60,-.37],[-.98,.69],[.65,.43],[1.48,-.52]],
-  [[-1.55,.65],[-1.04,-.50],[-.15,.68],[.64,-.32],[1.48,.43]],
-  [[-1.58,.50],[-.77,.65],[-.16,-.67],[.60,.42],[1.48,-.48]]
- ],
- [
-  [[-1.58,-.72],[-1.12,.62],[-.45,-.62],[.29,.57],[.86,-.61],[1.49,.53]],
-  [[-1.58,-.69],[-.70,-.43],[-1.04,.66],[.43,.39],[.12,-.67],[1.48,-.28]],
-  [[-1.58,.61],[-1.03,-.58],[-.29,.69],[.27,-.59],[.88,.50],[1.50,-.44]],
-  [[-1.58,.62],[-.57,.40],[-.99,-.68],[.38,-.42],[.18,.68],[1.49,.26]]
- ]
-];
 function distanceSegment(p,a,b){const dx=b[0]-a[0],dz=b[1]-a[1],t=Math.max(0,Math.min(1,((p[0]-a[0])*dx+(p[1]-a[1])*dz)/(dx*dx+dz*dz)));return Math.hypot(p[0]-a[0]-t*dx,p[1]-a[1]-t*dz);}
-function mazePockets(points){
+function distanceWall(p,w){return Math.hypot(Math.max(0,Math.abs(p[0]-w.x)-w.w/2),Math.max(0,Math.abs(p[1]-w.z)-w.d/2));}
+function crossesWall(a,b,w,margin=0){
+ let lo=0,hi=1;
+ for(const [i,center,half] of [[0,w.x,w.w/2+margin],[1,w.z,w.d/2+margin]]){
+  const d=b[i]-a[i],v=a[i]-center;
+  if(Math.abs(d)<1e-9){if(Math.abs(v)>half)return false;continue;}
+  let l=(-half-v)/d,h=(half-v)/d;if(l>h)[l,h]=[h,l];
+  lo=Math.max(lo,l);hi=Math.min(hi,h);if(lo>hi)return false;
+ }
+ return true;
+}
+function mazePockets(points,walls){
  const clear=p=>Math.min(...points.slice(1).map((b,i)=>distanceSegment(p,points[i],b)));
  const pool=[];
- for(let x=-154;x<=154;x+=14)for(let z=-85;z<=85;z+=14){
-  const p=[x/100,z/100];if(clear(p)>.36&&!(Math.abs(p[0])<.55&&p[1]>.72)&&[points[0],points.at(-1)].every(q=>Math.hypot(p[0]-q[0],p[1]-q[1])>.42))pool.push(p);
+ for(let x=-158;x<=158;x+=12)for(let z=-88;z<=88;z+=12){
+  const p=[x/100,z/100];
+  if(clear(p)>.25&&walls.every(w=>distanceWall(p,w)>.19)
+     &&points.every(q=>Math.hypot(p[0]-q[0],p[1]-q[1])>.40)
+     &&!(Math.abs(p[0])<.55&&p[1]>.72))pool.push(p);
  }
- // Feste Hindernisse bevorzugt zwischen Quelle und Ziel, aber nie auf
- // einem der erforderlichen Sollstrahlen. Freie zusätzliche Spiegelplätze.
- pool.sort((a,b)=>distanceSegment(a,points[0],points.at(-1))-distanceSegment(b,points[0],points.at(-1))||clear(b)-clear(a));
+ // Freie Abstell-/Alternativplätze für die zusätzlich vorhandenen Spiegel.
+ pool.sort((a,b)=>clear(b)-clear(a));
  const chosen=[];
- for(const p of pool){if(chosen.every(q=>Math.hypot(p[0]-q[0],p[1]-q[1])>.43))chosen.push(p);if(chosen.length===8)break;}
+ for(const p of pool){if(chosen.every(q=>Math.hypot(p[0]-q[0],p[1]-q[1])>.40))chosen.push(p);if(chosen.length===5)break;}
  return chosen;
 }
 export function routeVariant(index,variant){
  if(index===0)return ROUTES[0];
- const base=ROUTES[index],points=DIAGONAL_ROUTES[index-1][((variant%4)+4)%4].map(p=>[...p]);
- const pockets=mazePockets(points);
- return {...base,points,blockers:pockets.slice(0,3),alternatives:pockets.slice(3)};
+ const base=ROUTES[index],v=((variant%4)+4)%4,sign=v%2===0?1:-1;
+ const xs=index===1?(v<2?[-1.04,0,1.04]:[-1.13,-.09,.93]):(v<2?[-1.10,-.38,.38,1.10]:[-1.16,-.44,.32,1.05]);
+ const points=[[-1.58,-sign*.46],...xs.map((x,i)=>[x,sign*(i%2===0?1:-1)*(.63+(v>=2&&i%2===0?.06:0))]),[1.49,sign*(xs.length%2===0?1:-1)*.43]];
+ // Vor jedem Richtungswechsel versperrt eine Wand die gerade Abkürzung.
+ // Freie Öffnungen wechseln zwischen Vorder- und Rückseite des Tisches.
+ const walls=points.slice(1,-1).map(([x,d])=>d>0?wall(x,-TABLE_EDGE,d-.30):wall(x,d+.30,TABLE_EDGE));
+ return {...base,points,walls,alternatives:mazePockets(points,walls)};
 }
 export function extraSlots(route){return route.alternatives||[];}
 export function mirrorYaw(a,b,c){const d=b.clone().sub(a).normalize(),out=c.clone().sub(b).normalize(),n=d.clone().sub(out).normalize();return Math.atan2(n.x,n.z);}
-// Nur der tatsächlich berechnete Strahl zählt: korrekter Sensor und
-// exakt die geforderte Anzahl verschiedener physischer Spiegel.
-// Die Spiegelplätze sind Hilfen und keine versteckten Lösungskriterien.
-export function channelSolved(result,receiver,required){
- return !!result&&result.hit?.object===receiver&&result.reflections===required&&
-  result.mirrorSurfaces.length===required&&new Set(result.mirrorSurfaces).size===required;
+function wallMesh(engine,route,z,w){
+ const m=box(w.w,WALL_HEIGHT,w.d,M(0x45545d,{roughness:.95}),route.center+w.x,.8+WALL_HEIGHT/2,z+w.z);
+ m.name='Lichtundurchlässige Trennwand';fixed(engine,m);return m;
+}
+function routeGeometricallyClear(route){
+ const points=route.points;
+ return points.slice(1).every((b,i)=>route.walls.every(w=>!crossesWall(points[i],b,w,.011)))
+  &&route.walls.some(w=>crossesWall(points[0],points.at(-1),w))
+  &&(route.label==='Rot'||extraSlots(route).length>=2);
+}
+// Ein Kandidat wird mit den EXAKTEN sichtbaren Meshes (inklusive Rahmen,
+// Lasergehäuse, Sensor, Trennwände) und derselben 3D-Strahlverfolgung geprüft.
+// Die temporären Objekte verbleiben nicht im Spiel.
+function validateRouteInScene(engine,world,route,z){
+ if(!routeGeometricallyClear(route))return false;
+ const root=new THREE.Group();engine.scene.add(root);
+ const temp={add(o){root.add(o);},register(o){root.add(o);},level5MirrorEnv:engine.level5MirrorEnv};
+ try{
+  const pts=route.points.map(([x,d])=>V(route.center+x,BEAM_Y,z+d));
+  route.walls.forEach(w=>wallMesh(temp,route,z,w));
+  for(let i=1;i<pts.length-1;i++)mirror(temp,V(pts[i].x,.8,pts[i].z),mirrorYaw(pts[i-1],pts[i],pts[i+1]));
+  const emitterDir=pts[1].clone().sub(pts[0]).normalize(),end=pts.at(-1);
+  const laser=emitter(temp,pts[0],emitterDir,route.color);
+  const detector=sensor(temp,end,pts.at(-2).clone().sub(end).normalize(),route.color,.15);
+  return world.probe(()=>laser.emit(),detector.face);
+ }finally{
+  engine.scene.remove(root);const materials=new Set(),geometries=new Set();
+  root.traverse(o=>{if(o.geometry)geometries.add(o.geometry);if(o.material)materials.add(o.material);});
+  geometries.forEach(g=>g.dispose());materials.forEach(m=>m.dispose());
+ }
+}
+function chooseVerifiedRoute(engine,world,index,z){
+ const first=random(4);
+ for(let i=0;i<(index===0?1:4);i++){const route=routeVariant(index,first+i);if(validateRouteInScene(engine,world,route,z))return route;}
+ // Robuste Reserve: der bekannte, freie rote 90°-Weg mit einer Trennwand,
+ // in derselben Tischzone und Farbe. Nur bei nicht validierbaren Varianten.
+ const base=ROUTES[index],fallback={...ROUTES[0],...base,points:ROUTES[0].points,walls:ROUTES[0].walls};
+ fallback.alternatives=mazePockets(fallback.points,fallback.walls);
+ if(validateRouteInScene(engine,world,fallback,z))return fallback;
+ throw new Error('Kein freier Laserweg für '+base.label);
 }
 function buildMultiStation(engine,world){
- const z=.15,slots=[],channels=[],crateCandidates=[],extras=[],routes=[ROUTES[0],routeVariant(1,random(4)),routeVariant(2,random(4))];const code=digits(10+random(90));
+ const z=.15,slots=[],channels=[],crateCandidates=[],extras=[],routes=[0,1,2].map(i=>chooseVerifiedRoute(engine,world,i,z));const code=digits(10+random(90));
  for(const route of routes){table(engine,route.center,z,3.8,2.25);const pts=route.points.map(([x,d])=>V(route.center+x,BEAM_Y,z+d));
   for(let i=1;i<pts.length-1;i++)slots.push({id:slots.length,p:V(pts[i].x,.8,pts[i].z),yaw:mirrorYaw(pts[i-1],pts[i],pts[i+1]),route:route.label,occupant:null});
-  for(const [x,d] of route.blockers)fixed(engine,box(.25,.36,.25,M(0x52616a),route.center+x,.98,z+d));
+  for(const w of route.walls)wallMesh(engine,route,z,w);
   const start=pts[0],end=pts.at(-1),d=pts[1].clone().sub(start).normalize(),incoming=end.clone().sub(pts.at(-2)).normalize();
-  const las=emitter(engine,start,d,route.color,{hover:`${route.label}-Laser · Rechtsklick: ein/aus`}),det=sensor(engine,end,incoming.clone().negate(),route.color,.09),source=world.addSource(route.color,()=>las.emit(),()=>las.on);
-  channels.push({source,det,required:pts.length-2});
+  const las=emitter(engine,start,d,route.color,{hover:`${route.label}-Laser · Rechtsklick: ein/aus`}),det=sensor(engine,end,incoming.clone().negate(),route.color,.15),source=world.addSource(route.color,()=>las.emit(),()=>las.on);
+  channels.push({det,color:route.color});
   engine.add(flatPlate(`${route.label}-Laser`,.42,.12,start.x,start.z-.31),{solid:false});
   engine.add(flatPlate(`${route.label}-Sensor`,.48,.12,end.x,end.z+(end.z>z?.31:-.31)),{solid:false});
-  for(let i=1;i<pts.length;i++){const a=pts[i-1],b=pts[i];if(a.distanceTo(b)>.90){const p=a.clone().lerp(b,.5);const safe=route.label==='Rot'||[...route.blockers,...extraSlots(route)].every(([xx,zz])=>Math.hypot(p.x-route.center-xx,p.z-z-zz)>.36);if(safe)crateCandidates.push(p);}}
+  for(let i=1;i<pts.length;i++){const a=pts[i-1],b=pts[i];if(a.distanceTo(b)>.90){const p=a.clone().lerp(b,.5);const local=[p.x-route.center,p.z-z],safe=route.walls.every(w=>distanceWall(local,w)>.23)&&extraSlots(route).every(q=>Math.hypot(local[0]-q[0],local[1]-q[1])>.36);if(safe)crateCandidates.push(p);}}
  }
- for(const route of routes.slice(1))for(const [x,d] of extraSlots(route))extras.push({id:9+extras.length,p:V(route.center+x,.8,z+d),yaw:0,occupant:null});
+ for(const route of routes.slice(1))for(const [x,d] of extraSlots(route))extras.push({id:slots.length+extras.length,p:V(route.center+x,.8,z+d),yaw:0,occupant:null});
  const missing=random(slots.length);
  const findSlot=()=>[...slots,...extras].find(s=>!s.occupant&&mountAim(engine,s.p,.21));
  for(const s of [...slots,...extras])ring(engine,s.p,.18);
@@ -271,7 +328,7 @@ function buildMultiStation(engine,world){
  // Zwei getrennte, tragbare Kisten auf zufällig gewählten Sollsegmenten.
  const first=random(crateCandidates.length),a=crateCandidates.splice(first,1)[0];const candidates=crateCandidates.filter(p=>p.distanceTo(a)>.55);const b=choose(candidates);for(const p of [a,b]){const g=new THREE.Group();g.name='Transportkiste';g.position.set(p.x,.8,p.z);const wood=M(0x9b7853,{roughness:.9});g.add(box(.30,.30,.30,wood,0,.15,0));for(const dx of [-.105,.105])g.add(box(.045,.025,.305,M(0x76583d),dx,.312,0));engine.register(g,{draggable:true,rotatable:false,compoundCollider:true,hoverHint:'Transportkiste wegräumen'});}
  const out=display(engine,0,z+1.0,.75,'C');out.set('0 / 3');let solved=false;
- return {near:V(0,.8,z),areas:routes.map(r=>V(r.center,.8,z)),update(){let count=0;for(const c of channels){const hit=channelSolved(c.source.result,c.det.face,c.required);c.det.set(hit);if(hit)count++;}if(count===3&&!solved){solved=true;engine.audio.play('confirm');}out.set(solved?code:`${count} / 3`,solved);},get solved(){return solved;},code,spare};
+ return {near:V(0,.8,z),areas:routes.map(r=>V(r.center,.8,z)),update(){let count=0;for(const c of channels){const hit=world.receives(c.det.face,c.color);c.det.set(hit);if(hit)count++;}if(count===3&&!solved){solved=true;engine.audio.play('confirm');}out.set(solved?code:`${count} / 3`,solved);},get solved(){return solved;},code,spare};
 }
 
 // Freies Demonstrationsexperiment (kein Türcode, keine zusätzliche Aufgabe).
@@ -447,7 +504,7 @@ export function buildLevel(engine){
  const media={powerOff(){videos.forEach(v=>v.powerOff());},dispose(){videos.forEach(v=>v.dispose());if(engine.wallMedia===media)engine.wallMedia=null;}};engine.wallMedia=media;
  // Direkte Q/E-Steuerung beim Anvisieren, auch ohne vorherigen Auswahlklick.
  const key=e=>{if(!['KeyQ','KeyE'].includes(e.code)||e.repeat||engine.state!=='playing'||!engine.locked||engine.dialogOpen||engine.held)return;const obj=engine.pick(),o=engine.objects.get(obj);if(o?.onTurnCommand||o?.level5Lens){e.preventDefault();e.stopImmediatePropagation();engine.rotate(obj,e.code==='KeyQ'?'Q':'E');}};window.addEventListener('keydown',key,true);
- const tasks=['Lege eine Sammellinse auf die Messmarkierung und schalte den Mehrfachlaser ein. Finde die Linse, bei der alle fünf Strahlen auf dem Schirm zusammentreffen.','Schalte den Winkellaser ein. Verstelle ihn mit Q/E in 5°-Schritten, bis der reflektierte Strahl den Sensor trifft.','Schalte die drei Farblaser ein. Räume die Kisten weg, versetze die beweglichen Spiegel und richte 2 rote, 3 grüne und 4 blaue Reflexionen mit Q/E auf die Sensoren aus.','Experimentiere mit Lichtbrechung und Totalreflexion: Schalte die Laser ein, ändere den Einfallswinkel mit Q/E und beurteile die Aussagen beim Fragezeichen.'];let time=0,lastTask=-1;const experiments=[...stations,water];
+ const tasks=['Lege eine Sammellinse flach auf die Messmarkierung. Richte sie mit Q/E aus und schalte den Mehrfachlaser ein. Finde die Brennweite, bei der alle fünf Strahlen auf dem Schirm zusammentreffen.','Schalte den Winkellaser ein. Verstelle ihn mit Q/E in 5°-Schritten, bis der reflektierte Strahl den Sensor trifft.','Schalte die drei Farblaser ein. Räume die Kisten weg und leite die Strahlen mit den Spiegeln um die Trennwände zu den gleichfarbigen Sensoren. Drehe Spiegel mit Q/E.','Experimentiere mit Lichtbrechung und Totalreflexion: Schalte die Laser ein, ändere den Einfallswinkel mit Q/E und beurteile die Aussagen beim Fragezeichen.'];let time=0,lastTask=-1;const experiments=[...stations,water];
  engine.setUpdate(dt=>{time+=dt;world.update(time);experiments.forEach(s=>s.update());uv.update();const cam=engine.camera.position;let nearest=-1,best=3.1;for(let i=0;i<experiments.length;i++){const d=Math.min(...(experiments[i].areas||[experiments[i].near]).map(p=>Math.hypot(cam.x-p.x,cam.z-p.z)));if(d<best){best=d;nearest=i;}}if(nearest!==lastTask){lastTask=nearest;engine.setTask(nearest<0?null:'lab',nearest<0?'':tasks[nearest]);}});
  engine.setCleanup(()=>{window.removeEventListener('keydown',key,true);media.dispose();uv.dispose();world.dispose();roomLight.dispose();engine.level5MirrorEnv?.dispose();delete engine.level5MirrorEnv;});
 }
