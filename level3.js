@@ -471,9 +471,35 @@ function installResearchPuzzle(engine,earthMap,moonBoardTexture){
  return {update,calendarDone:()=>calendarDone,verify(value){return calendarDone&&verifyStationCode(digits,done,value);}};
 }
 
-// FINSTERNIS-LABORSTATION: eigene Lichtquelle, ebene Mondbahn und
-// exakt konstruierte innere/äussere gemeinsame Kugeltangenten.
-export const ECLIPSE_TABLE=Object.freeze({sunRadius:.14,earthRadius:.12,moonRadius:.04,orbit:.25,distance:1.05,height:1.14,halfSweep:1.30,duration:24});
+// FINSTERNIS-LABORSTATION: ein gemeinsamer astronomischer Zeitmassstab.
+// Erde und Mond (Radien, Entfernung und Bewegung) sind im gleichen Massstab.
+// Die Sonne steht rechnerisch in ihrer wahren skalierten Entfernung; die
+// sichtbare Tischsonne ist lediglich ein Symbol fuer die entfernte Lichtquelle.
+const ECLIPSE_SCALE=.0087/6371; // Modellmeter pro km
+const ECLIPSE_AU=149597870.7;
+export const ECLIPSE_TABLE=Object.freeze({
+ sunRadius:695700*ECLIPSE_SCALE,sunMarkerRadius:.14,
+ earthRadius:6371*ECLIPSE_SCALE,moonRadius:1737.4*ECLIPSE_SCALE,
+ orbit:384400*ECLIPSE_SCALE,moonEccentricity:.0549,
+ distance:ECLIPSE_AU*ECLIPSE_SCALE,height:1.14,
+ inclination:5.145*RAD,year:365.25636,earthSpin:86164.09054/86400,
+ moonMonth:27.3217,simulationHours:5.5,duration:24
+});
+// Kreisbahn der Erde und Keplerellipse des Mondes, mit einer idealisierten
+// Finsternis am mittleren Zeitpunkt (Mond am Knoten und nahe Perigaeum).
+// Alle Winkel sind siderisch und stammen aus derselben simulierten Zeit.
+function eclipseTablePose(P,t,mode,origin){
+ const days=t/86400,a=TAU*days/P.year,mean=TAU*days/P.moonMonth;
+ let eccentric=mean;
+ for(let i=0;i<6;i++)eccentric-=(eccentric-P.moonEccentricity*Math.sin(eccentric)-mean)/(1-P.moonEccentricity*Math.cos(eccentric));
+ const lunarX=P.orbit*(Math.cos(eccentric)-P.moonEccentricity);
+ const lunarZ=-P.orbit*Math.sqrt(1-P.moonEccentricity**2)*Math.sin(eccentric);
+ const sign=mode==='solar'?-1:1;
+ // cos(a)-1 stabil berechnen: lokale Koordinaten nahe der Erdbahn.
+ const earth=origin.clone().add(V(-2*P.distance*Math.sin(a/2)**2,0,-P.distance*Math.sin(a)));
+ const moon=earth.clone().add(V(sign*lunarX,-sign*lunarZ*Math.sin(P.inclination),sign*lunarZ*Math.cos(P.inclination)));
+ return {earth,moon,earthSpin:TAU*days/P.earthSpin,moonSpin:mean+(mode==='solar'?PI:0)-PI/2};
+}
 // Gemeinsame Kugeltangenten. Bei perspektivischer Ansicht wird zusätzlich
 // die Tangentialebene durch das Kameraauge bestimmt. Alle Koordinaten lokal.
 export function tangentRay(sun,rs,blocker,rb,transverse,side,inner=false,cameraPos=null){
@@ -514,37 +540,63 @@ function eclipseTableButton(engine,root,x,label,action){
 }
 function installEclipseStation(engine,maps){
  const P=ECLIPSE_TABLE, yaw=PI/2, x=-4.65,z=-2.72;
- // Dauer und Bogen des bisherigen Durchlaufs bleiben gleich. Die Erde
- // rotiert zehnmal schneller als der Mond (positive Y-Drehrichtung).
- const moonOrbitSpeed=2*P.halfSweep/P.duration;
- const earthRotationSpeed=10*moonOrbitSpeed;
+ // 24 reale Sekunden entsprechen exakt 5,5 simulierten Stunden.
+ const halfTime=P.simulationHours*3600/2,rate=2*halfTime/P.duration;
  table(engine,x,z,yaw); // freier Abschnitt der Westwand
  const root=orientGroup(V(x,0,z),yaw);engine.add(root,{solid:false});
- const S=V(-.83,P.height,0),E=V(S.x+P.distance,P.height,0),Q=V();
- const worldSun=worldAt(root,S.x,S.y,S.z),worldEarth=worldAt(root,E.x,E.y,E.z),worldMoon=V();
+ const marker=V(-.83,P.height,0),origin=V(.15,P.height,0);
+ const S=origin.clone().add(V(-P.distance,0,0)),E=origin.clone(),Q=V();
+ const worldSun=worldAt(root,S.x,S.y,S.z),worldEarth=V(),worldMoon=V();
  const frame=M(0x34424a,{metalness:.45}),bronze=M(0x70624a,{metalness:.35});
- function stand(at,r){root.add(box(.23,.035,.23,frame,at.x,.8175,at.z));const rod=cylinder(.016,at.y-r-.835,bronze);rod.position.set(at.x,(at.y-r+.835)/2,at.z);rod.castShadow=false;root.add(rod);}
- stand(S,P.sunRadius);stand(E,P.earthRadius);
- const {sun:smallSun,halo:smallHalo}=createSun(P.sunRadius);smallSun.position.copy(S);root.add(smallSun);
- const lamp=new THREE.PointLight(0xffffff,1.5,1.65,1);lamp.position.copy(S);lamp.castShadow=true;lamp.shadow.mapSize.set(2048,2048);lamp.shadow.camera.near=.025;lamp.shadow.camera.far=1.65;lamp.shadow.camera.updateProjectionMatrix();lamp.shadow.bias=-.00008;root.add(lamp);
+ function stand(at,r,width=.23,rodRadius=.016){
+  const support=new THREE.Group();support.position.set(at.x,0,at.z);
+  support.add(box(width,.035,width,frame,0,.8175,0));
+  const rod=cylinder(rodRadius,at.y-r-.835,bronze);
+  rod.position.y=(at.y-r+.835)/2;rod.castShadow=false;support.add(rod);
+  root.add(support);return support;
+ }
+ stand(marker,P.sunMarkerRadius);const earthStand=stand(E,P.earthRadius,.038,.003);
+ const {sun:smallSun,halo:smallHalo}=createSun(P.sunMarkerRadius);smallSun.position.copy(marker);root.add(smallSun);
+ const lamp=new THREE.PointLight(0xffffff,1.5,1.65,1);lamp.position.copy(marker);lamp.castShadow=false;lamp.shadow.mapSize.set(2048,2048);lamp.shadow.camera.near=.025;lamp.shadow.camera.far=1.65;lamp.shadow.camera.updateProjectionMatrix();lamp.shadow.bias=-.00008;root.add(lamp);
  const smallEarth=new THREE.Group(),tilt=new THREE.Group(),spin=new THREE.Group();smallEarth.position.copy(E);smallEarth.add(tilt);tilt.rotation.z=-MODEL.tilt;tilt.add(spin);root.add(smallEarth);
  const em=astronomyMaterial(maps.earth,{sun:worldSun,blocker:worldMoon,sunRadius:P.sunRadius,blockerRadius:P.moonRadius,finite:true,earth:true});
  const earthBall=sphere(P.earthRadius,em);earthBall.castShadow=earthBall.receiveShadow=true;spin.add(earthBall);
  const cm=astronomyMaterial(null,{sun:worldSun,blocker:worldMoon,sunRadius:P.sunRadius,blockerRadius:P.moonRadius,finite:true,earth:true,alphaMap:maps.clouds,transparent:true,opacity:.25});
- const cloudBall=sphere(P.earthRadius+.0015,cm);cloudBall.castShadow=false;cloudBall.receiveShadow=true;tilt.add(cloudBall);
- tilt.add(line([V(0,-.16,0),V(0,.16,0)],0x72c7c6,.9));
+ const cloudBall=sphere(P.earthRadius+.000055,cm);cloudBall.castShadow=false;cloudBall.receiveShadow=true;tilt.add(cloudBall);
+ tilt.add(line([V(0,-P.earthRadius*1.35,0),V(0,P.earthRadius*1.35,0)],0x72c7c6,.9));
  const smallMoon=new THREE.Group();root.add(smallMoon);
- const mm=astronomyMaterial(maps.moon,{sun:worldSun,blocker:worldEarth,sunRadius:P.sunRadius,blockerRadius:P.earthRadius,finite:true,bumpMap:maps.bump,bumpScale:.001});
+ const mm=astronomyMaterial(maps.moon,{sun:worldSun,blocker:worldEarth,sunRadius:P.sunRadius,blockerRadius:P.earthRadius,finite:true,bumpMap:maps.bump,bumpScale:.000025});
  mm.emissive.setHex(0x8b2500);
  const moonBall=moonSphere(P.moonRadius,mm);moonBall.castShadow=moonBall.receiveShadow=true;smallMoon.add(moonBall);
- const orbit=line(Array.from({length:129},(_,i)=>V(E.x+P.orbit*Math.cos(i*TAU/128),P.height,E.z-P.orbit*Math.sin(i*TAU/128))),0x779ca7,.28);orbit.raycast=()=>{};root.add(orbit);
+ // Kurzer, massstaeblicher Abschnitt der Erdbahn auf der Tischplatte.
+ const earthArc=line(Array.from({length:97},(_,i)=>{
+  const a=TAU*((2*i/96-1)*halfTime/86400)/P.year;
+  return V(origin.x-2*P.distance*Math.sin(a/2)**2,.802,origin.z-P.distance*Math.sin(a));
+ }),0x72c7c6,.85);earthArc.raycast=()=>{};root.add(earthArc);
+ // Ausschnitt der mitgefuehrten Mondbahn; alles ausserhalb des Tisches wird
+ // ausgeblendet. Der elliptische Bahnabschnitt bewegt sich mit der Erde.
+ const orbitGeometry=new THREE.BufferGeometry();
+ orbitGeometry.setAttribute('position',new THREE.BufferAttribute(new Float32Array(128*6),3));
+ const orbit=new THREE.LineSegments(orbitGeometry,new THREE.LineBasicMaterial({color:0x779ca7,transparent:true,opacity:.4}));
+ orbit.raycast=()=>{};orbit.frustumCulled=false;root.add(orbit);
+ const moonTilt=new THREE.Quaternion().setFromAxisAngle(V(1,0,0),P.inclination);
+ const moonRotation=new THREE.Quaternion();
+ // Numerisch stabile Winkel zwischen fast parallelen Strahlen (nur Tisch).
+ for(const material of [em,cm,mm]){
+  const compile=material.onBeforeCompile;
+  material.onBeforeCompile=function(shader,...args){
+   compile.call(this,shader,...args);
+   shader.fragmentShader=shader.fragmentShader.replace('acos(clamp(dot(a,b)/(da*db),-1.0,1.0))','atan(length(cross(a/da,b/db)),dot(a/da,b/db))');
+  };
+  material.customProgramCacheKey=()=> 'astro-eclipse-table-finite-precise';
+ }
  const rays=new THREE.Group();root.add(rays);
  const raySpecs=[];
  for(const inner of [false,true])for(const side of [-1,1]){
   const l=line([V(),V(),V()],inner?0xe9b66c:0x72dcd6,.92);l.frustumCulled=false;l.raycast=()=>{};rays.add(l);raySpecs.push({l,inner,side});
  }
- let mode='solar',angle=PI,running=false,elapsed=0,on=true,bright=true,spinAngle=0,lastStatus='';
- const title=attachText(root,textPanel(2.04,.18,'FINSTERNIS-LABORSTATION'),0,1.61,-.39);
+ let mode='solar',running=false,elapsed=0,started=false,on=true,bright=true,lastStatus='',lastPose='';
+ const title=attachText(root,multiPanel(2.04,.18,['FINSTERNIS · 24 s = 5,5 h','Sonne symbolisch · Erde und Mond massstäblich']),0,1.61,-.39);
  attachText(root,textPanel(1.96,.11,'TÜRKIS: KERNSCHATTEN   ·   BERNSTEIN: HALBSCHATTEN'),0,1.19,-.40);
  // Vier flache Bedienelemente an der Vorderkante (1,80 m Interaktionsreichweite).
  eclipseTableButton(engine,root,-.83,'Sonne schalten',()=>{
@@ -554,10 +606,34 @@ function installEclipseStation(engine,maps){
  const solarBtn=eclipseTableButton(engine,root,-.40,'Sonnenfinsternis',()=>choose('solar'));
  const lunarBtn=eclipseTableButton(engine,root,.08,'Mondfinsternis',()=>choose('lunar'));
  const runBtn=eclipseTableButton(engine,root,.69,'Durchlauf starten',()=>{
-  if(running){running=false;}else{if(elapsed<=0||elapsed>=P.duration){elapsed=0;angle=centerAngle()-P.halfSweep;}running=true;}sync();
+  if(running){running=false;}else{if(!started||elapsed>=P.duration){elapsed=0;started=true;}running=true;}sync();
  });
- function centerAngle(){return mode==='solar'?PI:0;}
- function choose(kind){mode=kind;running=false;elapsed=0;angle=centerAngle();sync();}
+ function choose(kind){mode=kind;running=false;elapsed=0;started=false;sync();}
+ // Segment auf den experimentellen Tischbereich beschraenken (X/Z).
+ function clipSegment(from,to){
+  const delta=to.clone().sub(from);let lo=0,hi=1;
+  for(const [axis,min,max] of [['x',-1.04,1.04],['z',-.42,.42]]){
+   const d=delta[axis],v=from[axis];
+   if(Math.abs(d)<1e-10){if(v<min||v>max)return null;continue;}
+   const a=(min-v)/d,b=(max-v)/d;
+   lo=Math.max(lo,Math.min(a,b));hi=Math.min(hi,Math.max(a,b));
+   if(lo>hi)return null;
+  }
+  return [from.clone().addScaledVector(delta,lo),from.clone().addScaledVector(delta,hi)];
+ }
+ function drawMoonOrbit(){
+  const sign=mode==='solar'?-1:1,attrs=orbitGeometry.attributes.position;
+  let n=0;
+  const point=u=>{
+   const z=-sign*P.orbit*Math.sqrt(1-P.moonEccentricity**2)*Math.sin(u);
+   return E.clone().add(V(sign*P.orbit*(Math.cos(u)-P.moonEccentricity),-z*Math.sin(P.inclination),z*Math.cos(P.inclination)));
+  };
+  for(let i=0;i<128;i++){
+   const segment=clipSegment(point(i*TAU/128),point((i+1)*TAU/128));
+   if(segment)for(const p of segment)attrs.setXYZ(n++,p.x,p.y,p.z);
+  }
+  orbitGeometry.setDrawRange(0,n);attrs.needsUpdate=true;
+ }
  function drawRays(){
   const B=mode==='solar'?Q:E,rb=mode==='solar'?P.moonRadius:P.earthRadius;
   const forward=B.clone().sub(S).normalize();
@@ -570,22 +646,30 @@ function installEclipseStation(engine,maps){
   transverse.normalize();
   for(const {l,inner,side} of raySpecs){
    const t=tangentRay(S,P.sunRadius,B,rb,transverse,side,inner,cameraPos);if(!t){l.visible=false;continue;}l.visible=true;
-   // Bis hinter den Empfänger, jedoch nicht über den Tisch hinaus. Der Kernschatten
-   // endet an der Spitze; darüber hinaus würde der Antumbra beginnen.
+   // Die reale (ferne) Sonne liegt ausserhalb des Tisches: einfallende
+   // Strahlen am Rand des Tischbereichs abschneiden, Schatten bis zur Spitze.
    let length=.68;
    if(!inner&&P.sunRadius>rb){const apex=S.clone().addScaledVector(forward,S.distanceTo(B)*P.sunRadius/(P.sunRadius-rb));length=Math.min(length,apex.distanceTo(t.touch));}
-   for(const [axis,lo,hi] of [['x',-1.04,1.04],['z',-.42,.42]]){
-    const d=t.direction[axis];if(Math.abs(d)>1e-7)length=Math.min(length,Math.max(0,((d>0?hi:lo)-t.touch[axis])/d));
-   }
    const end=t.touch.clone().addScaledVector(t.direction,Math.max(0,length));
-   const a=l.geometry.attributes.position;a.setXYZ(0,t.from.x,t.from.y,t.from.z);a.setXYZ(1,t.touch.x,t.touch.y,t.touch.z);a.setXYZ(2,end.x,end.y,end.z);a.needsUpdate=true;
+   const segment=clipSegment(t.from,end);
+   if(!segment){l.visible=false;continue;}
+   const a=l.geometry.attributes.position;a.setXYZ(0,segment[0].x,segment[0].y,segment[0].z);a.setXYZ(1,segment[1].x,segment[1].y,segment[1].z);a.setXYZ(2,segment[1].x,segment[1].y,segment[1].z);a.needsUpdate=true;
   }
  }
  function sync(){
-  // +Y ist Norden: positive Winkel drehen +X nach -Z (gegen Uhrzeigersinn).
-  Q.set(E.x+P.orbit*Math.cos(angle),P.height,E.z-P.orbit*Math.sin(angle));smallMoon.position.copy(Q);
-  worldMoon.copy(worldAt(root,Q.x,Q.y,Q.z));smallMoon.lookAt(worldEarth);
-  spin.rotation.y=spinAngle;cloudBall.rotation.y=spinAngle*1.025;
+  const t=started?elapsed*rate-halfTime:0,poseKey=mode+'|'+t;
+  if(poseKey!==lastPose){
+   lastPose=poseKey;const pose=eclipseTablePose(P,t,mode,origin);
+   E.copy(pose.earth);Q.copy(pose.moon);
+  smallEarth.position.copy(E);earthStand.position.set(E.x,0,E.z);
+  smallMoon.position.copy(Q);
+  worldEarth.copy(worldAt(root,E.x,E.y,E.z));worldMoon.copy(worldAt(root,Q.x,Q.y,Q.z));
+  // Gebundene mittlere Eigenrotation; elliptische Bahn erzeugt die
+  // kleine optische Libration, statt die Mondrotation kuenstlich zu beschleunigen.
+  moonRotation.setFromAxisAngle(Y,pose.moonSpin);smallMoon.quaternion.copy(moonTilt).multiply(moonRotation);
+  spin.rotation.y=pose.earthSpin;cloudBall.rotation.y=pose.earthSpin;
+   drawMoonOrbit();
+  }
   const blocked=1-solarVisibility(worldMoon,worldSun,P.sunRadius,worldEarth,P.earthRadius);
   // Rotes, durch die Erdatmosphäre gebrochenes Licht ist eine didaktische
   // Näherung; keine numerische Atmosphären-Simulation. Nur im Erdschatten.
@@ -596,7 +680,7 @@ function installEclipseStation(engine,maps){
   if(key!==lastStatus){lastStatus=key;runBtn.face.refresh(running?'Durchlauf pausieren':'Durchlauf starten');solarBtn.face.refresh('Sonnenfinsternis',mode==='solar'?'#453820':'#193d49');lunarBtn.face.refresh('Mondfinsternis',mode==='lunar'?'#453820':'#193d49');}
  }
  sync();
- return {lamp,bodyRoots:[smallSun,smallEarth,smallMoon],setBright(value){bright=value;sync();},update(dt){spinAngle=wrap(spinAngle+dt*earthRotationSpeed);if(running){elapsed=Math.min(P.duration,elapsed+dt);angle=centerAngle()-P.halfSweep+moonOrbitSpeed*elapsed;if(elapsed>=P.duration)running=false;}sync();},dispose(){lamp.dispose();}};
+ return {lamp,bodyRoots:[smallSun,smallEarth,smallMoon],setBright(value){bright=value;sync();},update(dt){if(running){elapsed=Math.min(P.duration,elapsed+dt);if(elapsed>=P.duration)running=false;}sync();},dispose(){lamp.dispose();}};
 }
 
 // Mitfahrmodus: nur das astronomische Modell bleibt sichtbar.
