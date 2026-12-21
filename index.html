@@ -89,6 +89,16 @@
     #quizDialog .panel, #quizDialog .panel * { cursor:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 32 32'%3E%3Cpath d='M3 29l3-10L23 2l7 7L13 26z' fill='%23ffe08a' stroke='%2316222c' stroke-width='2'/%3E%3Cpath d='M3 29l3-10 7 7z' fill='%23fff1d3' stroke='%2316222c'/%3E%3Cpath d='M23 2l7 7-4 4-7-7z' fill='%23f39c9c'/%3E%3C/svg%3E") 3 29, pointer; }
     @media(max-width:600px){#quizDialog .panel,#quizDialog .quizQuestion label{font-size:1.15rem;}#quizDialog .quizQuestion legend{font-size:1.2rem;}}
     #quizItems { display:grid; gap:14px; }
+    #quizProgress { margin:0 0 18px; color:var(--accent); font-weight:750; font-size:1.16rem; }
+    #quizDialog.sequential { align-items:center; }
+    #quizDialog.sequential .panel { width:min(100%,920px); font-size:clamp(1.12rem,2.3vw,1.45rem); line-height:1.5; }
+    #quizDialog.sequential .quizQuestion legend { font-size:clamp(1.25rem,3vw,1.85rem); font-weight:750; }
+    #quizDialog.sequential .quizQuestion label { font-size:clamp(1.13rem,2.6vw,1.45rem); padding:15px; margin:12px 0; }
+    #quizDialog.sequential .quizPhasePool button,#quizDialog.sequential .quizPhaseOrder button { font-size:1.16rem; padding:14px 16px; min-width:110px; }
+    #quizDialog.sequential .quizFeedback { font-size:1.22rem; }
+    #quizDialog.sequential .actions { grid-template-columns:1fr 1fr; }
+    #quizDialog.sequential #quizClose, #quizDialog.sequential #quizPrev[hidden]+#quizCheck { grid-column:1/-1; }
+    @media(max-width:520px){#quizDialog.sequential .actions{grid-template-columns:1fr;}#quizDialog.sequential .quizQuestion{padding:12px;}}
     .quizQuestion { border:1px solid #43555d; border-radius:10px; padding:13px; margin:0; min-width:0; }
     .quizQuestion legend { font-weight:650; padding:0 7px; color:var(--ink); }
     .quizQuestion label { display:flex; align-items:center; gap:9px; margin:8px 0; color:var(--ink); cursor:pointer; }
@@ -214,8 +224,8 @@
   </section>
   <section class="overlay" id="quizDialog" role="dialog" aria-modal="true" aria-labelledby="quizTitle" hidden>
     <div class="panel"><div class="tag">Forschungsstation</div><h2 id="quizTitle"></h2><p id="quizDescription"></p>
-      <div id="quizItems"></div><p id="quizFeedback" class="quizFeedback" role="status"></p><div id="quizReward" hidden></div>
-      <div class="actions"><button id="quizCheck" type="button">Antworten überprüfen</button><button id="quizClose" type="button" class="secondary">Zurück ins Labor</button></div>
+      <p id="quizProgress" tabindex="-1" hidden></p><div id="quizItems"></div><p id="quizFeedback" class="quizFeedback" role="status"></p><div id="quizReward" hidden></div>
+      <div class="actions"><button id="quizPrev" type="button" class="secondary" hidden>Vorherige Frage</button><button id="quizCheck" type="button">Antworten überprüfen</button><button id="quizClose" type="button" class="secondary">Zurück ins Labor</button></div>
     </div>
   </section>
   <dialog id="researchBrowser" aria-label="Projekt Aurora – Licht, Schatten und Farben">
@@ -245,7 +255,7 @@
       // Startsequenz (wichtig für Pointer Lock und Audio nach einem Benutzerklick).
       const [{normalizeName, validateName, codeForLevel, levelFromCode, LEVEL_COUNT},
              {LabEngine}, {levelModules,loadLevel}] = await Promise.all([
-        import('./crypto.js?v=5.51'), import('./engine.js?v=5.52'), import('./levels.js?v=5.52')
+        import('./crypto.js?v=5.51'), import('./engine.js?v=5.52'), import('./levels.js?v=5.57')
       ]);
       let player = '', level = 0, activeCode = null, activeQuiz = null, fadeRevision = 0, pendingBlack=false;
       const blackout=$('blackout');
@@ -350,7 +360,7 @@
       researchBrowser.addEventListener('close',()=>{if(!researchBrowser.open)researchSession?.close();});
       document.addEventListener('keydown',e=>{if(e.key==='Escape'&&researchSession){e.preventDefault();researchSession.close();}});
       // Generische Quiz-Oberfläche. Antwortreihenfolge bleibt in der Level-Datei.
-      let quizAnswers=[];
+      let quizAnswers=[],quizIndex=0;
       function phaseIcon(fraction,waxing) {
         const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg');svg.setAttribute('viewBox','0 0 100 100');svg.setAttribute('aria-hidden','true');
         const circle=document.createElementNS(ns,'circle');circle.setAttribute('cx','50');circle.setAttribute('cy','50');circle.setAttribute('r','44');circle.setAttribute('fill','#18232d');circle.setAttribute('stroke','#aab8be');svg.append(circle);
@@ -358,11 +368,7 @@
           path.setAttribute('d',fraction>=.999?'M50 6 A44 44 0 1 1 49.99 6 Z':`M50 6 A44 44 0 0 ${sweep} 50 94 A${rx} 44 0 0 ${terminator} 50 6 Z`);path.setAttribute('fill','#f2eedc');svg.append(path);}
         return svg;
       }
-      function openQuiz(request){
-        activeQuiz=request;quizAnswers=request.items.map(item=>item.type==='order'?[]:null);
-        $('quizTitle').textContent=request.title;$('quizDescription').textContent=request.description;
-        $('quizItems').replaceChildren();$('quizFeedback').textContent='';$('quizReward').hidden=true;$('quizCheck').hidden=false;
-        request.items.forEach((item,i)=>{
+      function renderQuizQuestion(item,i){
           const field=document.createElement('fieldset');field.className='quizQuestion';const legend=document.createElement('legend');legend.textContent=item.prompt;field.append(legend);
           if(item.type==='order'){
             const pool=document.createElement('div'),ordered=document.createElement('div'),p=document.createElement('p');pool.className='quizPhasePool';ordered.className='quizPhaseOrder';
@@ -373,18 +379,58 @@
             }
             const clear=document.createElement('button');clear.type='button';clear.className='secondary';clear.textContent='Reihenfolge zurücksetzen';clear.onclick=()=>{quizAnswers[i]=[];draw();};field.append(p,ordered,pool,clear);draw();
           }else {
-            for(const option of item.options){const label=document.createElement('label'),radio=document.createElement('input');radio.type='radio';radio.name=`quiz-${i}`;radio.value=option.id;radio.onchange=()=>{quizAnswers[i]=option.id;$('quizFeedback').textContent='';};label.append(radio,document.createTextNode(option.label));field.append(label);}
+            for(const option of item.options){const label=document.createElement('label'),radio=document.createElement('input');radio.type='radio';radio.name=`quiz-${i}`;radio.value=option.id;radio.checked=quizAnswers[i]===option.id;radio.onchange=()=>{quizAnswers[i]=option.id;$('quizFeedback').textContent='';};label.append(radio,document.createTextNode(option.label));field.append(label);}
           }
           $('quizItems').append(field);
-        });
-        if(request.completed)showQuizReward(request.completed);
-        show('quizDialog');$('quizClose').focus();
       }
-      function showQuizReward(result){$('quizFeedback').textContent=result.message||'Richtig!';$('quizReward').textContent=level===3?String(result.digit):`Ziffer ${result.station}: ${result.digit}`;$('quizReward').hidden=false;$('quizCheck').hidden=true;$('quizItems').querySelectorAll('button,input').forEach(el=>el.disabled=true);}
-      $('quizCheck').addEventListener('click',()=>{
+      function renderQuizStep(){
         if(!activeQuiz)return;
-        if(quizAnswers.some((a,i)=>a===null||(Array.isArray(a)&&a.length!==activeQuiz.items[i].options.length))){$('quizFeedback').textContent='Beantworte zuerst alle Aufgaben.';return;}
-        const result=activeQuiz.submit(quizAnswers);if(result.ok)showQuizReward(result);else $('quizFeedback').textContent=result.message;
+        const sequential=level===7;
+        $('quizItems').hidden=false;$('quizItems').replaceChildren();
+        $('quizDialog').classList.toggle('sequential',sequential);
+        $('quizProgress').hidden=!sequential;
+        $('quizPrev').hidden=!sequential||quizIndex===0;
+        $('quizCheck').hidden=false;
+        if(sequential){
+          $('quizProgress').textContent=`Frage ${quizIndex+1} von ${activeQuiz.items.length}`;
+          $('quizCheck').textContent=quizIndex===activeQuiz.items.length-1?'Antworten überprüfen':'Nächste Frage';
+          renderQuizQuestion(activeQuiz.items[quizIndex],quizIndex);
+        }else{
+          $('quizCheck').textContent='Antworten überprüfen';
+          activeQuiz.items.forEach(renderQuizQuestion);
+        }
+      }
+      function openQuiz(request){
+        activeQuiz=request;quizIndex=0;quizAnswers=request.items.map(item=>item.type==='order'?[]:null);
+        $('quizTitle').textContent=request.title;$('quizDescription').textContent=request.description;
+        $('quizFeedback').textContent='';$('quizReward').hidden=true;
+        renderQuizStep();
+        if(request.completed)showQuizReward(request.completed);
+        show('quizDialog');if(level===7&&!request.completed)$('quizProgress').focus();else $('quizClose').focus();
+      }
+      function showQuizReward(result){
+        $('quizFeedback').textContent=result.message||'Richtig!';
+        $('quizReward').textContent=level===3?String(result.digit):`Ziffer ${result.station}: ${result.digit}`;
+        $('quizReward').hidden=false;$('quizCheck').hidden=true;$('quizPrev').hidden=true;
+        $('quizItems').querySelectorAll('button,input').forEach(el=>el.disabled=true);
+        if(level===7){$('quizItems').hidden=true;$('quizProgress').hidden=true;$('quizClose').focus();}
+      }
+      function quizAnswerComplete(i){
+        const a=quizAnswers[i];return a!==null&&(!Array.isArray(a)||a.length===activeQuiz.items[i].options.length);
+      }
+      $('quizPrev').addEventListener('click',()=>{
+        if(!activeQuiz||level!==7||quizIndex===0||!$('quizReward').hidden)return;
+        quizIndex--;$('quizFeedback').textContent='';renderQuizStep();$('quizProgress').focus();
+      });
+      $('quizCheck').addEventListener('click',()=>{
+        if(!activeQuiz||!$('quizReward').hidden)return;
+        if(level===7){
+          if(!quizAnswerComplete(quizIndex)){$('quizFeedback').textContent='Beantworte zuerst diese Frage vollständig.';return;}
+          if(quizIndex<activeQuiz.items.length-1){quizIndex++;$('quizFeedback').textContent='';renderQuizStep();$('quizProgress').focus();return;}
+        }
+        if(quizAnswers.some((a,i)=>!quizAnswerComplete(i))){$('quizFeedback').textContent='Beantworte zuerst alle Aufgaben.';return;}
+        const result=activeQuiz.submit(quizAnswers);
+        if(result.ok)showQuizReward(result);else $('quizFeedback').textContent=result.message;
       });
       function closeQuiz(){if(!activeQuiz)return;const request=activeQuiz;activeQuiz=null;show(null);request.cancel();}
       $('quizClose').addEventListener('click',closeQuiz);
