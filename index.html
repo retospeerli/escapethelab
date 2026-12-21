@@ -255,7 +255,7 @@
       // Startsequenz (wichtig für Pointer Lock und Audio nach einem Benutzerklick).
       const [{normalizeName, validateName, codeForLevel, levelFromCode, LEVEL_COUNT},
              {LabEngine}, {levelModules,loadLevel}] = await Promise.all([
-        import('./crypto.js?v=5.51'), import('./engine.js?v=5.52'), import('./levels.js?v=5.59')
+        import('./crypto.js?v=5.51'), import('./engine.js?v=5.52'), import('./levels.js?v=5.60')
       ]);
       let player = '', level = 0, activeCode = null, activeQuiz = null, fadeRevision = 0, pendingBlack=false;
       const blackout=$('blackout');
@@ -385,7 +385,7 @@
       }
       function renderQuizStep(){
         if(!activeQuiz)return;
-        const sequential=level===7;
+        const sequential=level===7||level===5;
         $('quizItems').hidden=false;$('quizItems').replaceChildren();
         $('quizDialog').classList.toggle('sequential',sequential);
         $('quizProgress').hidden=!sequential;
@@ -406,25 +406,25 @@
         $('quizFeedback').textContent='';$('quizReward').hidden=true;
         renderQuizStep();
         if(request.completed)showQuizReward(request.completed);
-        show('quizDialog');if(level===7&&!request.completed)$('quizProgress').focus();else $('quizClose').focus();
+        show('quizDialog');if((level===7||level===5)&&!request.completed)$('quizProgress').focus();else $('quizClose').focus();
       }
       function showQuizReward(result){
         $('quizFeedback').textContent=result.message||'Richtig!';
-        $('quizReward').textContent=level===3?String(result.digit):level===7?`Code ${result.station}: ${result.digit}`:`Ziffer ${result.station}: ${result.digit}`;
+        $('quizReward').textContent=result.digit==null?'Quiz gelöst':level===3?String(result.digit):level===7?`Code ${result.station}: ${result.digit}`:`Ziffer ${result.station}: ${result.digit}`;
         $('quizReward').hidden=false;$('quizCheck').hidden=true;$('quizPrev').hidden=true;
         $('quizItems').querySelectorAll('button,input').forEach(el=>el.disabled=true);
-        if(level===7){$('quizItems').hidden=true;$('quizProgress').hidden=true;$('quizClose').focus();}
+        if(level===7||level===5){$('quizItems').hidden=true;$('quizProgress').hidden=true;$('quizClose').focus();}
       }
       function quizAnswerComplete(i){
         const a=quizAnswers[i];return a!==null&&(!Array.isArray(a)||a.length===activeQuiz.items[i].options.length);
       }
       $('quizPrev').addEventListener('click',()=>{
-        if(!activeQuiz||level!==7||quizIndex===0||!$('quizReward').hidden)return;
+        if(!activeQuiz||(level!==7&&level!==5)||quizIndex===0||!$('quizReward').hidden)return;
         quizIndex--;$('quizFeedback').textContent='';renderQuizStep();$('quizProgress').focus();
       });
       $('quizCheck').addEventListener('click',()=>{
         if(!activeQuiz||!$('quizReward').hidden)return;
-        if(level===7){
+        if(level===7||level===5){
           if(!quizAnswerComplete(quizIndex)){$('quizFeedback').textContent='Beantworte zuerst diese Frage vollständig.';return;}
           if(quizIndex<activeQuiz.items.length-1){quizIndex++;$('quizFeedback').textContent='';renderQuizStep();$('quizProgress').focus();return;}
         }

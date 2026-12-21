@@ -76,13 +76,13 @@ export function createLaserWorld(engine){
   let used=0,spawned=0;
   for(let cursor=0;cursor<pending.length&&used<limit;cursor++){
    const branch=pending[cursor];let {origin,d,strength}=branch,reflections=0,lenses=0,surfaceBounces=0,last=null;
-   const segments=[],mirrorHits=[],lensHits=[],boundaries=[];
+   const segments=[],mirrorHits=[],mirrorSurfaces=[],lensHits=[],boundaries=[];
    for(let i=0;i<limit&&used<limit;i++){
     const hit=hitAt(origin,d),end=hit?hit.point:origin.clone().addScaledVector(d,40);
     drawSegment(s.pool.ensure(used++),origin,end,hit,time,start.spotSize||.045,strength);
     segments.push({from:origin.clone(),to:end.clone(),object:hit?.object||null});last=hit;if(!hit)break;
     const info=hit.object.userData,n=hit.face.normal.clone().applyMatrix3(normalMatrix.getNormalMatrix(hit.object.matrixWorld)).normalize();
-    if(info.laserMirror&&reflections<10){d=reflectDirection(d,n);reflections++;mirrorHits.push(info.laserSlotId??null);}
+    if(info.laserMirror&&reflections<10){d=reflectDirection(d,n);reflections++;mirrorHits.push(info.laserSlotId??null);mirrorSurfaces.push(hit.object);}
     else if(info.laserLens){
      // Jede getroffene Linse wirkt; auch mehrere Linsen nacheinander.
      const opt=info.laserLens;d=refractThinLens(d,hit.point,opt.center(),opt.axis(),opt.f);lenses++;lensHits.push(opt);
@@ -99,7 +99,7 @@ export function createLaserWorld(engine){
     }else break;
     origin=hit.point.clone().addScaledVector(d,EPS);
    }
-   if(branch.primary)s.result={hit:last,reflections,lenses,segments,mirrorHits,lensHits,boundaries};
+   if(branch.primary)s.result={hit:last,reflections,lenses,segments,mirrorHits,mirrorSurfaces,lensHits,boundaries};
   }
  }
  return {addSource,update(time){prepare();for(const s of sources)trace(s,time);},dispose(){player.geometry.dispose();player.material.dispose();beamGeo.dispose();spotGeo.dispose();haloTex.dispose();}};
@@ -226,14 +226,21 @@ export function routeVariant(index,variant){
 }
 export function extraSlots(route){return route.alternatives||[];}
 export function mirrorYaw(a,b,c){const d=b.clone().sub(a).normalize(),out=c.clone().sub(b).normalize(),n=d.clone().sub(out).normalize();return Math.atan2(n.x,n.z);}
+// Nur der tatsächlich berechnete Strahl zählt: korrekter Sensor und
+// exakt die geforderte Anzahl verschiedener physischer Spiegel.
+// Die Spiegelplätze sind Hilfen und keine versteckten Lösungskriterien.
+export function channelSolved(result,receiver,required){
+ return !!result&&result.hit?.object===receiver&&result.reflections===required&&
+  result.mirrorSurfaces.length===required&&new Set(result.mirrorSurfaces).size===required;
+}
 function buildMultiStation(engine,world){
  const z=.15,slots=[],channels=[],crateCandidates=[],extras=[],routes=[ROUTES[0],routeVariant(1,random(4)),routeVariant(2,random(4))];const code=digits(10+random(90));
- for(const route of routes){table(engine,route.center,z,3.8,2.25);const pts=route.points.map(([x,d])=>V(route.center+x,BEAM_Y,z+d)),firstSlot=slots.length;
+ for(const route of routes){table(engine,route.center,z,3.8,2.25);const pts=route.points.map(([x,d])=>V(route.center+x,BEAM_Y,z+d));
   for(let i=1;i<pts.length-1;i++)slots.push({id:slots.length,p:V(pts[i].x,.8,pts[i].z),yaw:mirrorYaw(pts[i-1],pts[i],pts[i+1]),route:route.label,occupant:null});
   for(const [x,d] of route.blockers)fixed(engine,box(.25,.36,.25,M(0x52616a),route.center+x,.98,z+d));
   const start=pts[0],end=pts.at(-1),d=pts[1].clone().sub(start).normalize(),incoming=end.clone().sub(pts.at(-2)).normalize();
   const las=emitter(engine,start,d,route.color,{hover:`${route.label}-Laser · Rechtsklick: ein/aus`}),det=sensor(engine,end,incoming.clone().negate(),route.color,.09),source=world.addSource(route.color,()=>las.emit(),()=>las.on);
-  channels.push({source,det,required:pts.length-2,expected:Array.from({length:pts.length-2},(_,i)=>firstSlot+i)});
+  channels.push({source,det,required:pts.length-2});
   engine.add(flatPlate(`${route.label}-Laser`,.42,.12,start.x,start.z-.31),{solid:false});
   engine.add(flatPlate(`${route.label}-Sensor`,.48,.12,end.x,end.z+(end.z>z?.31:-.31)),{solid:false});
   for(let i=1;i<pts.length;i++){const a=pts[i-1],b=pts[i];if(a.distanceTo(b)>.90){const p=a.clone().lerp(b,.5);const safe=route.label==='Rot'||[...route.blockers,...extraSlots(route)].every(([xx,zz])=>Math.hypot(p.x-route.center-xx,p.z-z-zz)>.36);if(safe)crateCandidates.push(p);}}
@@ -264,12 +271,24 @@ function buildMultiStation(engine,world){
  // Zwei getrennte, tragbare Kisten auf zufällig gewählten Sollsegmenten.
  const first=random(crateCandidates.length),a=crateCandidates.splice(first,1)[0];const candidates=crateCandidates.filter(p=>p.distanceTo(a)>.55);const b=choose(candidates);for(const p of [a,b]){const g=new THREE.Group();g.name='Transportkiste';g.position.set(p.x,.8,p.z);const wood=M(0x9b7853,{roughness:.9});g.add(box(.30,.30,.30,wood,0,.15,0));for(const dx of [-.105,.105])g.add(box(.045,.025,.305,M(0x76583d),dx,.312,0));engine.register(g,{draggable:true,rotatable:false,compoundCollider:true,hoverHint:'Transportkiste wegräumen'});}
  const out=display(engine,0,z+1.0,.75,'C');out.set('0 / 3');let solved=false;
- return {near:V(0,.8,z),areas:routes.map(r=>V(r.center,.8,z)),update(){let count=0;for(const c of channels){const hit=c.source.result?.hit?.object===c.det.face&&c.source.result.reflections===c.required&&(c.required===2?c.expected.every((id,i)=>c.source.result.mirrorHits[i]===id):new Set(c.source.result.mirrorHits).size===c.required&&c.source.result.mirrorHits.every(id=>Number.isInteger(id)));c.det.set(hit);if(hit)count++;}if(count===3&&!solved){solved=true;engine.audio.play('confirm');}out.set(solved?code:`${count} / 3`,solved);},get solved(){return solved;},code,spare};
+ return {near:V(0,.8,z),areas:routes.map(r=>V(r.center,.8,z)),update(){let count=0;for(const c of channels){const hit=channelSolved(c.source.result,c.det.face,c.required);c.det.set(hit);if(hit)count++;}if(count===3&&!solved){solved=true;engine.audio.play('confirm');}out.set(solved?code:`${count} / 3`,solved);},get solved(){return solved;},code,spare};
 }
 
 // Freies Demonstrationsexperiment (kein Türcode, keine zusätzliche Aufgabe).
 // Das Becken hat eine reale 3D-Wassergrenze; dieselbe Raycasting-Welt
 // verarbeitet auch Strahlen, die von ausserhalb in das Becken gelangen.
+export const WATER_STATEMENTS=Object.freeze([
+ {prompt:'Betrachtest du einen Fisch im Wasser von ausserhalb des Beckens, erscheint er näher an der Wasseroberfläche, als er tatsächlich ist.',correct:'true'},
+ {prompt:'Ein gefülltes Wasserbecken erscheint von oben betrachtet tiefer, als es tatsächlich ist.',correct:'false'},
+ {prompt:'Trifft Licht schräg aus der Luft auf Wasser, wird es zum Einfallslot hin gebrochen.',correct:'true'},
+ {prompt:'Trifft Licht schräg aus dem Wasser auf die Luft und tritt aus, wird es zum Einfallslot hin gebrochen.',correct:'false'},
+ {prompt:'Trifft ein Lichtstrahl senkrecht auf die Wasseroberfläche, ändert er beim Übergang von Luft in Wasser seine Richtung.',correct:'false'},
+ {prompt:'Trifft Licht aus dem Wasser in einem genügend grossen Winkel zum Einfallslot auf die Wasseroberfläche, kann es vollständig ins Wasser zurückreflektiert werden.',correct:'true'}
+]);
+export function checkWaterQuiz(answers){
+ const ok=answers.length===WATER_STATEMENTS.length&&WATER_STATEMENTS.every((s,i)=>answers[i]===s.correct);
+ return {ok,message:ok?'Alle Aussagen richtig beurteilt.':'Mindestens eine Aussage wurde falsch beurteilt. Überdenke deine Antworten.'};
+}
 function buildWaterStation(engine,world){
  const x=-.26,z=-4.70,w=2.90,d=.92,bottom=.865,level=1.305,top=1.69;
  table(engine,x,z,3.85,1.65);
@@ -337,8 +356,27 @@ function buildWaterStation(engine,world){
  // Das Titelschild sitzt auf der oberen Beckenkante, nicht im Raum schwebend.
  const header=box(2.64,.145,.043,dark,x,1.796,z-d/2-.036);engine.add(header,{solid:false});
  for(const sign of [-1,1])engine.add(box(.045,.085,.045,dark,x+sign*1.20,1.725,z-d/2-.036),{solid:false});
+ // Flach auf dem Tisch liegendes Fragezeichen wie in den anderen Laboren.
+ let completed=null;
+ const quiz=new THREE.Group();quiz.name='Quiz · Lichtbrechung und Totalreflexion';quiz.position.set(x+1.70,.8,z+.51);
+ const base=cylinder(.145,.024,M(0x233f48,{metalness:.25}));base.position.y=.012;quiz.add(base);
+ const quizTex=canvasTexture(256,256,(c,W,H)=>{
+  c.clearRect(0,0,W,H);c.fillStyle='#14383f';c.beginPath();c.arc(128,128,121,0,2*Math.PI);c.fill();
+  c.strokeStyle='#83e8d8';c.lineWidth=7;c.stroke();c.fillStyle='#e6fff7';c.font='bold 176px system-ui';c.textAlign='center';c.textBaseline='middle';c.fillText('?',128,130);
+ });
+ const quizFace=new THREE.Mesh(new THREE.CircleGeometry(.134,48),new THREE.MeshBasicMaterial({map:quizTex,transparent:true,toneMapped:false}));
+ quizFace.rotation.x=-Math.PI/2;quizFace.position.y=.025;quiz.add(quizFace);
+ const quizRing=new THREE.Mesh(new THREE.RingGeometry(.145,.153,48),new THREE.MeshBasicMaterial({color:0x7ce7d0,transparent:true,opacity:.75,depthWrite:false,toneMapped:false}));
+ quizRing.rotation.x=-Math.PI/2;quizRing.position.y=.027;quizRing.raycast=()=>{};quiz.add(quizRing);quiz.userData.laserIgnore=true;
+ const items=WATER_STATEMENTS.map(s=>({prompt:s.prompt,options:[{id:'true',label:'Richtig'},{id:'false',label:'Falsch'}]}));
+ engine.register(quiz,{interactive:true,solid:false,hoverHint:'Quiz · Lichtbrechung und Totalreflexion',onClick(){
+  engine.requestQuiz({title:'Lichtbrechung & Totalreflexion',description:'Beurteile die Aussagen mit Richtig oder Falsch.',source:quiz,items,completed,
+   check(answers){const result=checkWaterQuiz(answers);if(result.ok)completed=result;return result;}});
+ }});
  let last='';
  function update(){
+  const pulse=.5+.5*Math.sin(performance.now()*.0036);
+  quizRing.scale.setScalar(completed?1:1+.25*pulse);quizRing.material.opacity=completed?.8:.25+.65*(1-pulse);quizRing.material.color.setHex(completed?0x82f993:0x7ce7d0);
   const values=lasers.map(({c,laser,source},i)=>{
    const boundary=source.result?.boundaries.find(b=>b.object===upper),lot=normalLines[i];
    lot.visible=!!(laser.on&&boundary);
@@ -409,7 +447,7 @@ export function buildLevel(engine){
  const media={powerOff(){videos.forEach(v=>v.powerOff());},dispose(){videos.forEach(v=>v.dispose());if(engine.wallMedia===media)engine.wallMedia=null;}};engine.wallMedia=media;
  // Direkte Q/E-Steuerung beim Anvisieren, auch ohne vorherigen Auswahlklick.
  const key=e=>{if(!['KeyQ','KeyE'].includes(e.code)||e.repeat||engine.state!=='playing'||!engine.locked||engine.dialogOpen||engine.held)return;const obj=engine.pick(),o=engine.objects.get(obj);if(o?.onTurnCommand||o?.level5Lens){e.preventDefault();e.stopImmediatePropagation();engine.rotate(obj,e.code==='KeyQ'?'Q':'E');}};window.addEventListener('keydown',key,true);
- const tasks=['Lege eine Sammellinse auf die Messmarkierung und schalte den Mehrfachlaser ein. Finde die Linse, bei der alle fünf Strahlen auf dem Schirm zusammentreffen.','Schalte den Winkellaser ein. Verstelle ihn mit Q/E in 5°-Schritten, bis der reflektierte Strahl den Sensor trifft.','Schalte die drei Farblaser ein. Räume die Kisten weg, versetze die beweglichen Spiegel und richte 2 rote, 3 grüne und 4 blaue Reflexionen mit Q/E auf die Sensoren aus.','Experimentiere mit Lichtbrechung und Totalreflexion: Schalte die Laser ein und ändere den Einfallswinkel mit Q/E.'];let time=0,lastTask=-1;const experiments=[...stations,water];
+ const tasks=['Lege eine Sammellinse auf die Messmarkierung und schalte den Mehrfachlaser ein. Finde die Linse, bei der alle fünf Strahlen auf dem Schirm zusammentreffen.','Schalte den Winkellaser ein. Verstelle ihn mit Q/E in 5°-Schritten, bis der reflektierte Strahl den Sensor trifft.','Schalte die drei Farblaser ein. Räume die Kisten weg, versetze die beweglichen Spiegel und richte 2 rote, 3 grüne und 4 blaue Reflexionen mit Q/E auf die Sensoren aus.','Experimentiere mit Lichtbrechung und Totalreflexion: Schalte die Laser ein, ändere den Einfallswinkel mit Q/E und beurteile die Aussagen beim Fragezeichen.'];let time=0,lastTask=-1;const experiments=[...stations,water];
  engine.setUpdate(dt=>{time+=dt;world.update(time);experiments.forEach(s=>s.update());uv.update();const cam=engine.camera.position;let nearest=-1,best=3.1;for(let i=0;i<experiments.length;i++){const d=Math.min(...(experiments[i].areas||[experiments[i].near]).map(p=>Math.hypot(cam.x-p.x,cam.z-p.z)));if(d<best){best=d;nearest=i;}}if(nearest!==lastTask){lastTask=nearest;engine.setTask(nearest<0?null:'lab',nearest<0?'':tasks[nearest]);}});
  engine.setCleanup(()=>{window.removeEventListener('keydown',key,true);media.dispose();uv.dispose();world.dispose();roomLight.dispose();engine.level5MirrorEnv?.dispose();delete engine.level5MirrorEnv;});
 }
