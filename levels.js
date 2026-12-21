@@ -5,9 +5,9 @@ import * as level1 from './level1.js?v=5.52';
 import * as level2 from './level2.js?v=5.52';
 import * as level3 from './level3.js?v=5.52';
 import * as level4 from './level4.js?v=5.52';
-import * as level5 from './level5.js?v=5.52';
+import * as level5 from './level5.js?v=5.59';
 import * as level6 from './level6.js?v=5.52';
-import * as level7 from './level7.js?v=5.58';
+import * as level7 from './level7.js?v=5.59';
 import {LEVEL_COUNT} from './crypto.js?v=5.51';
 export const levelModules=Object.freeze([level0,level1,level2,level3,level4,level5,level6,level7]);
 // Einheitlicher Recherche-PC für die bisher noch nicht ausgestatteten Labore.

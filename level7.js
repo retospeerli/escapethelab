@@ -2,7 +2,7 @@
 import {THREE,TABLE,box,createFloorMaterial} from './engine.js?v=5.52';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {clone as cloneSkinned} from 'three/addons/utils/SkeletonUtils.js';
-export const INSTRUCTIONS='Untersuche die 16 Aquarien und Terrarien bei hellem und ausgeschaltetem Raumlicht. Verwende die UV- und RGB-Taschenlampen. Hefte die vier Schilder an die passenden Glasbehälter und überprüfe die Zuordnung. Danach sind die Quizze zum Pflanzenlicht und zur Phosphoreszenz freigeschaltet. Notiere die beiden zweistelligen Zahlen in der Reihenfolge A – B.';
+export const INSTRUCTIONS='Untersuche die 16 Aquarien und Terrarien bei hellem und ausgeschaltetem Raumlicht. Verwende die UV- und RGB-Taschenlampen. Hefte die vier Schilder an die passenden Glasbehälter. Danach sind die Quizze zum Pflanzenlicht und zur Phosphoreszenz freigeschaltet. Notiere die beiden zweistelligen Zahlen in der Reihenfolge A – B.';
 const V=(x=0,y=0,z=0)=>new THREE.Vector3(x,y,z), Z=V(0,0,1), Y=V(0,1,0), PI=Math.PI;
 const M=(color,extra={})=>new THREE.MeshStandardMaterial({color,roughness:.72,...extra});
 const B=(color,extra={})=>new THREE.MeshBasicMaterial({color,toneMapped:false,...extra});
@@ -108,10 +108,10 @@ function tank(engine,id,x,z,yaw,w,d,h,ground){const g=new THREE.Group();g.positi
  for(const s of [-1,1]){const side=box(.025,h,d,glass,s*w/2,.85+h/2,0);side.castShadow=false;side.raycast=()=>{};g.add(side);for(const k of [-1,1])g.add(box(.045,h,.045,steel,s*(w/2-.02),.85+h/2,k*(d/2-.02)));}
  const back=box(w,h,.04,M(0x1a2629),0,.85+h/2,-d/2);g.add(back);for(const yy of [.85,.85+h]){g.add(box(w,.045,.05,steel,0,yy,d/2),box(w,.045,.05,steel,0,yy,-d/2));for(const s of [-1,1])g.add(box(.05,.045,d,steel,s*w/2,yy,0));}
  const p=plaque(pad(id),.25,.15,'#d2f0e7','#24353b');p.position.set(-.43,.65,d/2+.018);g.add(p,inner);g.updateMatrixWorld(true);engine.addFurniture(g,new THREE.Box3().setFromObject(g));return {g,inner,id,w,d,h,point:(local=V(0,1.25,0))=>g.localToWorld(local.clone()),back};}
-function normalise(model,height,width=Infinity,depth=Infinity){
+function normalise(model,height,width=Infinity,depth=Infinity,precise=false){
  // Wrapper statt direkter Verschiebung eines bereits transformierten GLB-Roots.
  const g=new THREE.Group(),content=new THREE.Group();g.add(content);content.add(model);g.updateMatrixWorld(true);
- const b=new THREE.Box3().setFromObject(content),size=b.getSize(V()),center=b.getCenter(V());
+ const b=new THREE.Box3().setFromObject(content,precise),size=b.getSize(V()),center=b.getCenter(V());
  const s=Math.min(height/Math.max(.0001,size.y),width/Math.max(.0001,size.x),depth/Math.max(.0001,size.z));
  content.scale.setScalar(s);content.position.set(-center.x*s,-b.min.y*s,-center.z*s);g.updateMatrixWorld(true);return g;
 }
@@ -271,9 +271,10 @@ function plantLab(engine,rgb,room,updates,part,assets,bio){
   const fallback=new THREE.Group();fallback.position.y=.23;g.add(fallback);
   const stem=cyl(.014,.020,.51,spectrumMaterial(M(0x405c21)));stem.position.y=.255;fallback.add(stem);
   for(let j=0;j<9;j++){const angle=j*2.4,leaf=sphere(.16,spectrumMaterial(M(0x358e2e)),16);leaf.scale.set(1.4,.08,.60);leaf.rotation.set(.12*Math.cos(j),angle,.22*Math.sin(j));leaf.position.set(Math.cos(angle)*.15,.10+j*.047,Math.sin(angle)*.15);fallback.add(leaf);}
-  queueModel(assets,plantFiles[i],gltf=>{const model=normalise(gltf.scene.clone(true),.70,.70,.66);materialize(model,spectrumMaterial);// Der Farn hat transparente Blattkarten unter dem sichtbaren Stängelansatz.
-  // Versenkung um 7 cm anhand der sichtbaren Alphageometrie des GLB.
-  model.position.y=plantFiles[i]==='ferns_lowpoly_model.glb'?.16:.23;model.rotation.y=.30*(i-1);g.remove(fallback);disposeTree(fallback);g.add(model);});
+  queueModel(assets,plantFiles[i],gltf=>{const model=normalise(gltf.scene.clone(true),.70,.70,.66,true);materialize(model,spectrumMaterial);// Präzise Vertex-Hüllbox statt der umrotierten AABB des GLB.
+  // Der sichtbare Farnansatz liegt über den transparenten Kartenkanten;
+  // 8 cm Versenkung bringt die wirklichen Stängel in die Erde.
+  model.position.y=plantFiles[i]==='ferns_lowpoly_model.glb'?.15:.23;model.rotation.y=.30*(i-1);g.remove(fallback);disposeTree(fallback);g.add(model);});
   points.push(g);
  }
  const panel=new THREE.Group();panel.position.set(x,0,z);engine.add(panel,{solid:false});const show=display(panel,.91,.52,.52,'Code '+part.letter,2);show('--');let solved=false,greenSeen=false,plantButton;
@@ -382,19 +383,18 @@ function bioTerminal(engine,chosen,tanks,updates){
  const homeQ=new THREE.Quaternion().setFromEuler(new THREE.Euler(-PI/2,PI,0,'YXZ'));
  // The home pose is aligned with the table's front, facing the aisle.
  root.updateWorldMatrix(true,true);
- const homeMarker=box(1.80,.009,.42,M(0x4e615e),0,.8045,-.105);root.add(homeMarker);homeMarker.userData.l7LabelHome=true;
+ const homeMarker=box(1.80,.009,.42,M(0x4e615e),0,.8045,-.105);root.add(homeMarker);
  function remove(piece){
   if(piece.slot){piece.slot.piece=null;piece.slot.empty.visible=true;delete assignments[piece.key];piece.slot=null;}
   piece.atHome=false;
  }
  function putHome(piece){
   remove(piece);piece.g.position.copy(piece.home);piece.g.quaternion.copy(homeQ);
-  piece.atHome=true;piece.origin=null;piece.g.updateMatrixWorld(true);
+  piece.atHome=true;piece.g.updateMatrixWorld(true);
  }
  function mount(piece,slot){
   remove(piece);piece.slot=slot;slot.piece=piece;slot.empty.visible=false;assignments[piece.key]=slot.id;
   piece.g.position.copy(slot.position);piece.g.quaternion.copy(slot.quaternion);piece.g.updateMatrixWorld(true);
-  piece.origin=null;
  }
  // Sichtbarer nächster Treffer, nicht durch Wände oder andere Möbel heften.
  function aimedHolder(piece){
@@ -405,7 +405,6 @@ function bioTerminal(engine,chosen,tanks,updates){
    if(hit.distance>engine.interactionReach)return null;
    for(let n=hit.object;n;n=n.parent){
     if(n.userData.l7LabelSlot)return n.userData.l7LabelSlot;
-    if(n.userData.l7LabelHome)return 'home';
     if(n.userData.l7LabelPiece?.slot)return n.userData.l7LabelPiece.slot;
    }
    return null;
@@ -419,11 +418,9 @@ function bioTerminal(engine,chosen,tanks,updates){
   const home=root.localToWorld(V(i%2===0?-.47:.47,.822,i<2?-.21:.01));
   const piece={key,g,home,slot:null,origin:null,atHome:true};pieces.push(piece);g.userData.l7LabelPiece=piece;
   engine.register(g,{draggable:true,solid:true,surface:'both',lift:.08,hoverHint:g.name+' · Aufnehmen und an eine Halterung heften',
-   lockedHint:()=>solved?'Die Zuordnung ist bereits korrekt.':null,
    isMounted:()=>piece.atHome||!!piece.slot,
    onGrab(){
-    if(solved)return false;
-    const old=piece.slot;remove(piece);piece.origin=old;
+    const old=piece.slot;remove(piece);
     if(old)g.position.add(Z.clone().applyQuaternion(old.quaternion).multiplyScalar(.065));
     // Lesbare, senkrechte Karte beim Tragen, vom Spieler aus sichtbar.
     const dir=engine.camera.getWorldDirection(V());
@@ -431,30 +428,29 @@ function bioTerminal(engine,chosen,tanks,updates){
     if(!old)g.position.y+=.105;
     return true;
    },
-   onCarryLost(){if(piece.origin&&!piece.origin.piece)mount(piece,piece.origin);else putHome(piece);return true;},
    onHeldPlace(){
     const slot=aimedHolder(piece);
-    if(slot==='home'){putHome(piece);return true;}
-    if(!slot){engine.showInteractionNotice('Ziele auf SCHILD HIER am Behälter oder auf die Ablage am Bio-Tisch.');return false;}
-    if(slot.piece){engine.showInteractionNotice('Nimm zuerst das vorhandene Schild ab.');return false;}
-    mount(piece,slot);engine.showInteractionNotice('Schild angeheftet.');return true;
+    if(slot&&!slot.piece){mount(piece,slot);return true;}
+    // Jeder andere Klick ist ein normales, freies Absetzen mit Schwerkraft.
+    // Keine Meldung, kein Zurücksetzen an die Ablage, keine Sperre.
+    const yaw=g.rotation.y;g.rotation.set(-PI/2,yaw,0,'YXZ');
+    return undefined;
    }});
   putHome(piece);
  });
  const c=document.createElement('canvas');c.width=512;c.height=128;const ctx=c.getContext('2d'),texture=new THREE.CanvasTexture(c);texture.colorSpace=THREE.SRGBColorSpace;
- const status=new THREE.Mesh(new THREE.PlaneGeometry(.56,.16),B(0xffffff,{map:texture}));status.rotation.x=-PI/2;status.position.set(-.64,.814,.29);root.add(status);
+ const status=new THREE.Mesh(new THREE.PlaneGeometry(.56,.16),B(0xffffff,{map:texture}));status.rotation.x=-PI/2;status.position.set(.48,.814,.295);root.add(status);
  function setStatus(){
   ctx.fillStyle='#1f3237';ctx.fillRect(0,0,512,128);ctx.fillStyle=solved?'#9affac':'#d9ebe5';ctx.textAlign='center';ctx.textBaseline='middle';ctx.font='bold 36px system-ui';
   ctx.fillText(solved?'QUIZZE FREI':'ZUORDNUNG OFFEN',256,64,476);texture.needsUpdate=true;
  }
  setStatus();
- flatButton(engine,root,'Zuordnung prüfen',.48,.295,.78,.17,()=>{
-  if(solved){engine.showInteractionNotice('Richtig! Pflanzenlicht und Phosphoreszenz sind freigeschaltet.');return;}
-  if(Object.keys(assignments).length!==4){engine.showInteractionNotice('Hefte zuerst alle vier Schilder an die passenden Behälter.');return;}
-  if(!matchedLabels(assignments,chosen)){engine.audio.play('error');engine.showInteractionNotice('Die Zuordnung stimmt noch nicht. Prüfe deine Beobachtungen.');return;}
-  solved=true;setStatus();engine.audio.play('confirm');
-  for(const piece of pieces){const opts=engine.objects.get(piece.g);if(opts)opts.draggable=false;}
-  engine.showInteractionNotice('Richtig! Die beiden Quizstationen sind freigeschaltet.');
+ // Automatische, einmalige Freigabe bei vollständiger korrekter Zuordnung.
+ // Die Schilder bleiben danach weiterhin frei tragbar und ablegbar.
+ updates.push(()=>{
+  if(!solved&&Object.keys(assignments).length===4&&matchedLabels(assignments,chosen)){
+   solved=true;setStatus();engine.audio.play('confirm');
+  }
  });
  return {near:V(0,0,5.05),get solved(){return solved;}};
 }
@@ -567,7 +563,7 @@ export function buildLevel(engine){
  load('./assets/models/jellyfish/scene.gltf',assets.jellies.map(o=>gltf=>o.replace(gltf)));
  load('./assets/models/scorpion/scene.gltf',assets.scorpions.map(o=>gltf=>o.replace(gltf)));
  for(const [name,callbacks] of assets.models)load(MODELS+name,callbacks);
- const hints=[['Hefte die vier Schilder an die passenden Behälter. Prüfe die Zuordnung am Tisch.',bio.near],['Pflanzenlabor: Ergänze Magenta mit der RGB-Taschenlampe.',plant.near],['Phosphoreszenz: Belichte jede Platte getrennt und beobachte das Nachleuchten.',physics.near],['Ausrüstung: Taschenlampen aufnehmen, Rechtsklick schaltet.',V(0,0,.05)],['Raumlicht ausschalten und die leuchtenden Organismen beobachten.',V(0,0,6.2)]];
+ const hints=[['Hefte die vier Schilder an die passenden Behälter.',bio.near],['Pflanzenlabor: Ergänze Magenta mit der RGB-Taschenlampe.',plant.near],['Phosphoreszenz: Belichte jede Platte getrennt und beobachte das Nachleuchten.',physics.near],['Ausrüstung: Taschenlampen aufnehmen, Rechtsklick schaltet.',V(0,0,.05)],['Raumlicht ausschalten und die leuchtenden Organismen beobachten.',V(0,0,6.2)]];
  let last='';
  engine.setUpdate(dt=>{time+=dt;engine.scene.updateMatrixWorld(true);for(const f of updates)f(dt,time,room.bright);if(engine.doorOpen||engine.state!=='playing')return;const p=engine.camera.position;let hint='',best=2.8;for(const [s,v] of hints){const d=Math.hypot(p.x-v.x,p.z-v.z);if(d<best){best=d;hint=s;}}if(last!==hint){last=hint;engine.setTask(hint?'lab':null,hint);}});
  engine.setCleanup(()=>{alive=false;room.dispose();});

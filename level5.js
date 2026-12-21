@@ -9,6 +9,19 @@ const random=n=>{const a=new Uint32Array(1);crypto.getRandomValues(a);return a[0
 const choose=a=>a[random(a.length)];
 const digits=n=>String(n).padStart(2,'0');
 export function reflectDirection(d,n){return d.clone().addScaledVector(n,-2*d.dot(n)).normalize();}
+// Exaktes Snelliussches Gesetz für die Grenzfläche zweier Medien.
+// Das Normalen-Vorzeichen bestimmt, ob der Strahl das Medium betritt oder verlässt.
+export function opticalBoundary(direction,outward,nInside=1.333,nOutside=1){
+ const d=direction.clone().normalize(),normal=outward.clone().normalize();
+ const entering=d.dot(normal)<0,n1=entering?nOutside:nInside,n2=entering?nInside:nOutside;
+ if(!entering)normal.negate();
+ const ci=Math.max(0,Math.min(1,-d.dot(normal))),eta=n1/n2,k=1-eta*eta*(1-ci*ci);
+ const reflected=reflectDirection(d,normal),incident=Math.acos(ci)/RAD;
+ if(k<0)return {reflected,transmitted:null,reflectance:1,incident,refracted:null,total:true,n1,n2};
+ const ct=Math.sqrt(Math.max(0,k)),transmitted=d.clone().multiplyScalar(eta).addScaledVector(normal,eta*ci-ct).normalize();
+ const rs=(n1*ci-n2*ct)/(n1*ci+n2*ct||1e-9),rp=(n2*ci-n1*ct)/(n2*ci+n1*ct||1e-9);
+ return {reflected,transmitted,reflectance:Math.max(0,Math.min(1,(rs*rs+rp*rp)*.5)),incident,refracted:Math.acos(Math.max(0,Math.min(1,ct)))/RAD,total:false,n1,n2};
+}
 // Dünne ideale Sammellinse: Strahlneigung relativ zur optischen Achse.
 // Parallele Eingangsstrahlen schneiden sich exakt in der Brennebene.
 export function refractThinLens(d,point,center,axis,f){
@@ -45,7 +58,7 @@ function targetScreen(engine,x,z){const g=new THREE.Group();g.position.set(x,0,z
 // Laser-Dekorationen werden nie selbst zu Hindernissen.
 export function createLaserWorld(engine){
  const root=new THREE.Group();root.name='Laserstrahlen';root.userData.laserIgnore=true;engine.add(root,{solid:false});
- const ray=new THREE.Raycaster(),normalMatrix=new THREE.Matrix3();let meshes=[];
+ const ray=new THREE.Raycaster(),normalMatrix=new THREE.Matrix3();ray.isLevel5Laser=true;let meshes=[];
  const player=new THREE.Mesh(new THREE.CylinderGeometry(.22,.22,1.70,24),new THREE.MeshBasicMaterial());player.name='Spieler';
  const beamGeo=new THREE.CylinderGeometry(1,1,1,8,1,true),spotGeo=new THREE.PlaneGeometry(1,1);
  const haloTex=canvasTexture(96,96,(c,w,h)=>{const g=c.createRadialGradient(w/2,h/2,0,w/2,h/2,w/2);g.addColorStop(0,'rgba(255,255,255,1)');g.addColorStop(.22,'rgba(255,255,255,.9)');g.addColorStop(.50,'rgba(255,255,255,.27)');g.addColorStop(1,'rgba(255,255,255,0)');c.fillStyle=g;c.fillRect(0,0,w,h);});
@@ -56,16 +69,38 @@ export function createLaserWorld(engine){
  function addSource(color,emit,on=()=>true){const s={color,emit,on,pool:pool(color),result:null};sources.push(s);return s;}
  function prepare(){engine.scene.updateMatrixWorld(true);meshes=[];engine.scene.traverseVisible(o=>{if(!o.isMesh||o===player||o.userData.laserIgnore||o.material?.visible===false)return;for(let n=o.parent;n;n=n.parent)if(n.userData.laserIgnore)return;meshes.push(o);});player.position.set(engine.camera.position.x,.85,engine.camera.position.z);player.updateMatrixWorld(true);meshes.push(player);}
  function hitAt(p,d){ray.set(p,d);ray.near=EPS*.5;ray.far=40;return ray.intersectObjects(meshes,false).find(h=>h.face&&h.distance>=EPS*.5)||null;}
- function drawSegment(p,a,b,hit,time,radius){const delta=b.clone().sub(a),l=delta.length();if(l<EPS)return;for(const [mesh,r] of [[p.core,.0025],[p.halo,.007]]){mesh.visible=true;mesh.position.copy(a).lerp(b,.5);mesh.quaternion.setFromUnitVectors(Y,delta.clone().normalize());mesh.scale.set(r,l,r);}if(!hit)return;const n=hit.face.normal.clone().applyMatrix3(normalMatrix.getNormalMatrix(hit.object.matrixWorld)).normalize();if(n.dot(delta)>0)n.negate();const pulse=1+.08*Math.sin(time*5);for(const [m,s] of [[p.spot,radius*pulse],[p.white,radius*.30]]){m.visible=true;m.position.copy(hit.point).addScaledVector(n,m===p.white?.0018:.0012);m.quaternion.setFromUnitVectors(Z,n);m.scale.set(s,s,1);}}
- function trace(s,time){s.pool.hide();if(!s.on()){s.result=null;return;}const start=s.emit();let origin=start.origin.clone(),d=start.direction.clone().normalize(),reflections=0,lenses=0,last=null;const segments=[],mirrorHits=[];
-  for(let i=0;i<13;i++){const hit=hitAt(origin,d),end=hit?hit.point:origin.clone().addScaledVector(d,40);drawSegment(s.pool.ensure(i),origin,end,hit,time,start.spotSize||.045);segments.push({from:origin.clone(),to:end.clone(),object:hit?.object||null});last=hit;if(!hit)break;
-   const info=hit.object.userData;const n=hit.face.normal.clone().applyMatrix3(normalMatrix.getNormalMatrix(hit.object.matrixWorld)).normalize();
-   if(info.laserMirror&&reflections<10){d=reflectDirection(d,n);reflections++;mirrorHits.push(info.laserSlotId??null);}
-   else if(info.laserLens&&lenses<2){const opt=info.laserLens;d=refractThinLens(d,hit.point,opt.center(),opt.axis(),opt.f);lenses++;}
-   else break;
-   origin=hit.point.clone().addScaledVector(d,EPS);
+ function drawSegment(p,a,b,hit,time,radius,strength=1){const scale=Math.sqrt(Math.max(.025,strength));radius*=scale;const delta=b.clone().sub(a),l=delta.length();if(l<EPS)return;for(const [mesh,r] of [[p.core,.0025],[p.halo,.007]]){mesh.visible=true;mesh.position.copy(a).lerp(b,.5);mesh.quaternion.setFromUnitVectors(Y,delta.clone().normalize());mesh.scale.set(r*scale,l,r*scale);}if(!hit)return;const n=hit.face.normal.clone().applyMatrix3(normalMatrix.getNormalMatrix(hit.object.matrixWorld)).normalize();if(n.dot(delta)>0)n.negate();const pulse=1+.08*Math.sin(time*5);for(const [m,s] of [[p.spot,radius*pulse],[p.white,radius*.30]]){m.visible=true;m.position.copy(hit.point).addScaledVector(n,m===p.white?.0018:.0012);m.quaternion.setFromUnitVectors(Z,n);m.scale.set(s,s,1);}}
+ function trace(s,time){
+  s.pool.hide();if(!s.on()){s.result=null;return;}
+  const start=s.emit(),pending=[{origin:start.origin.clone(),d:start.direction.clone().normalize(),strength:1,primary:true}],limit=96;
+  let used=0,spawned=0;
+  for(let cursor=0;cursor<pending.length&&used<limit;cursor++){
+   const branch=pending[cursor];let {origin,d,strength}=branch,reflections=0,lenses=0,surfaceBounces=0,last=null;
+   const segments=[],mirrorHits=[],lensHits=[],boundaries=[];
+   for(let i=0;i<limit&&used<limit;i++){
+    const hit=hitAt(origin,d),end=hit?hit.point:origin.clone().addScaledVector(d,40);
+    drawSegment(s.pool.ensure(used++),origin,end,hit,time,start.spotSize||.045,strength);
+    segments.push({from:origin.clone(),to:end.clone(),object:hit?.object||null});last=hit;if(!hit)break;
+    const info=hit.object.userData,n=hit.face.normal.clone().applyMatrix3(normalMatrix.getNormalMatrix(hit.object.matrixWorld)).normalize();
+    if(info.laserMirror&&reflections<10){d=reflectDirection(d,n);reflections++;mirrorHits.push(info.laserSlotId??null);}
+    else if(info.laserLens){
+     // Jede getroffene Linse wirkt; auch mehrere Linsen nacheinander.
+     const opt=info.laserLens;d=refractThinLens(d,hit.point,opt.center(),opt.axis(),opt.f);lenses++;lensHits.push(opt);
+    }
+    else if(info.laserBoundary&&surfaceBounces<12){
+     const medium=info.laserBoundary,opt=opticalBoundary(d,n,medium.nInside,medium.nOutside);
+     boundaries.push({object:hit.object,point:hit.point.clone(),...opt});surfaceBounces++;
+     if(opt.total){d=opt.reflected;}
+     else{
+      const r=strength*opt.reflectance;
+      if(r>.004&&spawned<12){pending.push({origin:hit.point.clone().addScaledVector(opt.reflected,EPS),d:opt.reflected,strength:r,primary:false});spawned++;}
+      d=opt.transmitted;strength*=1-opt.reflectance;if(strength<.003)break;
+     }
+    }else break;
+    origin=hit.point.clone().addScaledVector(d,EPS);
+   }
+   if(branch.primary)s.result={hit:last,reflections,lenses,segments,mirrorHits,lensHits,boundaries};
   }
-  s.result={hit:last,reflections,lenses,segments,mirrorHits};
  }
  return {addSource,update(time){prepare();for(const s of sources)trace(s,time);},dispose(){player.geometry.dispose();player.material.dispose();beamGeo.dispose();spotGeo.dispose();haloTex.dispose();}};
 }
@@ -92,11 +127,16 @@ function flatLens(mm){
 function buildLensStation(engine,world){
  const x=-5.6,z=4.0,lx=-5.85,lensY=.86,p=V(lx,lensY,z);table(engine,x,z,3.8,1.75);table(engine,-2.55,z,2.15,2.05);
  const target=choose(FOCALS),f=target*SCALE/1000,screen=targetScreen(engine,lx+f+.013,z);
- const holder=new THREE.Group();holder.position.set(lx,0,z);for(const side of [-1,1])holder.add(box(.29,.045,.045,M(0x56656b),0,.823,side*.265),box(.09,.08,.035,M(0x697a80),0,.885,side*.265));fixed(engine,holder);ring(engine,p,.235);
+ // Nur die flache Messmarkierung bleibt, ohne Halterung oder Verriegelung.
+ ring(engine,p,.235);
+ for(const [w,d] of [[.085,.008],[.008,.085]]){
+  const mark=new THREE.Mesh(new THREE.PlaneGeometry(w,d),new THREE.MeshBasicMaterial({color:0x687b84,side:THREE.DoubleSide}));
+  mark.rotation.x=-Math.PI/2;mark.position.set(lx,.803,z);mark.userData.laserIgnore=true;mark.raycast=()=>{};engine.add(mark,{solid:false});
+ }
  engine.add(flatPlate('Optische Bank · 10:1',.86,.11,lx-.85,z+.64),{solid:false});
  const laser=emitter(engine,V(-7.13,lensY,z),X,0xff0000,{multiple:true,low:true});const sources=[-.14,-.07,0,.07,.14].map(u=>world.addSource(0xff0000,()=>laser.emit(u,.027),()=>laser.on));
- const out=display(engine,lx,z+.65,.52,'A');out.set('--');let mounted=null,solved=false;
- const options=[...FOCALS,-48,-62,-77,-94],slots=[];
+ const out=display(engine,lx,z+.65,.52,'A');out.set('--');let solved=false;
+ const options=[...FOCALS,-48,-62,-77,-94];
  options.forEach((mm,i)=>{const home=V(-3.34+(i%4)*.52,.80,z-.66+Math.floor(i/4)*.64);
   engine.add(flatPlate(`${mm<0?'−'+Math.abs(mm):mm} mm`,.30,.085,home.x,home.z+.265,.801),{solid:false});
   const g=new THREE.Group();g.name=`${mm>0?'Sammellinse':'Zerstreuungslinse'} ${mm} mm`;g.position.copy(home);
@@ -104,15 +144,17 @@ function buildLensStation(engine,world){
   // Die ideale optische Mittelebene ist nur für die Laserberechnung zuständig.
   // Beim Anvisieren kann sie die sichtbare Linse nicht verdecken.
   const optical=new THREE.Mesh(new THREE.PlaneGeometry(.410,.116),new THREE.MeshBasicMaterial({side:THREE.DoubleSide,colorWrite:false,depthWrite:false}));optical.rotation.y=Math.PI/2;optical.position.y=.06;
-  optical.userData.noCollider=true;optical.userData.laserLens={f:mm*SCALE/1000,center:()=>optical.getWorldPosition(V()),axis:()=>X.clone().applyQuaternion(g.getWorldQuaternion(new THREE.Quaternion()))};g.add(optical);
-  const slot={g,mm,home};slots.push(slot);
-  engine.register(g,{draggable:true,rotatable:false,compoundCollider:true,lift:.08,hoverHint:`${g.name} · aufnehmen`,isMounted:()=>mounted===slot,
-   onGrab(){if(mounted===slot)mounted=null;return true;},
-   onHeldPlace(){if(mountAim(engine,p,.30)){if(mounted)return false;g.position.set(lx,.8,z);g.rotation.set(0,0,0);mounted=slot;g.updateMatrixWorld(true);return true;}
-    if(mountAim(engine,home,.21)&&!slots.some(q=>q!==slot&&q.g.position.distanceTo(home)<.22)){g.position.copy(home);g.rotation.set(0,0,0);g.updateMatrixWorld(true);return true;}
-   }});
+  optical.userData.noCollider=true;optical.userData.laserLens={mm,f:mm*SCALE/1000,center:()=>optical.getWorldPosition(V()),axis:()=>X.clone().applyQuaternion(g.getWorldQuaternion(new THREE.Quaternion()))};g.add(optical);
+  engine.register(g,{draggable:true,rotatable:true,rotationStep:5,rotationKeys:['Q','E'],level5Lens:true,compoundCollider:true,lift:.08,hoverHint:`${g.name} · aufnehmen / Q/E drehen`});
  });
- return {near:V(x,.8,z),areas:[V(x,.8,z),V(-2.55,.8,z)],update(){const hits=sources.map(s=>s.result);const focused=mounted&&laser.on&&mounted.mm===target&&hits.every(r=>r?.lenses===1&&r.hit?.object===screen)&&hits.every(r=>r.hit.point.distanceTo(hits[2].hit.point)<.0006);if(focused&&!solved){solved=true;engine.audio.play('confirm');}out.set(solved?digits(target):'--',solved);},get solved(){return solved;},code:digits(target)};
+ return {near:V(x,.8,z),areas:[V(x,.8,z),V(-2.55,.8,z)],update(){
+  // Die Aufgabe misst weiterhin eine einzelne passende Sammellinse an
+  // der Bankmarkierung. Freie Mehrlinsenanordnungen werden unabhängig davon vollständig berechnet.
+  const hits=sources.map(s=>s.result),focused=laser.on&&hits.every(r=>r?.lenses===1&&r.lensHits[0].mm===target&&r.hit?.object===screen)&&
+   hits.every(r=>r.hit.point.distanceTo(hits[2].hit.point)<.015)&&hits[2].lensHits[0].center().distanceTo(p)<.065;
+  if(focused&&!solved){solved=true;engine.audio.play('confirm');}
+  out.set(solved?digits(target):'--',solved);
+ },get solved(){return solved;},code:digits(target)};
 }
 function mirrorEnvironment(){return canvasTexture(512,256,(c,w,h)=>{const g=c.createLinearGradient(0,0,0,h);g.addColorStop(0,'#aeb9c4');g.addColorStop(.32,'#e5ebef');g.addColorStop(.52,'#64717b');g.addColorStop(1,'#353e46');c.fillStyle=g;c.fillRect(0,0,w,h);for(const x of [36,196,356]){c.fillStyle='#ffffff';c.fillRect(x,30,72,17);c.fillStyle='#d8e4ed';c.fillRect(x,118,10,85);}});}
 function mirror(engine,p,yaw,{movable=false,findSlot=null,angleStep=false,name='Planspiegel',slotId=null,env=null}={}){
@@ -122,7 +164,7 @@ function mirror(engine,p,yaw,{movable=false,findSlot=null,angleStep=false,name='
  const face=new THREE.Mesh(new THREE.PlaneGeometry(.28,.22),silver);face.position.y=.18;face.userData.laserMirror=true;face.userData.laserSlotId=slotId;face.name='Spiegelfläche';g.add(face);
  for(const a of [-1,1])g.add(box(.014,.245,.025,frame,a*.148,.18,0),box(.31,.014,.025,frame,0,.18+a*.116,0));
  let slot=null;const opts={solid:true,compoundCollider:true,draggable:movable,rotatable:angleStep,rotationStep:5,rotationKeys:['Q','E'],fixedPivot:true,hoverHint:angleStep?'Spiegel · Q −5° / E +5°':name,onTurnCommand(mode){if(!angleStep||!['Q','E'].includes(mode))return false;g.rotation.y+=mode==='Q'?-5*RAD:5*RAD;g.updateMatrixWorld(true);return true;}};
- if(movable){opts.isMounted=()=>!!(slot||g.userData.initialMirrorSlot);opts.onGrab=()=>{const old=slot||g.userData.initialMirrorSlot;if(old){old.occupant=null;slot=null;g.userData.initialMirrorSlot=null;face.userData.laserSlotId=null;}return true;};opts.onHeldPlace=()=>{const dest=findSlot?.();if(!dest)return;slot=dest;dest.occupant=g;face.userData.laserSlotId=dest.id;g.position.copy(dest.p);g.updateMatrixWorld(true);return true;};}
+ if(movable){opts.isMounted=()=>!!(slot||g.userData.initialMirrorSlot);opts.onGrab=()=>{const old=slot||g.userData.initialMirrorSlot;if(old){old.occupant=null;slot=null;g.userData.initialMirrorSlot=null;face.userData.laserSlotId=null;}return true;};opts.onHeldPlace=()=>{const dest=findSlot?.();if(!dest)return;slot=dest;dest.occupant=g;face.userData.laserSlotId=dest.id;g.position.copy(dest.p);g.rotation.y=dest.yaw+Math.round((g.rotation.y-dest.yaw)/(5*RAD))*5*RAD;g.updateMatrixWorld(true);return true;};}
  engine.register(g,opts);return g;
 }
 function sensor(engine,p,dir,color,width=.075){const g=new THREE.Group();g.name='Zielsensor';g.position.copy(p);g.quaternion.setFromUnitVectors(Z,dir.clone().normalize());const mat=M(color,{emissive:color,emissiveIntensity:.18});const face=new THREE.Mesh(new THREE.PlaneGeometry(width,.105),new THREE.MeshBasicMaterial({color,side:THREE.DoubleSide,toneMapped:false}));face.userData.sensor=true;g.add(face,box(width+.04,.15,.08,M(0x36454e),0,0,-.041),box(.16,.035,.17,mat,0,-.162,-.03));fixed(engine,g);return {face,set(on){mat.emissiveIntensity=on?2:.18;}};}
@@ -141,53 +183,176 @@ function buildAngleStation(engine,world){
  return {near:V(cx,.8,4.02),update(){const hit=source.result?.hit?.object===detector.face&&source.result.reflections===1&&angle===target;detector.set(hit);if(hit&&!solved){solved=true;engine.audio.play('confirm');}out.set(solved?`${target}°`:'––°',solved);},get solved(){return solved;},code:digits(target),laser:laser.g};
 }
 
-// Rot bleibt exakt wie in V5.49. Grün und Blau besitzen unabhängig
-// wechselnde rechtwinklige Wege. Alle Sollwinkel sind Vielfache von 5°.
+// Rot bleibt unverändert. Grün und Blau haben vier eigenständige
+// nicht-rechtwinklige, teilweise rückläufige Strahlwege mit drei/vier Spiegeln.
 export const ROUTES=Object.freeze([
  {color:0xff0000,label:'Rot',center:-3.8,points:[[-1.58,-.62],[-.83,-.62],[-.83,.62],[1.48,.62]],blockers:[[.0,.02],[.22,-.62]]},
- {color:0x00ff00,label:'Grün',center:0,points:[[-1.58,-.62],[-.83,-.62],[-.83,.62],[.82,.62],[.82,-.62]],blockers:[[-.12,-.62],[1.42,.62]]},
- {color:0x0000ff,label:'Blau',center:3.8,points:[[-1.58,-.62],[-1.03,-.62],[-1.03,.62],[.02,.62],[.02,-.62],[1.48,-.62]],blockers:[[-.49,-.62],[.73,.62]]}
+ {color:0x00ff00,label:'Grün',center:0},
+ {color:0x0000ff,label:'Blau',center:3.8}
 ]);
-export function routeVariant(index,variant){
- if(index===0||variant===0)return ROUTES[index];
- const base=ROUTES[index],sign=variant%2?-1:1,alt=variant>=2,a=index===1?(alt?-.64:-.95):(alt?-.89:-1.12),b=index===1?(alt?1.02:.64):(alt?.22:-.10),d=alt?.73:.62;
- const points=index===1?[[-1.58,-d],[a,-d],[a,d],[b,d],[b,-d]]:[[-1.58,-d],[a,-d],[a,d],[b,d],[b,-d],[1.48,-d]];
- // Hindernis auf der direkten Sichtlinie, aber nie auf einem Sollsegment.
- const blockers=index===1?[[(a+b)/2,-d],[1.48,d]]:[[(a+b)/2,-d],[(b+1.48)/2,d]];
- return {...base,points:points.map(([x,z])=>[x,z*sign]),blockers:blockers.map(([x,z])=>[x,z*sign])};
-}
+const DIAGONAL_ROUTES=[
+ [
+  [[-1.58,-.68],[-.98,.45],[-.08,-.59],[.72,.64],[1.48,-.27]],
+  [[-1.58,-.65],[-.60,-.37],[-.98,.69],[.65,.43],[1.48,-.52]],
+  [[-1.55,.65],[-1.04,-.50],[-.15,.68],[.64,-.32],[1.48,.43]],
+  [[-1.58,.50],[-.77,.65],[-.16,-.67],[.60,.42],[1.48,-.48]]
+ ],
+ [
+  [[-1.58,-.72],[-1.12,.62],[-.45,-.62],[.29,.57],[.86,-.61],[1.49,.53]],
+  [[-1.58,-.69],[-.70,-.43],[-1.04,.66],[.43,.39],[.12,-.67],[1.48,-.28]],
+  [[-1.58,.61],[-1.03,-.58],[-.29,.69],[.27,-.59],[.88,.50],[1.50,-.44]],
+  [[-1.58,.62],[-.57,.40],[-.99,-.68],[.38,-.42],[.18,.68],[1.49,.26]]
+ ]
+];
 function distanceSegment(p,a,b){const dx=b[0]-a[0],dz=b[1]-a[1],t=Math.max(0,Math.min(1,((p[0]-a[0])*dx+(p[1]-a[1])*dz)/(dx*dx+dz*dz)));return Math.hypot(p[0]-a[0]-t*dx,p[1]-a[1]-t*dz);}
-export function extraSlots(route){
- const pool=[];for(const x of [-1.45,-.95,-.45,.05,.55,1.05,1.45])for(const z of [-.66,0,.66]){const p=[x,z];if(route.points.slice(1).every((b,i)=>distanceSegment(p,route.points[i],b)>.36)&&route.blockers.every(q=>Math.hypot(x-q[0],z-q[1])>.42))pool.push(p);}
- return pool.sort((a,b)=>a[0]-b[0]).filter((p,i,arr)=>i===0||arr.slice(0,i).every(q=>Math.hypot(p[0]-q[0],p[1]-q[1])>.37)).slice(0,3);
+function mazePockets(points){
+ const clear=p=>Math.min(...points.slice(1).map((b,i)=>distanceSegment(p,points[i],b)));
+ const pool=[];
+ for(let x=-154;x<=154;x+=14)for(let z=-85;z<=85;z+=14){
+  const p=[x/100,z/100];if(clear(p)>.36&&!(Math.abs(p[0])<.55&&p[1]>.72)&&[points[0],points.at(-1)].every(q=>Math.hypot(p[0]-q[0],p[1]-q[1])>.42))pool.push(p);
+ }
+ // Feste Hindernisse bevorzugt zwischen Quelle und Ziel, aber nie auf
+ // einem der erforderlichen Sollstrahlen. Freie zusätzliche Spiegelplätze.
+ pool.sort((a,b)=>distanceSegment(a,points[0],points.at(-1))-distanceSegment(b,points[0],points.at(-1))||clear(b)-clear(a));
+ const chosen=[];
+ for(const p of pool){if(chosen.every(q=>Math.hypot(p[0]-q[0],p[1]-q[1])>.43))chosen.push(p);if(chosen.length===8)break;}
+ return chosen;
 }
+export function routeVariant(index,variant){
+ if(index===0)return ROUTES[0];
+ const base=ROUTES[index],points=DIAGONAL_ROUTES[index-1][((variant%4)+4)%4].map(p=>[...p]);
+ const pockets=mazePockets(points);
+ return {...base,points,blockers:pockets.slice(0,3),alternatives:pockets.slice(3)};
+}
+export function extraSlots(route){return route.alternatives||[];}
 export function mirrorYaw(a,b,c){const d=b.clone().sub(a).normalize(),out=c.clone().sub(b).normalize(),n=d.clone().sub(out).normalize();return Math.atan2(n.x,n.z);}
 function buildMultiStation(engine,world){
  const z=.15,slots=[],channels=[],crateCandidates=[],extras=[],routes=[ROUTES[0],routeVariant(1,random(4)),routeVariant(2,random(4))];const code=digits(10+random(90));
  for(const route of routes){table(engine,route.center,z,3.8,2.25);const pts=route.points.map(([x,d])=>V(route.center+x,BEAM_Y,z+d)),firstSlot=slots.length;
-  for(let i=1;i<pts.length-1;i++)slots.push({id:slots.length,p:V(pts[i].x,.8,pts[i].z),yaw:mirrorYaw(pts[i-1],pts[i],pts[i+1]),occupant:null});
+  for(let i=1;i<pts.length-1;i++)slots.push({id:slots.length,p:V(pts[i].x,.8,pts[i].z),yaw:mirrorYaw(pts[i-1],pts[i],pts[i+1]),route:route.label,occupant:null});
   for(const [x,d] of route.blockers)fixed(engine,box(.25,.36,.25,M(0x52616a),route.center+x,.98,z+d));
   const start=pts[0],end=pts.at(-1),d=pts[1].clone().sub(start).normalize(),incoming=end.clone().sub(pts.at(-2)).normalize();
   const las=emitter(engine,start,d,route.color,{hover:`${route.label}-Laser · Rechtsklick: ein/aus`}),det=sensor(engine,end,incoming.clone().negate(),route.color,.09),source=world.addSource(route.color,()=>las.emit(),()=>las.on);
   channels.push({source,det,required:pts.length-2,expected:Array.from({length:pts.length-2},(_,i)=>firstSlot+i)});
   engine.add(flatPlate(`${route.label}-Laser`,.42,.12,start.x,start.z-.31),{solid:false});
   engine.add(flatPlate(`${route.label}-Sensor`,.48,.12,end.x,end.z+(end.z>z?.31:-.31)),{solid:false});
-  for(let i=1;i<pts.length;i++){const a=pts[i-1],b=pts[i];if(a.distanceTo(b)>.90)crateCandidates.push(a.clone().lerp(b,.5));}
+  for(let i=1;i<pts.length;i++){const a=pts[i-1],b=pts[i];if(a.distanceTo(b)>.90){const p=a.clone().lerp(b,.5);const safe=route.label==='Rot'||[...route.blockers,...extraSlots(route)].every(([xx,zz])=>Math.hypot(p.x-route.center-xx,p.z-z-zz)>.36);if(safe)crateCandidates.push(p);}}
  }
  for(const route of routes.slice(1))for(const [x,d] of extraSlots(route))extras.push({id:9+extras.length,p:V(route.center+x,.8,z+d),yaw:0,occupant:null});
  const missing=random(slots.length);
- for(let i=0;i<slots.length;i++){const s=slots[i];ring(engine,s.p,.18);if(i===missing)continue;const initial=s.yaw+choose([-30,-20,-15,15,20,30])*RAD;s.occupant=mirror(engine,s.p,initial,{angleStep:true,slotId:s.id});}
- // Leerer echter Platz und falscher Platz sind optisch identisch.
- // Zusätzliche mögliche Spiegelplätze für Grün und Blau. Je ein zusätzlicher
- // beweglicher Spiegel je Farbe; die übrigen Kreise sind alternative Aufnahmen.
- for(const s of extras)ring(engine,s.p,.18);
  const findSlot=()=>[...slots,...extras].find(s=>!s.occupant&&mountAim(engine,s.p,.21));
- for(const route of routes.slice(1)){const extra=extras.find(s=>Math.abs(s.p.x-route.center)<1.9);if(extra){const g=mirror(engine,extra.p,choose([0,45,90,135])*RAD,{movable:true,angleStep:true,findSlot,slotId:extra.id});extra.occupant=g;g.userData.initialMirrorSlot=extra;}}
+ for(const s of [...slots,...extras])ring(engine,s.p,.18);
+ // Rot unverändert, Grün und Blau frei versetzbar. Je eine anfangs
+ // verlegte Position und zusätzliche alternative Kreise pro Farbe.
+ for(let i=0;i<slots.length;i++){
+  const s=slots[i];if(i===missing)continue;
+  const initial=s.yaw+choose([-40,-30,-20,-15,15,20,30,40])*RAD;
+  if(s.route==='Rot'){s.occupant=mirror(engine,s.p,s.yaw+choose([-30,-20,-15,15,20,30])*RAD,{angleStep:true,slotId:s.id});continue;}
+  const route=routes.find(r=>r.label===s.route);
+  const first=slots.find(q=>q.route===s.route&&q.id!==missing)===s;
+  const alternative=first?extras.find(q=>!q.occupant&&Math.abs(q.p.x-route.center)<1.9):null;
+  const home=alternative||s;
+  const g=mirror(engine,home.p,initial,{movable:true,angleStep:true,findSlot,slotId:home.id});
+  home.occupant=g;g.userData.initialMirrorSlot=home;
+ }
+ // Ein weiterer freier Spiegel in jeder der beiden schwierigeren Farben.
+ for(const route of routes.slice(1)){
+  const extra=extras.find(s=>!s.occupant&&Math.abs(s.p.x-route.center)<1.9);
+  if(extra){const g=mirror(engine,extra.p,choose([0,45,90,135])*RAD,{movable:true,angleStep:true,findSlot,slotId:extra.id});extra.occupant=g;g.userData.initialMirrorSlot=extra;}
+ }
  table(engine,6.85,-2.65,1.55,1.0);const spare=mirror(engine,V(6.85,.8,-2.65),0,{movable:true,angleStep:true,findSlot});
  // Zwei getrennte, tragbare Kisten auf zufällig gewählten Sollsegmenten.
  const first=random(crateCandidates.length),a=crateCandidates.splice(first,1)[0];const candidates=crateCandidates.filter(p=>p.distanceTo(a)>.55);const b=choose(candidates);for(const p of [a,b]){const g=new THREE.Group();g.name='Transportkiste';g.position.set(p.x,.8,p.z);const wood=M(0x9b7853,{roughness:.9});g.add(box(.30,.30,.30,wood,0,.15,0));for(const dx of [-.105,.105])g.add(box(.045,.025,.305,M(0x76583d),dx,.312,0));engine.register(g,{draggable:true,rotatable:false,compoundCollider:true,hoverHint:'Transportkiste wegräumen'});}
  const out=display(engine,0,z+1.0,.75,'C');out.set('0 / 3');let solved=false;
  return {near:V(0,.8,z),areas:routes.map(r=>V(r.center,.8,z)),update(){let count=0;for(const c of channels){const hit=c.source.result?.hit?.object===c.det.face&&c.source.result.reflections===c.required&&(c.required===2?c.expected.every((id,i)=>c.source.result.mirrorHits[i]===id):new Set(c.source.result.mirrorHits).size===c.required&&c.source.result.mirrorHits.every(id=>Number.isInteger(id)));c.det.set(hit);if(hit)count++;}if(count===3&&!solved){solved=true;engine.audio.play('confirm');}out.set(solved?code:`${count} / 3`,solved);},get solved(){return solved;},code,spare};
+}
+
+// Freies Demonstrationsexperiment (kein Türcode, keine zusätzliche Aufgabe).
+// Das Becken hat eine reale 3D-Wassergrenze; dieselbe Raycasting-Welt
+// verarbeitet auch Strahlen, die von ausserhalb in das Becken gelangen.
+function buildWaterStation(engine,world){
+ const x=-.26,z=-4.70,w=2.90,d=.92,bottom=.865,level=1.305,top=1.69;
+ table(engine,x,z,3.85,1.65);
+ const rig=new THREE.Group();rig.position.set(x,0,z);engine.add(rig,{solid:false});
+ const dark=M(0x27373d,{roughness:.85});
+ rig.add(box(w+.12,.065,d+.12,dark,0,bottom-.0325,0));
+ // Dunkler, fester Boden fängt Strahlen auf. Durchsichtige Glaswände
+ // sind optisch dünn; die Wasser/Luft-Grenzen übernehmen die Brechung.
+ const glass=new THREE.MeshPhysicalMaterial({color:0xb4e9eb,roughness:.12,transparent:true,opacity:.15,side:THREE.DoubleSide,depthWrite:false});
+ function glassPane(ww,hh,dd,px,py,pz){
+  const m=box(ww,hh,dd,glass,px,py,pz);m.castShadow=false;m.receiveShadow=false;m.userData.laserIgnore=true;m.raycast=()=>{};rig.add(m);return m;
+ }
+ glassPane(w,top-bottom,.022,0,(top+bottom)/2,d/2);
+ glassPane(w,top-bottom,.022,0,(top+bottom)/2,-d/2);
+ for(const sign of [-1,1])glassPane(.022,top-bottom,d,sign*w/2,(top+bottom)/2,0);
+ // Lesbare horizontale Wasseroberfläche; darunter eine transparente Wasserfüllung.
+ const waterMaterial=new THREE.MeshPhysicalMaterial({color:0x58c9cf,transparent:true,opacity:.13,roughness:.14,depthWrite:false,side:THREE.DoubleSide});
+ const fluid=new THREE.Mesh(new THREE.BoxGeometry(w-.012,level-bottom,d-.012),waterMaterial);
+ fluid.position.set(0,(bottom+level)/2,0);fluid.userData.laserIgnore=true;fluid.raycast=()=>{};fluid.castShadow=false;rig.add(fluid);
+ const surface=new THREE.Mesh(new THREE.PlaneGeometry(w,d),new THREE.MeshPhysicalMaterial({color:0x9be4e6,transparent:true,opacity:.26,roughness:.06,side:THREE.DoubleSide,depthWrite:false}));
+ surface.rotation.x=-Math.PI/2;surface.position.y=level;surface.raycast=()=>{};surface.userData.laserIgnore=true;rig.add(surface);
+ // Jede Grenzfläche hat eine nach aussen gerichtete Normale. Die optischen
+ // Flächen sind unsichtbar für die Mausauswahl, aber real für alle Laser.
+ function boundary(ww,hh,px,py,pz,rx=0,ry=0,surfaceFlag=false){
+  const m=new THREE.Mesh(new THREE.PlaneGeometry(ww,hh),new THREE.MeshBasicMaterial({side:THREE.DoubleSide,colorWrite:false,depthWrite:false}));
+  m.position.set(px,py,pz);m.rotation.set(rx,ry,0);m.userData.noCollider=true;
+  m.userData.laserBoundary={nInside:1.333,nOutside:1,waterSurface:surfaceFlag};
+  m.raycast=function(ray,hits){if(ray.isLevel5Laser)THREE.Mesh.prototype.raycast.call(this,ray,hits);};
+  rig.add(m);return m;
+ }
+ const upper=boundary(w,d,0,level,0,-Math.PI/2,0,true);
+ for(const side of [-1,1]){
+  boundary(d,level-bottom,side*w/2,(level+bottom)/2,0,0,side*Math.PI/2);
+  boundary(w,level-bottom,0,(level+bottom)/2,side*d/2,0,side===1?0:Math.PI);
+ }
+ // Dünne, dunkle Kanten definieren das tatsächliche rechteckige Glasbecken.
+ for(const yy of [bottom,top]){for(const side of [-1,1]){rig.add(box(w+.045,.026,.023,dark,0,yy,side*d/2),box(.023,.026,d+.045,dark,side*w/2,yy,0));}}
+ // Zwei unabhängig einstellbare Laser: ein Strahl aus Luft, ein Strahl aus Wasser.
+ // Die Achsen werden in Einfallswinkeln gegen das Lot eingestellt.
+ const configs=[
+  {name:'Luft → Wasser',y:1.55,z:.19,dy:-1,angle:40,color:0x45ff62},
+  {name:'Wasser → Luft',y:1.035,z:-.19,dy:1,angle:40,color:0x45ff62}
+ ],lasers=[];
+ for(const c of configs){
+  const p=V(x-1.08,c.y,z+c.z),dir=()=>V(Math.sin(c.angle*RAD),c.dy*Math.cos(c.angle*RAD),0);
+  let laser;
+  function turn(mode){if(!['Q','E'].includes(mode))return false;c.angle=THREE.MathUtils.clamp(c.angle+(mode==='Q'?-1:1),0,80);laser.g.quaternion.setFromUnitVectors(Z,dir());laser.g.updateMatrixWorld(true);return true;}
+  laser=emitter(engine,p,dir(),c.color,{turn,hover:`${c.name} · Q/E ±1° · Rechtsklick Laser`});
+  laser.g.scale.setScalar(.56);laser.g.name=c.name+' – Winkellaser';
+  engine.objects.get(laser.g).rotationStep=1;
+  // Kleine Gehäuse sind fest im Becken angeordnet, nicht in einer Lösungshalterung.
+  const source=world.addSource(c.color,()=>laser.emit(0,.024),()=>laser.on);
+  lasers.push({c,laser,source});
+ }
+ // Messwerte direkt am realen Versuch; kein Code und kein Prüftaster.
+ const panel=new THREE.Group();panel.position.set(x,.805,z+.635);engine.add(panel,{solid:false});
+ panel.add(box(2.86,.026,.29,dark,0,.013,0));
+ const cv=document.createElement('canvas');cv.width=1200;cv.height=160;
+ const ctx=cv.getContext('2d'),tex=new THREE.CanvasTexture(cv);tex.colorSpace=THREE.SRGBColorSpace;
+ const face=new THREE.Mesh(new THREE.PlaneGeometry(2.80,.265),new THREE.MeshBasicMaterial({map:tex,toneMapped:false}));
+ face.rotation.x=-Math.PI/2;face.position.y=.027;face.userData.laserIgnore=true;panel.add(face);
+ // Lot am tatsächlichen Auftreffpunkt der jeweiligen Oberfläche.
+ const normalLines=lasers.map(()=>{const m=new THREE.Mesh(new THREE.CylinderGeometry(.0025,.0025,.59,8),new THREE.MeshBasicMaterial({color:0xe0e7e6,transparent:true,opacity:.65,toneMapped:false}));m.visible=false;m.userData.laserIgnore=true;m.raycast=()=>{};engine.add(m,{solid:false});return m;});
+ const title=plate('LICHTBRECHUNG & TOTALREFLEXION',2.56,.115,{font:45});title.position.set(x,1.81,z-d/2-.012);engine.add(title,{solid:false});
+ // Das Titelschild sitzt auf der oberen Beckenkante, nicht im Raum schwebend.
+ const header=box(2.64,.145,.043,dark,x,1.796,z-d/2-.036);engine.add(header,{solid:false});
+ for(const sign of [-1,1])engine.add(box(.045,.085,.045,dark,x+sign*1.20,1.725,z-d/2-.036),{solid:false});
+ let last='';
+ function update(){
+  const values=lasers.map(({c,laser,source},i)=>{
+   const boundary=source.result?.boundaries.find(b=>b.object===upper),lot=normalLines[i];
+   lot.visible=!!(laser.on&&boundary);
+   if(lot.visible)lot.position.copy(boundary.point);
+   if(!laser.on)return [c.name,`Einfall ${c.angle}°`,'Laser aus'];
+   if(!boundary)return [c.name,`Einfall ${c.angle}°`,'Kein Oberflächentreffer'];
+   const a=boundary.incident.toFixed(1).replace('.',','),b=boundary.refracted?.toFixed(1).replace('.',',');
+   return [c.name,`Einfall ${a}°`,boundary.total?'TOTALREFLEXION':`Brechung ${b}°`];
+  });
+  const state=values.flat().join('|');if(state===last)return;last=state;
+  ctx.fillStyle='#101e24';ctx.fillRect(0,0,1200,160);ctx.fillStyle='#455d63';ctx.fillRect(599,10,2,140);
+  values.forEach(([name,a,b],i)=>{const left=i*600+300;ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillStyle='#bcccd2';ctx.font='bold 34px system-ui';ctx.fillText(name,left,35);ctx.fillStyle='#e4f5ec';ctx.font='bold 37px system-ui';ctx.fillText(a,left,82);ctx.fillStyle=b==='TOTALREFLEXION'?'#ffce7d':'#91f9ac';ctx.font='bold 32px system-ui';ctx.fillText(b,left,131,560);});tex.needsUpdate=true;
+ }
+ return {near:V(x,.8,z),update};
 }
 
 function installUV(engine){
@@ -237,14 +402,14 @@ function addPropTables(engine){
 function terminal(engine,stations){const g=new THREE.Group();g.name='Türterminal';g.position.set(1.99,1.66,-8.16);g.add(box(.56,.75,.20,M(0x293a43)));const label=plate('PIN · 6 Ziffern',.47,.14);label.position.set(0,.23,.106);g.add(label);for(let i=0;i<12;i++){const x=(i%3-1)*.14,y=.06-Math.floor(i/3)*.125;g.add(box(.11,.09,.025,M(0x6d8087),x,y,.113));const p=plate(['1','2','3','4','5','6','7','8','9','C','0','OK'][i],.09,.07);p.position.set(x,y,.13);g.add(p);}engine.register(g,{interactive:true,hoverHint:'Sechsstelligen Türcode eingeben',onClick(){engine.requestCode({title:'Türcode · Labor 5',numeric:true,length:6,source:g,check:value=>stations.every(s=>s.solved)&&value===stations.map(s=>s.code).join('')});}});}
 export function buildLevel(engine){
  engine.interactionReach=1.80;engine.setMainTableVisible(false);const world=createLaserWorld(engine),roomLight=installRoomLight(engine);engine.level5MirrorEnv=mirrorEnvironment();engine.level5MirrorEnv.mapping=THREE.EquirectangularReflectionMapping;addPropTables(engine);
- const lens=buildLensStation(engine,world),angle=buildAngleStation(engine,world),multi=buildMultiStation(engine,world),stations=[lens,angle,multi];
+ const lens=buildLensStation(engine,world),angle=buildAngleStation(engine,world),multi=buildMultiStation(engine,world),stations=[lens,angle,multi],water=buildWaterStation(engine,world);
  const uv=installUV(engine);terminal(engine,stations);
  const videos=[[-4.5,'video5a.mp4','LINSEN & BRENNWEITE'],[4.5,'video5b.mp4','REFLEXIONSGESETZ'],[0,'video5c.mp4','STRAHLENGÄNGE & SPIEGEL']].map(([x,file,title])=>installWallVideo(engine,{wallX:x,switchUnder:true,compact:true,videoSrc:`./assets/${file}`,videoTitle:title}));
  // Die Engine erwartet einen Mediencontroller; drei unabhängige Beamer werden gemeinsam aufgeräumt.
  const media={powerOff(){videos.forEach(v=>v.powerOff());},dispose(){videos.forEach(v=>v.dispose());if(engine.wallMedia===media)engine.wallMedia=null;}};engine.wallMedia=media;
  // Direkte Q/E-Steuerung beim Anvisieren, auch ohne vorherigen Auswahlklick.
- const key=e=>{if(!['KeyQ','KeyE'].includes(e.code)||e.repeat||engine.state!=='playing'||!engine.locked||engine.dialogOpen||engine.held)return;const obj=engine.pick(),o=engine.objects.get(obj);if(o?.onTurnCommand){e.preventDefault();e.stopImmediatePropagation();engine.rotate(obj,e.code==='KeyQ'?'Q':'E');}};window.addEventListener('keydown',key,true);
- const tasks=['Setze eine Sammellinse ein und schalte den Mehrfachlaser ein. Finde die Linse, bei der alle fünf Strahlen auf dem Schirm zusammentreffen.','Schalte den Winkellaser ein. Verstelle ihn mit Q/E in 5°-Schritten, bis der reflektierte Strahl den Sensor trifft.','Schalte die drei Farblaser ein. Räume die Kisten weg, finde den fehlenden Spiegel und richte die Spiegel mit Q/E auf die drei Sensoren aus.'];let time=0,lastTask=-1;
- engine.setUpdate(dt=>{time+=dt;world.update(time);stations.forEach(s=>s.update());uv.update();const cam=engine.camera.position;let nearest=-1,best=3.1;for(let i=0;i<stations.length;i++){const d=Math.min(...(stations[i].areas||[stations[i].near]).map(p=>Math.hypot(cam.x-p.x,cam.z-p.z)));if(d<best){best=d;nearest=i;}}if(nearest!==lastTask){lastTask=nearest;engine.setTask(nearest<0?null:'lab',nearest<0?'':tasks[nearest]);}});
+ const key=e=>{if(!['KeyQ','KeyE'].includes(e.code)||e.repeat||engine.state!=='playing'||!engine.locked||engine.dialogOpen||engine.held)return;const obj=engine.pick(),o=engine.objects.get(obj);if(o?.onTurnCommand||o?.level5Lens){e.preventDefault();e.stopImmediatePropagation();engine.rotate(obj,e.code==='KeyQ'?'Q':'E');}};window.addEventListener('keydown',key,true);
+ const tasks=['Lege eine Sammellinse auf die Messmarkierung und schalte den Mehrfachlaser ein. Finde die Linse, bei der alle fünf Strahlen auf dem Schirm zusammentreffen.','Schalte den Winkellaser ein. Verstelle ihn mit Q/E in 5°-Schritten, bis der reflektierte Strahl den Sensor trifft.','Schalte die drei Farblaser ein. Räume die Kisten weg, versetze die beweglichen Spiegel und richte 2 rote, 3 grüne und 4 blaue Reflexionen mit Q/E auf die Sensoren aus.','Experimentiere mit Lichtbrechung und Totalreflexion: Schalte die Laser ein und ändere den Einfallswinkel mit Q/E.'];let time=0,lastTask=-1;const experiments=[...stations,water];
+ engine.setUpdate(dt=>{time+=dt;world.update(time);experiments.forEach(s=>s.update());uv.update();const cam=engine.camera.position;let nearest=-1,best=3.1;for(let i=0;i<experiments.length;i++){const d=Math.min(...(experiments[i].areas||[experiments[i].near]).map(p=>Math.hypot(cam.x-p.x,cam.z-p.z)));if(d<best){best=d;nearest=i;}}if(nearest!==lastTask){lastTask=nearest;engine.setTask(nearest<0?null:'lab',nearest<0?'':tasks[nearest]);}});
  engine.setCleanup(()=>{window.removeEventListener('keydown',key,true);media.dispose();uv.dispose();world.dispose();roomLight.dispose();engine.level5MirrorEnv?.dispose();delete engine.level5MirrorEnv;});
 }
