@@ -255,7 +255,7 @@
       // Startsequenz (wichtig für Pointer Lock und Audio nach einem Benutzerklick).
       const [{normalizeName, validateName, codeForLevel, levelFromCode, LEVEL_COUNT},
              {LabEngine}, {levelModules,loadLevel}] = await Promise.all([
-        import('./crypto.js?v=5.51'), import('./engine.js?v=5.52'), import('./levels.js?v=5.57')
+        import('./crypto.js?v=5.51'), import('./engine.js?v=5.52'), import('./levels.js?v=5.58')
       ]);
       let player = '', level = 0, activeCode = null, activeQuiz = null, fadeRevision = 0, pendingBlack=false;
       const blackout=$('blackout');
@@ -410,7 +410,7 @@
       }
       function showQuizReward(result){
         $('quizFeedback').textContent=result.message||'Richtig!';
-        $('quizReward').textContent=level===3?String(result.digit):`Ziffer ${result.station}: ${result.digit}`;
+        $('quizReward').textContent=level===3?String(result.digit):level===7?`Code ${result.station}: ${result.digit}`:`Ziffer ${result.station}: ${result.digit}`;
         $('quizReward').hidden=false;$('quizCheck').hidden=true;$('quizPrev').hidden=true;
         $('quizItems').querySelectorAll('button,input').forEach(el=>el.disabled=true);
         if(level===7){$('quizItems').hidden=true;$('quizProgress').hidden=true;$('quizClose').focus();}
