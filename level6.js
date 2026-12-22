@@ -52,8 +52,15 @@ export function buildLevel(engine){
  }
  // Fortlaufende Fotos: erste fehlende oder nicht lesbare Datei beendet die Liste.
  // Erste Aufnahme sofort anzeigen; ein laufender Ladevorgang verhindert keine Bedienung.
- const loader=new THREE.TextureLoader(),textures=[];let alive=true,photo=0,slideTime=0,open=false,travel=0,raysOn=false;const rayItems=[];
- function setPhoto(i){if(!textures.length)return;photo=(i+textures.length)%textures.length;originalMat.map=screenMat.map=textures[photo];originalMat.needsUpdate=screenMat.needsUpdate=true;updatePhotoRays(textures[photo].image);slideTime=0;}
+ const loader=new THREE.TextureLoader(),textures=[];let projectionTexture=null,alive=true,photo=0,slideTime=0,open=false,travel=0,raysOn=false;const rayItems=[];
+ function setPhoto(i){
+  if(!textures.length)return;photo=(i+textures.length)%textures.length;
+  const originalTexture=textures[photo];originalMat.map=originalTexture;
+  projectionTexture?.dispose();projectionTexture=null;
+  try{projectionTexture=pinholeProjectionTexture(originalTexture.image);}catch(error){console.warn('Camera obscura: Bildfilter:',error);}
+  screenMat.map=projectionTexture||originalTexture;
+  originalMat.needsUpdate=screenMat.needsUpdate=true;updatePhotoRays(originalTexture.image);slideTime=0;
+ }
  function loadNext(n){if(!alive)return;let pending;pending=loader.load(photoURL(n),tex=>{if(!alive){tex.dispose();return;}tex.colorSpace=THREE.SRGBColorSpace;textures.push(tex);lab.addGalleryPhoto(tex.image);if(textures.length===1)setPhoto(0);loadNext(n+1);},undefined,()=>{pending?.dispose();});}
  // Der Ladevorgang beginnt nach dem Aufbau des Fotolabors.
  const slider=new THREE.Group();slider.name='Kameratür';slider.position.set(left-.09,0,doorCenter);root.add(slider);
@@ -122,7 +129,7 @@ export function buildLevel(engine){
  function apply(){lights.forEach((l,i)=>{l.intensity=dim?(i===0?.025:0):bright?saved[i]:saved[i]*[.28,.17,.18][i];});engine.ceilingLightMaterial.emissiveIntensity=dim?.08:bright?ceiling:.16;}
  function setDim(on){if(on===dim)return;dim=on;apply();}
  engine.roomLightMode={get bright(){return lab.isInside()?lab.whiteOn:bright;},toggle(){if(lab.isInside())lab.toggleWhite();else{bright=!bright;apply();}}};
- engine.setCleanup(()=>{alive=false;media.dispose();lab.dispose();bright=true;dim=false;apply();textures.forEach(t=>t.dispose());});
+ engine.setCleanup(()=>{alive=false;media.dispose();lab.dispose();bright=true;dim=false;apply();projectionTexture?.dispose();textures.forEach(t=>t.dispose());});
  engine.setUpdate(dt=>{
   const target=open?1:0;if(!open&&travel>.001&&nearDoor())open=true;
   const goal=open?1:target;travel=THREE.MathUtils.clamp(travel+Math.sign(goal-travel)*Math.min(Math.abs(goal-travel),dt*1.7),0,1);syncDoor();
@@ -133,6 +140,20 @@ export function buildLevel(engine){
   if(textures.length){slideTime+=dt;if(slideTime>=9)setPhoto(photo+1);}
   if(finishing){bright=true;dim=false;apply();engine.completeLevel();}
  });
+}
+
+// Die Lochblende erzeugt keine selektive Linsen-Unschärfe: ein gleichmässig
+// weiches Bild über die gesamte Tiefe, mit deutlich dunkleren Bildrändern.
+// Das Motiv ausserhalb der Kammer und seine Strahlen bleiben unverändert.
+function pinholeProjectionTexture(image){
+ const c=document.createElement('canvas');c.width=1200;c.height=800;const ctx=c.getContext('2d');
+ ctx.drawImage(image,0,0,c.width,c.height);
+ ctx.filter='blur(1.35px)';ctx.drawImage(image,0,0,c.width,c.height);ctx.filter='none';
+ ctx.save();ctx.translate(c.width/2,c.height/2);ctx.scale(c.width/2,c.height/2);
+ const vignette=ctx.createRadialGradient(0,0,0,0,0,Math.SQRT2);
+ for(const [radius,opacity] of [[0,0],[.28,.015],[.52,.10],[.72,.34],[.88,.62],[1,.83]])vignette.addColorStop(radius,'rgba(0,0,0,'+opacity+')');
+ ctx.fillStyle=vignette;ctx.fillRect(-1,-1,2,2);ctx.restore();
+ const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;return t;
 }
 
 // Bildpunkte werden für jedes Foto neu bestimmt. Die Position und die Farbe
@@ -293,7 +314,7 @@ function buildPhotoLab(engine,obscuraSolved=()=>true,obscuraInside=()=>false){
  const output=buildCopyStation(engine,root,desk,label);
  const board=buildComparisonBoard(engine,root,label);
  const finalQuiz=quizSign(engine,root,V(-8.235,1.15,5.68),'Fotolabor',PHOTO_QUIZ,{vertical:true,yaw:Math.PI/2,enabled:()=>state.done});
- let drain=null,copyAnim=null,positive=null,positiveMounted=false,positiveGeometry=null,positiveRest=null;
+ let drain=null,copyAnim=null,positive=null,positiveMounted=false,positiveGeometry=null,positiveRest=null;const looseDrops=new Map();
  const droplets=Array.from({length:20},()=>{const m=new THREE.Mesh(new THREE.SphereGeometry(.009,10,8),new THREE.MeshPhysicalMaterial({color:0xb2e2ed,roughness:.07,transparent:true,opacity:.80,metalness:.12}));m.visible=false;m.raycast=()=>{};root.add(m);return m;});
  // Lichtdichte Vorratsbox mit beweglichem Deckel. Eine einzelne Papierbahn
  // wird aus der offenen Box herausgeführt, dann schliesst die Vorratsbox wieder.
@@ -375,6 +396,84 @@ function buildPhotoLab(engine,obscuraSolved=()=>true,obscuraInside=()=>false){
   }
   attr.needsUpdate=true;geo.computeVertexNormals();geo.computeBoundingBox();geo.computeBoundingSphere();
  }
+ // Dünnes flexibles Papier darf nicht unter dem Tisch, in der Box oder
+ // in einem anderen Gerät landen. Freies Ablegen bleibt möglich; der
+ // Belichtungs-/Badzustand wird niemals verändert.
+ function setLooseMounted(obj,on){if(obj===paper)paperMounted=on;else if(obj===positive)positiveMounted=on;}
+ function safeLooseLanding(obj,from){
+  const player=engine.camera.position,tables=engine.tableSurfaces(),limits=engine.roomLimits(),padX=PHOTO_SIZE.width/2+.025,padZ=PHOTO_SIZE.height/2+.025;
+  const inCabin=(x,z)=>x>L+.07&&x<R-.07&&z>N+.07&&z<S-.07;
+  const cabin=inCabin(player.x,player.z);
+  const objects=[];for(const other of new Set([...engine.objects.keys(),...engine.solids])){
+   if(other===obj||engine.related(obj,other)||!other.visible)continue;
+   const b=engine.bounds(other);if(!b.isEmpty()&&b.max.y-b.min.y>.012)objects.push(b);
+  }
+  const horizontal=(b,x,z)=>x+padX>b.min.x&&x-padX<b.max.x&&z+padZ>b.min.z&&z-padZ<b.max.z;
+  function at(x,z){
+   if(x-padX<limits.min.x||x+padX>limits.max.x||z-padZ<limits.min.z||z+padZ>limits.max.z||inCabin(x,z)!==cabin)return null;
+   const touching=tables.filter(t=>horizontal(t,x,z)),table=touching.find(t=>x-padX>=t.min.x&&x+padX<=t.max.x&&z-padZ>=t.min.z&&z+padZ<=t.max.z);
+   if(touching.length&&!table)return null;
+   const y=table?table.max.y+.014:.014;
+   if(!table&&engine.furniture.some(b=>horizontal(b,x,z)))return null;
+   const slab=new THREE.Box3(V(x-padX,y-.006,z-padZ),V(x+padX,y+.065,z+padZ));
+   if([...engine.furnitureParts,...objects].some(b=>engine.overlaps(slab,b)))return null;
+   // Kein Blatt in einer Wandecke, durch die es selbst beim Annähern
+   // nicht erreichbar wäre. Auf dem Tisch müssen die Seiten frei sein.
+   if(!table){
+    const walkable=[[.43,0],[-.43,0],[0,.43],[0,-.43]].some(([dx,dz])=>{
+     const px=x+dx,pz=z+dz;if(inCabin(px,pz)!==cabin||px<limits.min.x+.23||px>limits.max.x-.23||pz<limits.min.z+.23||pz>limits.max.z-.23)return false;
+     return !engine.furniture.some(b=>Math.hypot(px-Math.max(b.min.x,Math.min(px,b.max.x)),pz-Math.max(b.min.z,Math.min(pz,b.max.z)))<.23);
+    });if(!walkable)return null;
+   }
+   return V(x,y,z);
+  }
+  // Zuerst möglichst genau unter dem getragenen Blatt. Dann eine nahe
+  // freie Stelle, und erst zuletzt ein bekanntes sicheres Ablagefeld.
+  for(const center of [from,player])for(const radius of [0,.11,.22,.35,.49,.66,.84]){
+   for(let k=0;k<(radius?16:1);k++){
+    const a=k*Math.PI/8,x=center.x+radius*Math.cos(a),z=center.z+radius*Math.sin(a);
+    const target=at(x,z);if(target&&Math.hypot(x-player.x,z-player.z)<1.8)return target;
+   }
+  }
+  if(cabin){
+   const preferred=at(paperSpot.x,paperSpot.z);if(preferred)return preferred;
+   // Ist der Trockenarbeitsplatz besetzt, eine andere wirklich freie
+   // Stelle in der Kabine suchen; insbesondere niemals in die Kamera.
+   let best=null,bestDistance=Infinity;
+   for(let x=L+.32;x<R-.32;x+=.23)for(let z=N+.29;z<S-.29;z+=.23){
+    const distance=Math.hypot(x-player.x,z-player.z);if(distance>=bestDistance)continue;
+    const target=at(x,z);if(target){best=target;bestDistance=distance;}
+   }
+   if(best)return best;
+   return V(paperSpot.x,.83,paperSpot.z);
+  }
+  // Im restlichen Labor auf einer erreichbaren Bodenfläche oder am
+  // Kopierplatz ablegen; keine neue Kopie des Bilds erzeugen.
+  for(const radius of [1.05,1.30,1.55,1.8,2.1])for(let k=0;k<20;k++){
+   const a=k*Math.PI/10,target=at(player.x+radius*Math.cos(a),player.z+radius*Math.sin(a));if(target)return target;
+  }
+  return output.feedEnd.clone().add(V(0,.025,0));
+ }
+ function releaseLoose(obj){
+  if(!obj)return false;root.attach(obj);obj.visible=true;
+  const from=obj.position.clone(),target=safeLooseLanding(obj,from);obj.rotation.set(0,0,0,'XYZ');
+  engine.falling.delete(obj);setLooseMounted(obj,true);
+  if(![from.x,from.y,from.z].every(Number.isFinite)||from.distanceTo(target)>1.6||target.y>from.y+.10){
+   obj.position.copy(target);obj.updateMatrixWorld(true);looseDrops.delete(obj);return true;
+  }
+  looseDrops.set(obj,{from,target,start:performance.now(),duration:Math.max(220,Math.min(650,Math.sqrt(2*Math.max(.02,from.y-target.y)/9.81)*1000+120))});return true;
+ }
+ function updateLooseDrops(now){
+  for(const [obj,a] of looseDrops){
+   const t=Math.min(1,(now-a.start)/a.duration),slide=t*t*(3-2*t);
+   obj.position.copy(a.from).lerp(a.target,slide);obj.position.y=a.from.y+(a.target.y-a.from.y)*t*t;
+   obj.updateMatrixWorld(true);if(t>=1){obj.position.copy(a.target);obj.updateMatrixWorld(true);looseDrops.delete(obj);}
+  }
+  // Pointer-Lock-Verlust oder ein alter Schwerkraftzustand darf das
+  // einzige Foto nicht unerreichbar machen.
+  if(paper&&!paperMounted&&engine.held!==paper&&!anim&&!drain&&!state.bath&&!(state.loaded&&!state.unloaded))releaseLoose(paper);
+  if(positive&&!positiveMounted&&engine.held!==positive&&!copyAnim)releaseLoose(positive);
+ }
  function makePaper(){
   paper=new THREE.Group();paper.name='Fotopapier';root.add(paper);
   const c=document.createElement('canvas');c.width=W;c.height=PH;paperContext=c.getContext('2d',{willReadFrequently:true});paperContext.fillStyle='#f4f0e4';paperContext.fillRect(0,0,W,PH);paperTex=new THREE.CanvasTexture(c);paperTex.colorSpace=THREE.SRGBColorSpace;
@@ -383,8 +482,9 @@ function buildPhotoLab(engine,obscuraSolved=()=>true,obscuraInside=()=>false){
   const back=new THREE.Mesh(paperGeo,new THREE.MeshStandardMaterial({color:0xe4dfd2,roughness:.88,side:THREE.BackSide}));paper.add(face,back);
   face.castShadow=back.castShadow=true;face.receiveShadow=back.receiveShadow=true;flexPaper(performance.now(),.001);
   engine.register(paper,{draggable:true,surface:'both',solid:false,lift:.12,hoverHint:'Fotopapier aufnehmen / ablegen',
-   isMounted:()=>paperMounted,
+   isMounted:()=>paperMounted,onCarryLost:()=>releaseLoose(paper),
    onGrab(){
+    if(looseDrops.has(paper))return false;
     if(drain){notice('Lasse das Fotopapier über dem Bad abtropfen.');return false;}if(copyAnim){notice('Warte, bis das Positiv ausgegeben wurde.');return false;}if(anim||state.loaded&&!state.unloaded){notice('Warte, bis das Papier aus der Box entnommen ist.');return false;}
     if(state.bath){notice('Das Papier bleibt 10 Sekunden im Bad.');return false;}
     if(state.dryingStart!==null){notice('Das Foto trocknet noch.');return false;}
@@ -418,7 +518,7 @@ function buildPhotoLab(engine,obscuraSolved=()=>true,obscuraInside=()=>false){
      paper.position.copy(hangSpot);paper.rotation.set(Math.PI/2,-Math.PI/2,0,'YXZ');paper.updateMatrixWorld(true);paperMounted=true;hint='';engine.audio.play('confirm');return true;
     }
     const i=trays.findIndex(t=>t.g===target);
-    if(i<0)return;
+    if(i<0)return releaseLoose(paper);
     if(i<3&&!chemistry.stations[i].ready){notice('Mische zuerst das '+PHOTO_BATHS[i]+'-Bad im Chemielabor.');return false;}
     if(!state.immerse(i,performance.now(),safe())){notice(!safe()?'Tür schliessen, Rotlicht ein und Weisslicht aus.':state.washed?'Das Foto auf das Trockengestell legen.':!state.unloaded?'Zuerst die Kamera laden, belichten und entladen.':'Als Nächstes: '+PHOTO_BATHS[state.completedBaths]+'.');return false;}
     hint='';placePaper(trays[i].p);engine.audio.play('drop');return true;
@@ -519,8 +619,9 @@ function buildPhotoLab(engine,obscuraSolved=()=>true,obscuraInside=()=>false){
   positive.add(new THREE.Mesh(positiveGeometry,new THREE.MeshStandardMaterial({map:tex,side:THREE.FrontSide,roughness:.82})),new THREE.Mesh(positiveGeometry,new THREE.MeshStandardMaterial({color:0xe4dfd2,side:THREE.BackSide})));
   root.add(positive);positive.position.copy(output.feedStart);positiveMounted=true;
   engine.register(positive,{draggable:true,solid:false,lift:.12,surface:'both',hoverHint:'Positiv aufnehmen / aufhängen',isMounted:()=>positiveMounted,
-   onGrab(){if(copyAnim)return false;positiveMounted=false;state.positivePinned=false;positive.rotation.set(0,0,0,'XYZ');return true;},
-   onHeldPlace(){if(aimedWithoutHeld(positive)!==board.pos)return;pinPaper(positive,board.posSpot);positiveMounted=true;state.positivePinned=true;hint='';return true;}
+   onCarryLost:()=>releaseLoose(positive),
+   onGrab(){if(copyAnim||looseDrops.has(positive))return false;positiveMounted=false;state.positivePinned=false;positive.rotation.set(0,0,0,'XYZ');return true;},
+   onHeldPlace(){if(aimedWithoutHeld(positive)!==board.pos)return releaseLoose(positive);pinPaper(positive,board.posSpot);positiveMounted=true;state.positivePinned=true;hint='';return true;}
   });
  }
  function updateCopy(now){
@@ -538,7 +639,7 @@ function buildPhotoLab(engine,obscuraSolved=()=>true,obscuraInside=()=>false){
   const goal=doorOpen?1:0;travel+=Math.sign(goal-travel)*Math.min(Math.abs(goal-travel),dt*1.8);syncDoor();updateLights();
   stockAngle=stepAngle(stockAngle,stockGoal,dt);stockHinge.rotation.x=stockAngle;
   lidAngle=stepAngle(lidAngle,lidGoal,dt);lid.rotation.x=lidAngle;
-  updateAnimation(now);chemistry.update(now);chemistry.stations.forEach((s,i)=>{if(s.ready)trays[i].fluid.material.color.setHex(s.color);});finalQuiz.update(dt);updateDrain(now);updateCopy(now);
+  updateAnimation(now);chemistry.update(now);chemistry.stations.forEach((s,i)=>{if(s.ready)trays[i].fluid.material.color.setHex(s.color);});finalQuiz.update(dt);updateDrain(now);updateCopy(now);updateLooseDrops(now);
   if(paper){
    let bend=.004;
    if(anim){
@@ -603,7 +704,7 @@ function buildPhotoLab(engine,obscuraSolved=()=>true,obscuraInside=()=>false){
    else if(inside())setTask('Nimm die geschlossene Kamera und verlasse die Dunkelkammer.');
    else setTask('Richte den Blick auf dein Motiv. Q/E schwenkt die Lochkamera; Rechtsklick belichtet 3 Sekunden.'+(chemistry.ready?'':' Mische auch die Fotobäder am Chemielabor.'));
   }else if(!state.unloaded){
-   if(!chemistry.ready)setTask('Mische je 2 Liter: Entwickler 1:9, Stoppbad 1:4 und Fixierer 1:7. Klicke auf die Flaschen und gib die Mengen in cl ein.');
+   if(!chemistry.ready)setTask('Mische je 2 Liter: Entwickler 1:'+chemistry.ratios[0]+', Stoppbad 1:'+chemistry.ratios[1]+' und Fixierer 1:'+chemistry.ratios[2]+'. Klicke auf die Flaschen und gib die Mengen in cl ein.');
    else if(!inside())setTask('Bringe die belichtete Lochkamera in die Dunkelkammer.');
    else if(doorOpen||travel>.001)setTask('Schliesse die Dunkelkammertür.');
    else if(!redOn)setTask('Schalte das Rotlicht ein.');
@@ -649,7 +750,12 @@ function quizSign(engine,root,p,title,questions,{vertical=false,yaw=0,enabled=()
  return {get solved(){return !!completed;},update(){const p=.5+.5*Math.sin(performance.now()*.004);halo.scale.setScalar(completed?1:1+.22*p);halo.material.opacity=completed?.85:.4+.5*p;halo.material.color.setHex(completed?0x8eff93:0x73e7c0);}};
 }
 
-export const MIX_RATIOS=Object.freeze([9,4,7]);
+export const MIX_RATIOS=Object.freeze([3,4,7,9,19]);
+export function chooseMixRatios(rng=Math.random){
+ const pool=[...MIX_RATIOS],chosen=[];
+ for(let i=0;i<3;i++){const j=Math.max(0,Math.min(pool.length-1,Math.floor(rng()*pool.length)));chosen.push(pool.splice(j,1)[0]);}
+ return chosen;
+}
 export const MIX_TOTAL_CL=200;
 export const MEASURE_CAPACITY_CL=100;
 // Mengen in Hundertstel cl speichern, damit die Gesamtmenge exakt 200 cl ergibt.
@@ -663,10 +769,8 @@ export function correctMix(concentrate,water,ratio){
  if(!Number.isFinite(concentrate)||!Number.isFinite(water)||concentrate<=0||water<=0)return false;
  const c=Math.round(concentrate*100),w=Math.round(water*100);
  if(Math.abs(concentrate*100-c)>1e-6||Math.abs(water*100-w)>1e-6||c+w!==MIX_TOTAL_CL*100)return false;
- // Beim periodischen Drittel sind korrekte Rundungen auf ganze, Zehntel
- // oder Hundertstel cl zulässig; die Gesamtmenge bleibt immer 2 Liter.
- const exact=MIX_TOTAL_CL/(1+ratio);
- return [1,10,100].some(scale=>c===Math.round(Math.round(exact*scale)*100/scale));
+ // Alle fünf vorgegebenen Verhältnisse ergeben ganze cl bei 200 cl.
+ return MIX_RATIOS.includes(ratio)&&c*(1+ratio)===MIX_TOTAL_CL*100;
 }
 export function measureBatches(hundredths){
  const chunks=[];let rest=hundredths;
@@ -703,12 +807,114 @@ function requestMeasure(engine,bottle,{name,ratio,component,value,other,submit})
  });
  try{d.showModal();input.focus();input.select();}catch{close(false);}
 }
+// Visuelles Flüssigkeitsmodell: rotationssymmetrisches Gefäss, Füllvolumen
+// durch horizontale Ebene unter Schwerkraft begrenzt. Profile in Metern.
+// Die Ebene bleibt in der Welt waagrecht, auch wenn das Glas gekippt wird.
+export function liquidDiskArea(r,cut){
+ if(r<=0||cut<=-r)return 0;if(cut>=r)return Math.PI*r*r;
+ return r*r*(Math.asin(cut/r)+Math.PI/2)+cut*Math.sqrt(Math.max(0,r*r-cut*cut));
+}
+export function liquidVolumeBelow(profile,angle,level){
+ const si=Math.abs(Math.sin(angle)),co=Math.cos(angle);let volume=0;
+ for(let i=1;i<profile.length;i++){
+  const [a,ra]=profile[i-1],[b,rb]=profile[i];
+  // Waagrechte lokale Querschnitte, mit der Schwerkraftebene geschnitten.
+  const n=24,dy=(b-a)/n;
+  for(let j=0;j<n;j++){
+   const f=(j+.5)/n,y=a+(b-a)*f,r=ra+(rb-ra)*f;
+   volume+=dy*(si<1e-8?(co*y<=level?Math.PI*r*r:0):liquidDiskArea(r,(level-co*y)/si));
+  }
+ }
+ return volume;
+}
+export function liquidPlaneLevel(profile,angle,volume){
+ const si=Math.abs(Math.sin(angle)),co=Math.cos(angle);
+ let lo=Infinity,hi=-Infinity;
+ for(const [y,r] of profile){lo=Math.min(lo,co*y-si*r);hi=Math.max(hi,co*y+si*r);}
+ // Für aufrechte Gefässe den exakten Frustum-Füllstand interpolieren,
+ // statt des bei geraden Röhren sichtbaren numerischen Stufenrasters.
+ if(si<1e-8&&co>0){
+  let left=volume;
+  for(let i=1;i<profile.length;i++){
+   const [a,ra]=profile[i-1],[b,rb]=profile[i],h=b-a,full=Math.PI*h*(ra*ra+ra*rb+rb*rb)/3;
+   if(left>=full){left-=full;continue;}
+   let l=0,u=1;
+   for(let k=0;k<25;k++){const f=(l+u)/2,r=ra+(rb-ra)*f;if(Math.PI*h*f*(ra*ra+ra*r+r*r)/3<left)l=f;else u=f;}
+   return a+h*(l+u)/2;
+  }
+  return profile.at(-1)[0];
+ }
+ for(let k=0;k<21;k++){const mid=(lo+hi)/2;if(liquidVolumeBelow(profile,angle,mid)<volume)lo=mid;else hi=mid;}
+ return (lo+hi)/2;
+}
+function liquidModel(obj,profile,capacity,fullVolume,col){
+ const shell=new THREE.BufferGeometry(),surface=new THREE.BufferGeometry();
+ const sideMat=new THREE.MeshPhysicalMaterial({color:col,transparent:true,opacity:.49,roughness:.075,metalness:0,ior:1.333,clearcoat:.72,clearcoatRoughness:.07,side:THREE.DoubleSide,depthWrite:false});
+ const surfaceMat=new THREE.MeshPhysicalMaterial({color:col,transparent:true,opacity:.62,roughness:.055,metalness:0,ior:1.333,clearcoat:1,clearcoatRoughness:.045,side:THREE.DoubleSide,depthWrite:false});
+ const body=new THREE.Mesh(shell,sideMat),top=new THREE.Mesh(surface,surfaceMat);body.renderOrder=2;top.renderOrder=2.2;body.raycast=top.raycast=()=>{};obj.add(body,top);
+ const N=56,rings=profile.map(([y,r])=>Array.from({length:N},(_,i)=>V(r*Math.cos(i*2*Math.PI/N),y,r*Math.sin(i*2*Math.PI/N)))),tris=[];
+ for(let j=1;j<rings.length;j++)for(let k=0;k<N;k++){const q=(k+1)%N,a=rings[j-1][k],b=rings[j-1][q],c=rings[j][q],d=rings[j][k];tris.push([a,c,b],[a,d,c]);}
+ for(const [ring,reverse] of [[rings[0],false],[rings.at(-1),true]]){
+  const center=V(0,ring[0].y,0);for(let k=0;k<N;k++){const a=ring[k],b=ring[(k+1)%N];tris.push(reverse?[center,b,a]:[center,a,b]);}
+ }
+ let lastAmount=-1,lastAngle=NaN,lastCol=null,lastLevel=profile[0][0];
+ const volume=amount=>Math.max(0,Math.min(capacity,amount))/capacity*fullVolume;
+ function setGeometry(geo,vertices){
+  // Wiederverwendete GPU-Puffer statt neuer Geometrie pro Animationsbild.
+  let attr=geo.getAttribute('position');
+  if(!attr){attr=new THREE.BufferAttribute(new Float32Array(tris.length*18),3);attr.setUsage(THREE.DynamicDrawUsage);geo.setAttribute('position',attr);}
+  attr.array.fill(0);attr.array.set(vertices);attr.needsUpdate=true;geo.setDrawRange(0,vertices.length/3);
+  geo.computeVertexNormals();geo.computeBoundingSphere();
+ }
+ function fill(amount,color=col){
+  const angle=obj.rotation.z||0;amount=Math.max(0,Math.min(capacity,amount));
+  body.visible=top.visible=amount>.05;
+  if(color!==lastCol){sideMat.color.setHex(color);surfaceMat.color.setHex(color);lastCol=color;}
+  if(!body.visible)return;
+  if(Math.abs(lastAmount-amount)<.18&&Math.abs(angle-lastAngle)<.00015)return;
+  lastAmount=amount;lastAngle=angle;
+  const si=Math.sin(angle),co=Math.cos(angle),level=liquidPlaneLevel(profile,angle,volume(amount));lastLevel=level;
+  const vertices=[],edge=[],push=(arr,p)=>arr.push(p.x,p.y,p.z);
+  function distance(p){return p.x*si+p.y*co-level;}
+  for(const tri of tris){
+   const clipped=[];
+   for(let k=0;k<3;k++){
+    const a=tri[k],b=tri[(k+1)%3],da=distance(a),db=distance(b);
+    if(da<=0)clipped.push(a);
+    if((da<=0)!==(db<=0)){const p=a.clone().lerp(b,da/(da-db));clipped.push(p);edge.push(p);}
+   }
+   for(let k=1;k<clipped.length-1;k++){push(vertices,clipped[0]);push(vertices,clipped[k]);push(vertices,clipped[k+1]);}
+  }
+  setGeometry(shell,vertices);
+  // Der freie Spiegel ist eine echte Fläche im Schnitt durch die
+  // Gefässwand (auch im Flaschenhals), nicht ein mitgekippter Deckel.
+  const cap=[];
+  if(edge.length>2){
+   const center=V(0,0,0);edge.forEach(p=>center.add(p));center.multiplyScalar(1/edge.length);
+   const order=p=>Math.atan2(p.z-center.z,(p.x-center.x)*co-(p.y-center.y)*si);
+   edge.sort((a,b)=>order(a)-order(b));
+   for(let k=0;k<edge.length;k++){push(cap,center);push(cap,edge[(k+1)%edge.length]);push(cap,edge[k]);}
+  }
+  top.visible=cap.length>0;setGeometry(surface,cap);
+ }
+ // Vor dem Giessen diejenige Neigung bestimmen, bei der der
+ // Flüssigkeitsspiegel den jeweils unteren Rand des Gefässes erreicht.
+ function pourAngle(amount,sign){
+  const target=volume(amount),[lip,rim]=profile.at(-1);let lo=.15,hi=2.76;
+  for(let k=0;k<14;k++){const a=(lo+hi)/2,level=lip*Math.cos(a)-rim*Math.sin(a);
+   if(liquidVolumeBelow(profile,a,level)>target)lo=a;else hi=a;
+  }
+  return sign*Math.min(2.76,(lo+hi)/2+.018);
+ }
+ return {fill,pourAngle,get level(){return lastLevel;}};
+}
+
 function buildMixLab(engine,root,desk,label){
  const ox=-7.53,oz=.65;desk(ox,oz,1.42,5.18);
  const dark=M(0x26363e,{metalness:.32}),steel=M(0x798b90,{metalness:.6,roughness:.35});
  const glass=new THREE.MeshPhysicalMaterial({color:0xe0f5fa,transparent:true,opacity:.23,depthWrite:false,side:THREE.DoubleSide,roughness:.09,metalness:.02});
  const waterColor=0xaddceb;
- const defs=[['Entwickler',MIX_RATIOS[0],0xe2ae36],['Stoppbad',MIX_RATIOS[1],0xdb5d66],['Fixierer',MIX_RATIOS[2],0x6a8dc8]];
+ const ratios=chooseMixRatios(),defs=[['Entwickler',ratios[0],0xe2ae36],['Stoppbad',ratios[1],0xdb5d66],['Fixierer',ratios[2],0x6a8dc8]];
  const clamp=(n,a=0,b=1)=>Math.max(a,Math.min(b,n));
  const smooth=t=>{t=clamp(t);return t*t*(3-2*t);};
  const stations=defs.map(([name,ratio,color],i)=>{
@@ -722,19 +928,24 @@ function buildMixLab(engine,root,desk,label){
    const base=cylinder(radius,radius,.012,glass);base.position.y=.006;obj.add(base);
    const rim=new THREE.Mesh(new THREE.TorusGeometry(radius,.0035,12,64),glass);rim.rotation.x=Math.PI/2;rim.position.y=height+.012;rim.renderOrder=4;obj.add(rim);
    if(foot){const feet=cylinder(radius*1.55,radius*1.7,.012,glass,6);feet.position.y=.006;obj.add(feet);}
-   const mat=new THREE.MeshPhysicalMaterial({color:waterColor,transparent:true,opacity:.56,roughness:.08,metalness:.01,depthWrite:false});
-   const fluid=cylinder(radius-.003,radius-.003,1,mat);fluid.visible=false;fluid.renderOrder=2;obj.add(fluid);
-   const meniscus=new THREE.Mesh(new THREE.CircleGeometry(radius-.004,48),new THREE.MeshPhysicalMaterial({color:waterColor,transparent:true,opacity:.49,roughness:.06,depthWrite:false,side:THREE.DoubleSide}));meniscus.rotation.x=-Math.PI/2;meniscus.renderOrder=2;meniscus.visible=false;obj.add(meniscus);
-   const ripple=new THREE.Mesh(new THREE.TorusGeometry(radius*.60,.0012,8,36),new THREE.MeshBasicMaterial({color:0xe3fcfc,transparent:true,opacity:.4,depthWrite:false}));ripple.rotation.x=-Math.PI/2;ripple.visible=false;ripple.renderOrder=4;obj.add(ripple);
-   const usable=height-.014;
-   function fill(amount,col,agitate=0){
-    const h=usable*clamp(amount/capacity);
-    fluid.visible=meniscus.visible=h>.00002;
-    fluid.scale.y=Math.max(.00002,h);fluid.position.y=.012+h/2;meniscus.position.y=.012+h+.0005;
-    mat.color.setHex(col);meniscus.material.color.setHex(col);
-    ripple.visible=fluid.visible&&agitate>0;ripple.position.y=meniscus.position.y+.0015;ripple.scale.setScalar(.7+.26*Math.sin(agitate*.018));ripple.material.opacity=.23+.13*Math.sin(agitate*.027);
+   const usable=height-.014,inner=radius-.003,profile=[[.012,inner],[height+.010,inner]];
+   const liquid=liquidModel(obj,profile,capacity,Math.PI*inner*inner*usable,waterColor);
+   const ripples=Array.from({length:3},()=>{
+    const ripple=new THREE.Mesh(new THREE.TorusGeometry(1,.014,8,48),new THREE.MeshBasicMaterial({color:0xe3fcfc,transparent:true,opacity:0,depthWrite:false,toneMapped:false}));
+    ripple.rotation.x=-Math.PI/2;ripple.visible=false;ripple.renderOrder=4;ripple.raycast=()=>{};obj.add(ripple);return ripple;
+   });
+   let lastSplash=-10000;
+   function fill(amount,col,agitate=0,now=0){
+    liquid.fill(amount,col);if(agitate>0)lastSplash=now;
+    const age=now-lastSplash,fade=Math.max(0,1-age/550);
+    ripples.forEach((r,i)=>{
+     const fraction=((now/520+i/3)%1+1)%1,rad=radius*(.11+.79*fraction);
+     r.visible=amount>1&&fade>0&&Math.abs(obj.rotation.z)<.01;
+     if(r.visible){r.position.y=liquid.level+.0014;r.scale.setScalar(rad);r.material.opacity=.38*fade*(1-fraction);}
+    });
    }
-   return {obj,rest,height,radius,capacity,fill,lip:height+.012,surface:amount=>.012+usable*clamp(amount/capacity)};
+   return {obj,rest,height,radius,capacity,fill,lip:height+.012,
+    pourAngle:liquid.pourAngle,surface:amount=>.012+usable*clamp(amount/capacity)};
   }
   // 100 cl Messzylinder: hoher, schlanker Glaskörper mit geprägtem Fuss.
   // 1 l entspricht ungefähr pi * (3,4 cm)^2 * 27,5 cm.
@@ -777,21 +988,23 @@ function buildMixLab(engine,root,desk,label){
    const cap=new THREE.Group();cap.position.y=lipY+.006;b.add(cap);
    cap.add(cylinder(.035,.036,.025,M(j?0x5296b0:0x394754,{roughness:.48})));
    for(let a=0;a<24;a++){const t=2*Math.PI*a/24,groove=box(.003,.020,.003,M(0x6d818a));groove.position.set(.035*Math.sin(t),0,.035*Math.cos(t));cap.add(groove);}
-   const fluidMat=new THREE.MeshPhysicalMaterial({color:col,transparent:true,opacity:.55,roughness:.10,depthWrite:false});
-   const fluid=cylinder(r-.004,r-.004,1,fluidMat);fluid.renderOrder=2;b.add(fluid);
-   const top=new THREE.Mesh(new THREE.CircleGeometry(r-.004,48),new THREE.MeshPhysicalMaterial({color:col,transparent:true,opacity:.55,side:THREE.DoubleSide,roughness:.06,depthWrite:false}));top.rotation.x=-Math.PI/2;top.renderOrder=2;b.add(top);
+   const inner=r-.004,profile=[[.012,inner],[bh+.009,inner],[bh+.009+.075,.026],[lipY-.002,.026]];
+   const bottleLiquid=liquidModel(b,profile,30000,Math.PI*inner*inner*.235,col);
    const tagCanvas=document.createElement('canvas');tagCanvas.width=600;tagCanvas.height=310;const tag=tagCanvas.getContext('2d');
    tag.fillStyle='#f3f1e7';tag.fillRect(0,0,600,310);tag.fillStyle='#243a44';tag.fillRect(0,0,600,30);
    tag.fillStyle=j?'#8bbad0':'#'+color.toString(16).padStart(6,'0');tag.fillRect(0,250,600,60);
    tag.fillStyle='#213940';tag.textAlign='center';tag.textBaseline='middle';tag.font='bold 65px system-ui';tag.fillText(j?'WASSER':name.toUpperCase(),300,112,565);tag.font='42px system-ui';tag.fillText(j?'H₂O':'KONZENTRAT',300,190,560);
    const tagTex=new THREE.CanvasTexture(tagCanvas);tagTex.colorSpace=THREE.SRGBColorSpace;
    const arc=2.38,tagMesh=new THREE.Mesh(new THREE.CylinderGeometry(r+.0007,r+.0007,.105,48,1,true,-arc/2,arc),new THREE.MeshStandardMaterial({map:tagTex,roughness:.87,side:THREE.FrontSide}));tagMesh.position.y=.146;tagMesh.renderOrder=4;b.add(tagMesh);
-   function setFill(amount){const h=.235*clamp(amount/30000);fluid.visible=top.visible=h>0;fluid.scale.y=Math.max(.00002,h);fluid.position.y=.012+h/2;top.position.y=.012+h+.0005;}
+   function setFill(amount){bottleLiquid.fill(amount,col);}
    setFill(28000);
-   return {g:b,rest,cap,col,lip:lipY,setFill,remaining:28000};
+   return {g:b,rest,cap,col,lip:lipY,radius:.03,setFill,pourAngle:bottleLiquid.pourAngle,remaining:28000};
   });
   let desired=[null,null],actual=[0,0],queue=[],active=null,emptying=null,ready=false,last='',clock=0;
-  const stream=new THREE.Mesh(new THREE.CylinderGeometry(.0038,.006,1,16),new THREE.MeshPhysicalMaterial({color,transparent:true,opacity:.78,roughness:.075,depthWrite:false}));stream.visible=false;stream.renderOrder=6;g.add(stream);
+  const stream=new THREE.Mesh(new THREE.BufferGeometry(),new THREE.MeshPhysicalMaterial({color,transparent:true,opacity:.75,roughness:.065,ior:1.333,clearcoat:1,clearcoatRoughness:.045,depthWrite:false,side:THREE.DoubleSide}));stream.visible=false;stream.renderOrder=6;stream.raycast=()=>{};g.add(stream);
+  const splash=Array.from({length:13},()=>{const m=new THREE.Mesh(new THREE.SphereGeometry(1,10,8),new THREE.MeshPhysicalMaterial({color,transparent:true,opacity:.72,roughness:.06,clearcoat:1,depthWrite:false}));m.visible=false;m.renderOrder=7;m.raycast=()=>{};g.add(m);return m;});
+  const plumes=Array.from({length:4},()=>{const m=new THREE.Mesh(new THREE.SphereGeometry(1,16,12),new THREE.MeshBasicMaterial({color,transparent:true,opacity:.07,depthWrite:false}));m.visible=false;m.renderOrder=2.1;m.raycast=()=>{};cup.obj.add(m);return m;});
+
   const displayCanvas=document.createElement('canvas');displayCanvas.width=1024;displayCanvas.height=270;const ctx=displayCanvas.getContext('2d'),tex=new THREE.CanvasTexture(displayCanvas);tex.colorSpace=THREE.SRGBColorSpace;
   const display=new THREE.Mesh(new THREE.PlaneGeometry(1.02,.27),new THREE.MeshBasicMaterial({map:tex,toneMapped:false}));display.rotation.x=-Math.PI/2;display.position.set(0,.044,.455);g.add(display);
   const status=new THREE.Mesh(new THREE.SphereGeometry(.026,16,12),new THREE.MeshStandardMaterial({color:0x9c6c31,emissive:0x7b3c00,emissiveIntensity:.25}));status.position.set(.61,.071,.455);g.add(status);
@@ -817,35 +1030,64 @@ function buildMixLab(engine,root,desk,label){
     requestMeasure(engine,b.g,{name,ratio,component:j?'Wasser':'Konzentrat',value:desired[j],other:desired[1-j],submit:amount=>accept(j,amount)});
    }});
   });
-  function setStream(from,to,col){
-   const d=to.clone().sub(from);stream.visible=d.length()>.005;stream.material.color.setHex(col);stream.position.copy(from).lerp(to,.5);stream.scale.y=d.length();stream.quaternion.setFromUnitVectors(V(0,1,0),d.normalize());
+  function setStream(from,to,col,flux=1){
+   const delta=to.clone().sub(from),drop=Math.max(.015,from.y-to.y);
+   if(delta.length()<.005||flux<=0)return;
+   stream.visible=true;stream.material.color.setHex(col);
+   const positions=[],indices=[],N=22,R=12;
+   for(let k=0;k<=N;k++){
+    const t=k/N,p=from.clone().lerp(to,t);
+    // Ballistische Krümmung statt eines starren geraden Zylinders.
+    p.y=from.y+(to.y-from.y)*t+drop*.59*t*(1-t);
+    const tangent=V(delta.x,delta.y+drop*.59*(1-2*t),delta.z).normalize();
+    const u=V(1,0,0);if(Math.abs(u.dot(tangent))>.92)u.set(0,0,1);u.addScaledVector(tangent,-u.dot(tangent)).normalize();
+    const v=new THREE.Vector3().crossVectors(tangent,u).normalize();
+    const radius=(.0022+.0046*Math.sqrt(flux))*(1-.32*t)*(1+.10*Math.sin(k*.73-clock*.024));
+    for(let j=0;j<R;j++){const a=j*2*Math.PI/R,q=p.clone().addScaledVector(u,radius*Math.cos(a)).addScaledVector(v,radius*Math.sin(a));positions.push(q.x,q.y,q.z);}
+    if(k<N)for(let j=0;j<R;j++){const a=k*R+j,b=k*R+(j+1)%R;indices.push(a,b,b+R,a,b+R,a+R);}
+   }
+   let attr=stream.geometry.getAttribute('position');
+   if(!attr){attr=new THREE.Float32BufferAttribute(positions,3);attr.setUsage(THREE.DynamicDrawUsage);stream.geometry.setAttribute('position',attr);stream.geometry.setIndex(indices);}
+   else{attr.array.set(positions);attr.needsUpdate=true;}
+   stream.geometry.computeVertexNormals();stream.geometry.computeBoundingSphere();
+   splash.forEach((m,i)=>{
+    const t=((clock/420+i*.173)%1+1)%1,a=i*2.39996+clock*.006;
+    const rad=(.006+.041*t)*Math.sqrt(flux),height=.021*Math.sqrt(flux)*4*t*(1-t);
+    m.visible=true;m.material.color.setHex(col);m.material.opacity=.70*(1-t);m.position.set(to.x+rad*Math.cos(a),to.y+.002+height,to.z+rad*Math.sin(a));m.scale.setScalar((.0018+.0016*(i%3)/2)*Math.sqrt(flux));
+   });
   }
-  function lipAt(obj,lip){return g.worldToLocal(obj.localToWorld(V(0,lip,0)));}
-  function pose(obj,rest,lip,dest,angle,lift){
-   // Die Position des Gefässes berücksichtigt den gedrehten Hals / Rand.
-   const dx=-Math.sin(angle)*lip,dy=Math.cos(angle)*lip;
-   const target=dest.clone().sub(V(dx,dy,0));
-   obj.position.copy(rest).lerp(target,lift);obj.rotation.z=angle*lift;obj.updateMatrixWorld(true);
+  function lipAt(obj,lip,radius){
+   const sign=Math.sign(obj.rotation.z)||1;
+   return g.worldToLocal(obj.localToWorld(V(-sign*radius,lip,0)));
+  }
+  function pose(obj,rest,lip,radius,dest,angle,lift){
+   // Pivot am jeweils tiefsten Rand; dort tritt die Flüssigkeit aus.
+   const a=angle*lift,edgeX=-(Math.sign(angle)||1)*radius,dx=Math.cos(a)*edgeX-Math.sin(a)*lip,dy=Math.sin(a)*edgeX+Math.cos(a)*lip;
+   const target=dest.clone().sub(V(dx,dy,0));obj.position.copy(rest).lerp(target,lift);obj.rotation.z=a;obj.updateMatrixWorld(true);
+  }
+  function flux(amount,t,begin,end){
+   const u=clamp((t-begin)/(end-begin));return Math.min(1.25,Math.max(.08,amount/10000)*4*u*(1-u));
   }
   function resting(v){v.obj.position.copy(v.rest);v.obj.rotation.z=0;}
   function update(now){
-   clock=now;stream.visible=false;
+   clock=now;stream.visible=false;splash.forEach(m=>m.visible=false);plumes.forEach(m=>m.visible=false);
    if(!active&&queue.length&&!ready&&emptying===null)active={...queue.shift(),start:now,phase:'measure'};
    let measured=0,measureCol=waterColor,cupAmount=total(),cupCol=mixedColor(...actual),ripMeasure=0,ripCup=0;
    if(emptying!==null){
     const t=clamp((now-emptying.start)/1850),lift=smooth(Math.min(t/.22,(1-t)/.20)),flow=smooth((t-.26)/.48);
-    pose(cup.obj,cup.rest,cup.lip,V(drainPos.x,.23,drainPos.z),-1.27,lift);
     cupAmount=emptying.amount*(1-flow);cupCol=emptying.col;
-    if(t>.26&&t<.74)setStream(lipAt(cup.obj,cup.lip),drainPos.clone().add(V(0,.022,0)),cupCol);
+    pose(cup.obj,cup.rest,cup.lip,cup.radius,V(drainPos.x,.23,drainPos.z),cup.pourAngle(Math.max(1,cupAmount),-1),lift);
+    if(t>.26&&t<.74)setStream(lipAt(cup.obj,cup.lip,cup.radius),drainPos.clone().add(V(0,.022,0)),cupCol,flux(emptying.amount,t,.26,.74));
     if(t>=1){resting(cup);actual=[0,0];cupAmount=0;emptying=null;bottles.forEach(b=>{b.remaining=28000;b.setFill(b.remaining);});}
    }else if(active){
     const {j,amount,start,phase}=active,b=bottles[j];measureCol=b.col;
     if(phase==='measure'){
      // Erst eine genau dosierte Teilmenge in den Messzylinder füllen.
      const t=clamp((now-start)/2050),lift=smooth(Math.min(t/.20,(1-t)/.20)),f=smooth((t-.25)/.50);
-     pose(b.g,b.rest,b.lip,V(measure.rest.x,measure.rest.y+measure.lip+.076,measure.rest.z),j?1.22:-1.22,lift);
-     b.cap.visible=t<.14||t>.88;measured=amount*f;b.setFill(b.remaining-measured);
-     if(t>.25&&t<.75){setStream(lipAt(b.g,b.lip),measure.rest.clone().add(V(0,measure.surface(measured),0)),b.col);ripMeasure=now;}
+     measured=amount*f;
+     pose(b.g,b.rest,b.lip,b.radius,V(measure.rest.x,measure.rest.y+measure.lip+.076,measure.rest.z),b.pourAngle(Math.max(1,b.remaining-measured),j?1:-1),lift);
+     b.cap.visible=t<.14||t>.88;b.setFill(b.remaining-measured);
+     if(t>.25&&t<.75){setStream(lipAt(b.g,b.lip,b.radius),measure.rest.clone().add(V(0,measure.surface(measured),0)),b.col,flux(amount,t,.25,.75));ripMeasure=now;}
      if(t>=1){b.g.position.copy(b.rest);b.g.rotation.z=0;b.cap.visible=true;b.remaining-=amount;b.setFill(b.remaining);active.phase='settle';active.start=now;measured=amount;}
     }else if(phase==='settle'){
      // Kurz lesbarer Füllstand auf der echten Messskala.
@@ -853,13 +1095,17 @@ function buildMixLab(engine,root,desk,label){
     }else{
      // Danach den Inhalt des Messzylinders in die Mischkanne umgiessen.
      const t=clamp((now-start)/1900),lift=smooth(Math.min(t/.23,(1-t)/.22)),f=smooth((t-.28)/.45);
-     pose(measure.obj,measure.rest,measure.lip,V(cup.rest.x,cup.rest.y+cup.lip+.065,cup.rest.z),-1.32,lift);
      measured=amount*(1-f);cupAmount=total()+amount*f;cupCol=mixedColor(actual[0]+(j===0?amount*f:0),actual[1]+(j===1?amount*f:0));
-     if(t>.28&&t<.73){setStream(lipAt(measure.obj,measure.lip),cup.rest.clone().add(V(0,cup.surface(cupAmount),0)),b.col);ripCup=now;}
+     pose(measure.obj,measure.rest,measure.lip,measure.radius,V(cup.rest.x,cup.rest.y+cup.lip+.065,cup.rest.z),measure.pourAngle(Math.max(1,measured),-1),lift);
+     if(t>.28&&t<.73){
+      setStream(lipAt(measure.obj,measure.lip,measure.radius),cup.rest.clone().add(V(0,cup.surface(cupAmount),0)),b.col,flux(amount,t,.28,.73));ripCup=now;
+      const h=cup.surface(cupAmount)-.012;
+      plumes.forEach((m,i)=>{const a=clock*.007+i*2.1,f=((clock*.0015+i*.23)%1+1)%1;m.visible=h>.008;m.material.color.setHex(b.col);m.material.opacity=.073*(1-f);const rr=.014+.035*f;m.position.set(rr*Math.cos(a),.012+h*(.90-.75*f),rr*Math.sin(a));m.scale.set(.013+.015*f,Math.min(h*.13,.018),.013+.015*f);});
+     }
      if(t>=1){resting(measure);actual[j]+=amount;cupAmount=total();measured=0;active=null;}
     }
    }
-   measure.fill(measured,measureCol,ripMeasure);cup.fill(cupAmount,cupCol,ripCup);
+   measure.fill(measured,measureCol,ripMeasure,now);cup.fill(cupAmount,cupCol,ripCup,now);
    const busy=!!active||queue.length>0||emptying!==null;
    if(!ready&&!busy&&desired.every(x=>x!==null)&&correctMix(actual[0]/100,actual[1]/100,ratio)){ready=true;engine.audio.play('confirm');}
    status.material.color.setHex(ready?0x7bffb1:0xf0b457);status.material.emissive.setHex(ready?0x2fff87:0x7b3c00);status.material.emissiveIntensity=ready?.85:.2;
@@ -874,7 +1120,7 @@ function buildMixLab(engine,root,desk,label){
  // Animationen bleiben nach einem Eingabedialog sichtbar und springen nicht
  // über ganze Phasen, wenn währenddessen die Spieluhr kurz pausiert.
  let lastNow=null,clock=0;
- return {stations,get ready(){return stations.every(s=>s.ready);},update(now){if(lastNow!==null)clock+=Math.max(0,Math.min(50,now-lastNow));lastNow=now;stations.forEach(s=>s.update(clock));}};
+ return {stations,ratios,get ready(){return stations.every(s=>s.ready);},update(now){if(lastNow!==null)clock+=Math.max(0,Math.min(50,now-lastNow));lastNow=now;stations.forEach(s=>s.update(clock));}};
 }
 function buildGallery(root){
  const group=new THREE.Group();group.position.set(-8.345,2.20,.65);group.rotation.y=Math.PI/2;root.add(group);
