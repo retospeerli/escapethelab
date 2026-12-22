@@ -237,13 +237,14 @@
     </header>
     <iframe id="researchFrame" title="Projekt Aurora – Licht, Schatten und Farben" src="about:blank" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>
   </dialog>
+  <section class="overlay" id="reward" hidden><div id="rewardHost" style="width:100%;padding:16px;box-sizing:border-box"></div></section>
   <section class="overlay" id="fatal" hidden><div class="panel"><h2>Das Labor konnte nicht geladen werden.</h2><p id="fatalText"></p><button onclick="location.reload()">Erneut laden</button></div></section>
   <noscript>Bitte aktiviere JavaScript, um das Labor zu spielen.</noscript>
 
   <script type="module">
     // Die HTML-Datei enthält nur die UI und die Ablaufsteuerung.
     const $ = id => document.getElementById(id);
-    const screens = ['start','instructions','success','fatal','codeDialog','quizDialog','adminDialog'];
+    const screens = ['start','instructions','success','fatal','codeDialog','quizDialog','adminDialog','reward'];
     let adminAuthorized=false;
     function show(screen) {
       for (const id of screens) $(id).hidden = id !== screen;
@@ -255,9 +256,9 @@
       // Startsequenz (wichtig für Pointer Lock und Audio nach einem Benutzerklick).
       const [{normalizeName, validateName, codeForLevel, levelFromCode, LEVEL_COUNT},
              {LabEngine}, {levelModules,loadLevel}] = await Promise.all([
-        import('./crypto.js?v=5.51'), import('./engine.js?v=5.52'), import('./levels.js?v=5.63')
+        import('./crypto.js?v=5.51'), import('./engine.js?v=5.52'), import('./levels.js?v=5.64')
       ]);
-      let player = '', level = 0, activeCode = null, activeQuiz = null, fadeRevision = 0, pendingBlack=false;
+      let player = '', level = 0, activeCode = null, activeQuiz = null, fadeRevision = 0, pendingBlack=false, rewardCleanup=null;
       const blackout=$('blackout');
       function clearFade(){fadeRevision++;blackout.classList.remove('black');}
       const engine = new LabEngine($('viewport'), {
@@ -385,7 +386,7 @@
       }
       function renderQuizStep(){
         if(!activeQuiz)return;
-        const sequential=level===7||level===5;
+        const sequential=level===7||level===5||level===6;
         $('quizItems').hidden=false;$('quizItems').replaceChildren();
         $('quizDialog').classList.toggle('sequential',sequential);
         $('quizProgress').hidden=!sequential;
@@ -406,25 +407,25 @@
         $('quizFeedback').textContent='';$('quizReward').hidden=true;
         renderQuizStep();
         if(request.completed)showQuizReward(request.completed);
-        show('quizDialog');if((level===7||level===5)&&!request.completed)$('quizProgress').focus();else $('quizClose').focus();
+        show('quizDialog');if((level===7||level===5||level===6)&&!request.completed)$('quizProgress').focus();else $('quizClose').focus();
       }
       function showQuizReward(result){
         $('quizFeedback').textContent=result.message||'Richtig!';
         $('quizReward').textContent=result.digit==null?'Quiz gelöst':level===3?String(result.digit):level===7?`Code ${result.station}: ${result.digit}`:`Ziffer ${result.station}: ${result.digit}`;
         $('quizReward').hidden=false;$('quizCheck').hidden=true;$('quizPrev').hidden=true;
         $('quizItems').querySelectorAll('button,input').forEach(el=>el.disabled=true);
-        if(level===7||level===5){$('quizItems').hidden=true;$('quizProgress').hidden=true;$('quizClose').focus();}
+        if(level===7||level===5||level===6){$('quizItems').hidden=true;$('quizProgress').hidden=true;$('quizClose').focus();}
       }
       function quizAnswerComplete(i){
         const a=quizAnswers[i];return a!==null&&(!Array.isArray(a)||a.length===activeQuiz.items[i].options.length);
       }
       $('quizPrev').addEventListener('click',()=>{
-        if(!activeQuiz||(level!==7&&level!==5)||quizIndex===0||!$('quizReward').hidden)return;
+        if(!activeQuiz||(level!==7&&level!==5&&level!==6)||quizIndex===0||!$('quizReward').hidden)return;
         quizIndex--;$('quizFeedback').textContent='';renderQuizStep();$('quizProgress').focus();
       });
       $('quizCheck').addEventListener('click',()=>{
         if(!activeQuiz||!$('quizReward').hidden)return;
-        if(level===7||level===5){
+        if(level===7||level===5||level===6){
           if(!quizAnswerComplete(quizIndex)){$('quizFeedback').textContent='Beantworte zuerst diese Frage vollständig.';return;}
           if(quizIndex<activeQuiz.items.length-1){quizIndex++;$('quizFeedback').textContent='';renderQuizStep();$('quizProgress').focus();return;}
         }
@@ -476,9 +477,9 @@
         $('codeBlock').hidden = last;
         $('nextCode').textContent = last ? '' : codeForLevel(level + 1, player);
         $('codeHint').textContent = last ? '' : `Notiere: Labor ${level + 1}, Code und Spielername ${player}.`;
-        $('next').hidden = last;
+        $('next').hidden = false; $('next').textContent=last?'Bonusspiel starten':'Nächstes Labor betreten';
         show('success');
-        (last ? $('success').querySelector('.home') : $('next')).focus();
+        $('next').focus();
       }
       for (const id of ['newName','loginName']) {
         $(id).addEventListener('input', e => {
@@ -530,7 +531,7 @@
       $('go').addEventListener('click',()=>{const fromBlack=pendingBlack;pendingBlack=false;startLevel(fromBlack);});
       const restart=()=>{engine.stop();if(level===1)prepare(player,level);else startLevel();};
       $('reset').addEventListener('click',restart);
-      $('next').addEventListener('click', () => { if (level < LEVEL_COUNT) { prepare(player,level+1,true); } });
+      $('next').addEventListener('click', async () => { if (level < LEVEL_COUNT) { prepare(player,level+1,true);return; } try { const {launchReward}=await import('./reward.js?v=5.64');engine.stop();show('reward');rewardCleanup=launchReward($('rewardHost'),{onBack:()=>{rewardCleanup=null;showSuccess();}}); } catch(e){console.error(e);showSuccess();} });
       document.querySelectorAll('.home').forEach(b => b.addEventListener('click', home));
       show('start');
     } catch (err) {

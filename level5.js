@@ -1,7 +1,7 @@
 // Labor 5 – Geometrische Optik. Alle Strahlen benutzen dieselbe 3D-Strahlverfolgung.
 import {THREE,TABLE,box,glassMaterial,createShadowSpotLight,createLabFlashlight} from './engine.js?v=5.52';
 import {installWallVideo} from './wall-video.js?v=5.47';
-export const INSTRUCTIONS='Bestimme die Brennweite der passenden Sammellinse, richte den Winkellaser auf den Sensor und leite die drei Farblaser mit Spiegeln um die Trennwände zu ihren Sensoren. Die drei zweistelligen Ergebnisse bilden den Türcode. Laser mit Rechtsklick schalten, Spiegel und Winkellaser mit Q/E verstellen.';
+export const INSTRUCTIONS='Bestimme die Brennweite der passenden Sammellinse, richte den Winkellaser auf den Sensor und leite die drei Farblaser mit Spiegeln um die Trennwände zu ihren Sensoren. Erzeuge zusätzlich mit einem der beiden Unterwasserlaser eine Totalreflexion. Die drei zweistelligen Ergebnisse bilden den Türcode. Laser mit Rechtsklick schalten, Spiegel und Winkellaser mit Q/E verstellen.';
 const V=(x=0,y=0,z=0)=>new THREE.Vector3(x,y,z), Y=V(0,1,0), Z=V(0,0,1), X=V(1,0,0);
 const M=(color,extra={})=>new THREE.MeshStandardMaterial({color,roughness:.66,...extra});
 const EPS=.00035, RAD=Math.PI/180, BEAM_Y=.98, SCALE=10, FOCALS=[45,52,60,68,75,82,90,98];
@@ -347,8 +347,8 @@ export function checkWaterQuiz(answers){
  return {ok,message:ok?'Alle Aussagen richtig beurteilt.':'Mindestens eine Aussage wurde falsch beurteilt. Überdenke deine Antworten.'};
 }
 function buildWaterStation(engine,world){
- const x=-.26,z=-4.70,w=2.90,d=.92,bottom=.865,level=1.305,top=1.69;
- table(engine,x,z,3.85,1.65);
+ const x=-.26,z=-4.70,w=4.30,d=.92,bottom=.865,level=1.305,top=1.69;
+ table(engine,x,z,5.12,1.65);
  const rig=new THREE.Group();rig.position.set(x,0,z);engine.add(rig,{solid:false});
  const dark=M(0x27373d,{roughness:.85});
  rig.add(box(w+.12,.065,d+.12,dark,0,bottom-.0325,0));
@@ -383,16 +383,16 @@ function buildWaterStation(engine,world){
  }
  // Dünne, dunkle Kanten definieren das tatsächliche rechteckige Glasbecken.
  for(const yy of [bottom,top]){for(const side of [-1,1]){rig.add(box(w+.045,.026,.023,dark,0,yy,side*d/2),box(.023,.026,d+.045,dark,side*w/2,yy,0));}}
- // Zwei unabhängig einstellbare Laser: ein Strahl aus Luft, ein Strahl aus Wasser.
+ // Beide unabhängig einstellbaren Laser liegen unter Wasser. Nur Wasser → Luft erlaubt Totalreflexion.
  // Die Achsen werden in Einfallswinkeln gegen das Lot eingestellt.
  const configs=[
-  {name:'Luft → Wasser',y:1.55,z:.19,dy:-1,angle:40,color:0x45ff62},
-  {name:'Wasser → Luft',y:1.190,z:-.19,dy:1,angle:65,color:0x45ff62}
+  {name:'Laser 1 · Wasser → Luft',y:1.16,z:.23,dy:1,angle:30,color:0x45ff62},
+  {name:'Laser 2 · Wasser → Luft',y:1.16,z:-.23,dy:1,angle:40,color:0x55e7ff}
  ],lasers=[];
  for(const c of configs){
-  const p=V(x-1.08,c.y,z+c.z),dir=()=>V(Math.sin(c.angle*RAD),c.dy*Math.cos(c.angle*RAD),0);
+  const p=V(x-1.83,c.y,z+c.z),dir=()=>V(Math.sin(c.angle*RAD),c.dy*Math.cos(c.angle*RAD),0);
   let laser;
-  function turn(mode){if(!['Q','E'].includes(mode))return false;c.angle=THREE.MathUtils.clamp(c.angle+(mode==='Q'?-1:1),0,c.dy>0?85:80);laser.g.quaternion.setFromUnitVectors(Z,dir());laser.g.updateMatrixWorld(true);return true;}
+  function turn(mode){if(!['Q','E'].includes(mode))return false;c.angle=THREE.MathUtils.clamp(c.angle+(mode==='Q'?-1:1),10,82);laser.g.quaternion.setFromUnitVectors(Z,dir());laser.g.updateMatrixWorld(true);return true;}
   laser=emitter(engine,p,dir(),c.color,{turn,hover:`${c.name} · Q/E ±1° · Rechtsklick Laser`});
   laser.g.scale.setScalar(.56);laser.g.name=c.name+' – Winkellaser';
   engine.objects.get(laser.g).rotationStep=1;
@@ -407,6 +407,7 @@ function buildWaterStation(engine,world){
  const ctx=cv.getContext('2d'),tex=new THREE.CanvasTexture(cv);tex.colorSpace=THREE.SRGBColorSpace;
  const face=new THREE.Mesh(new THREE.PlaneGeometry(2.80,.265),new THREE.MeshBasicMaterial({map:tex,toneMapped:false}));
  face.rotation.x=-Math.PI/2;face.position.y=.027;face.userData.laserIgnore=true;panel.add(face);
+ const proofLED=cylinder(.042,.023,M(0x995a24,{emissive:0xff9d3b,emissiveIntensity:.25}));proofLED.position.set(1.47,.029,0);panel.add(proofLED);
  // Lot am tatsächlichen Auftreffpunkt der jeweiligen Oberfläche.
  const normalLines=lasers.map(()=>{const m=new THREE.Mesh(new THREE.CylinderGeometry(.0025,.0025,.59,8),new THREE.MeshBasicMaterial({color:0xe0e7e6,transparent:true,opacity:.65,toneMapped:false}));m.visible=false;m.userData.laserIgnore=true;m.raycast=()=>{};engine.add(m,{solid:false});return m;});
  const title=plate('LICHTBRECHUNG & TOTALREFLEXION',2.56,.115,{font:45});title.position.set(x,1.81,z-d/2-.012);engine.add(title,{solid:false});
@@ -414,7 +415,7 @@ function buildWaterStation(engine,world){
  const header=box(2.64,.145,.043,dark,x,1.796,z-d/2-.036);engine.add(header,{solid:false});
  for(const sign of [-1,1])engine.add(box(.045,.085,.045,dark,x+sign*1.20,1.725,z-d/2-.036),{solid:false});
  // Flach auf dem Tisch liegendes Fragezeichen wie in den anderen Laboren.
- let completed=null;
+ let completed=null,solved=false;
  const quiz=new THREE.Group();quiz.name='Quiz · Lichtbrechung und Totalreflexion';quiz.position.set(x+1.70,.8,z+.51);
  const base=cylinder(.145,.024,M(0x233f48,{metalness:.25}));base.position.y=.012;quiz.add(base);
  const quizTex=canvasTexture(256,256,(c,W,H)=>{
@@ -437,17 +438,17 @@ function buildWaterStation(engine,world){
   const values=lasers.map(({c,laser,source},i)=>{
    const boundary=source.result?.boundaries.find(b=>b.object===upper),lot=normalLines[i];
    lot.visible=!!(laser.on&&boundary);
-   if(lot.visible)lot.position.copy(boundary.point);
+   if(lot.visible){lot.position.copy(boundary.point);if(boundary.total&&boundary.n1>boundary.n2&&!solved){solved=true;proofLED.material.color.setHex(0x85ff9d);proofLED.material.emissive.setHex(0x33ff69);proofLED.material.emissiveIntensity=1.6;engine.audio.play('confirm');}}
    if(!laser.on)return [c.name,`Einfall ${c.angle}°`,'Laser aus'];
    if(!boundary)return [c.name,`Einfall ${c.angle}°`,'Kein Oberflächentreffer'];
    const a=boundary.incident.toFixed(1).replace('.',','),b=boundary.refracted?.toFixed(1).replace('.',',');
    return [c.name,`Einfall ${a}°`,boundary.total?'TOTALREFLEXION':`Brechung ${b}°`];
   });
-  const state=values.flat().join('|');if(state===last)return;last=state;
+  const state=values.flat().join('|')+solved;if(state===last)return;last=state;
   ctx.fillStyle='#101e24';ctx.fillRect(0,0,1200,160);ctx.fillStyle='#455d63';ctx.fillRect(599,10,2,140);
-  values.forEach(([name,a,b],i)=>{const left=i*600+300;ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillStyle='#bcccd2';ctx.font='bold 34px system-ui';ctx.fillText(name,left,35);ctx.fillStyle='#e4f5ec';ctx.font='bold 37px system-ui';ctx.fillText(a,left,82);ctx.fillStyle=b==='TOTALREFLEXION'?'#ffce7d':'#91f9ac';ctx.font='bold 32px system-ui';ctx.fillText(b,left,131,560);});tex.needsUpdate=true;
+  values.forEach(([name,a,b],i)=>{const left=i*600+300;ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillStyle='#bcccd2';ctx.font='bold 34px system-ui';ctx.fillText(name,left,35,560);ctx.fillStyle='#e4f5ec';ctx.font='bold 37px system-ui';ctx.fillText(a,left,82);ctx.fillStyle=b==='TOTALREFLEXION'?'#ffce7d':'#91f9ac';ctx.font='bold 32px system-ui';ctx.fillText(b,left,131,560);});tex.needsUpdate=true;
  }
- return {near:V(x,.8,z),update};
+ return {near:V(x,.8,z),update,get solved(){return solved;}};
 }
 
 function installUV(engine){
@@ -494,17 +495,17 @@ function addPropTables(engine){
  prop('Optischer Block',4.45,-4.35,g=>g.add(box(.23,.23,.20,colors[1],0,.115,0)));
 }
 
-function terminal(engine,stations){const g=new THREE.Group();g.name='Türterminal';g.position.set(1.99,1.66,-8.16);g.add(box(.56,.75,.20,M(0x293a43)));const label=plate('PIN · 6 Ziffern',.47,.14);label.position.set(0,.23,.106);g.add(label);for(let i=0;i<12;i++){const x=(i%3-1)*.14,y=.06-Math.floor(i/3)*.125;g.add(box(.11,.09,.025,M(0x6d8087),x,y,.113));const p=plate(['1','2','3','4','5','6','7','8','9','C','0','OK'][i],.09,.07);p.position.set(x,y,.13);g.add(p);}engine.register(g,{interactive:true,hoverHint:'Sechsstelligen Türcode eingeben',onClick(){engine.requestCode({title:'Türcode · Labor 5',numeric:true,length:6,source:g,check:value=>stations.every(s=>s.solved)&&value===stations.map(s=>s.code).join('')});}});}
+function terminal(engine,stations,water){const g=new THREE.Group();g.name='Türterminal';g.position.set(1.99,1.66,-8.16);g.add(box(.56,.75,.20,M(0x293a43)));const label=plate('PIN · 6 Ziffern',.47,.14);label.position.set(0,.23,.106);g.add(label);for(let i=0;i<12;i++){const x=(i%3-1)*.14,y=.06-Math.floor(i/3)*.125;g.add(box(.11,.09,.025,M(0x6d8087),x,y,.113));const p=plate(['1','2','3','4','5','6','7','8','9','C','0','OK'][i],.09,.07);p.position.set(x,y,.13);g.add(p);}engine.register(g,{interactive:true,hoverHint:'Sechsstelligen Türcode eingeben',onClick(){if(!water.solved){engine.setTask('lab','Erzeuge zuerst eine Totalreflexion an der Wasseroberfläche mit einem der beiden Laser.');return;}engine.requestCode({title:'Türcode · Labor 5',numeric:true,length:6,source:g,check:value=>water.solved&&stations.every(s=>s.solved)&&value===stations.map(s=>s.code).join('')});}});}
 export function buildLevel(engine){
  engine.interactionReach=1.80;engine.setMainTableVisible(false);const world=createLaserWorld(engine),roomLight=installRoomLight(engine);engine.level5MirrorEnv=mirrorEnvironment();engine.level5MirrorEnv.mapping=THREE.EquirectangularReflectionMapping;addPropTables(engine);
  const lens=buildLensStation(engine,world),angle=buildAngleStation(engine,world),multi=buildMultiStation(engine,world),stations=[lens,angle,multi],water=buildWaterStation(engine,world);
- const uv=installUV(engine);terminal(engine,stations);
+ const uv=installUV(engine);terminal(engine,stations,water);
  const videos=[[-4.5,'video5a.mp4','LINSEN & BRENNWEITE'],[4.5,'video5b.mp4','REFLEXIONSGESETZ'],[0,'video5c.mp4','STRAHLENGÄNGE & SPIEGEL']].map(([x,file,title])=>installWallVideo(engine,{wallX:x,switchUnder:true,compact:true,videoSrc:`./assets/${file}`,videoTitle:title}));
  // Die Engine erwartet einen Mediencontroller; drei unabhängige Beamer werden gemeinsam aufgeräumt.
  const media={powerOff(){videos.forEach(v=>v.powerOff());},dispose(){videos.forEach(v=>v.dispose());if(engine.wallMedia===media)engine.wallMedia=null;}};engine.wallMedia=media;
  // Direkte Q/E-Steuerung beim Anvisieren, auch ohne vorherigen Auswahlklick.
  const key=e=>{if(!['KeyQ','KeyE'].includes(e.code)||e.repeat||engine.state!=='playing'||!engine.locked||engine.dialogOpen||engine.held)return;const obj=engine.pick(),o=engine.objects.get(obj);if(o?.onTurnCommand||o?.level5Lens){e.preventDefault();e.stopImmediatePropagation();engine.rotate(obj,e.code==='KeyQ'?'Q':'E');}};window.addEventListener('keydown',key,true);
- const tasks=['Lege eine Sammellinse flach auf die Messmarkierung. Richte sie mit Q/E aus und schalte den Mehrfachlaser ein. Finde die Brennweite, bei der alle fünf Strahlen auf dem Schirm zusammentreffen.','Schalte den Winkellaser ein. Verstelle ihn mit Q/E in 5°-Schritten, bis der reflektierte Strahl den Sensor trifft.','Schalte die drei Farblaser ein. Räume die Kisten weg und leite die Strahlen mit den Spiegeln um die Trennwände zu den gleichfarbigen Sensoren. Drehe Spiegel mit Q/E.','Experimentiere mit Lichtbrechung und Totalreflexion: Schalte die Laser ein, ändere den Einfallswinkel mit Q/E und beurteile die Aussagen beim Fragezeichen.'];let time=0,lastTask=-1;const experiments=[...stations,water];
- engine.setUpdate(dt=>{time+=dt;world.update(time);experiments.forEach(s=>s.update());uv.update();const cam=engine.camera.position;let nearest=-1,best=3.1;for(let i=0;i<experiments.length;i++){const d=Math.min(...(experiments[i].areas||[experiments[i].near]).map(p=>Math.hypot(cam.x-p.x,cam.z-p.z)));if(d<best){best=d;nearest=i;}}if(nearest!==lastTask){lastTask=nearest;engine.setTask(nearest<0?null:'lab',nearest<0?'':tasks[nearest]);}});
+ const tasks=['Lege eine Sammellinse flach auf die Messmarkierung. Richte sie mit Q/E aus und schalte den Mehrfachlaser ein. Finde die Brennweite, bei der alle fünf Strahlen auf dem Schirm zusammentreffen.','Schalte den Winkellaser ein. Verstelle ihn mit Q/E in 5°-Schritten, bis der reflektierte Strahl den Sensor trifft.','Schalte die drei Farblaser ein. Räume die Kisten weg und leite die Strahlen mit den Spiegeln um die Trennwände zu den gleichfarbigen Sensoren. Drehe Spiegel mit Q/E.','Schalte einen Unterwasserlaser ein. Vergrössere mit Q/E den Winkel zum Lot, bis Totalreflexion auftritt. Erst dann ist der Türcode freigeschaltet.'];let time=0,lastTask=-1,lastWater=false;const experiments=[...stations,water];
+ engine.setUpdate(dt=>{time+=dt;world.update(time);experiments.forEach(s=>s.update());uv.update();const cam=engine.camera.position;let nearest=-1,best=3.1;for(let i=0;i<experiments.length;i++){const d=Math.min(...(experiments[i].areas||[experiments[i].near]).map(p=>Math.hypot(cam.x-p.x,cam.z-p.z)));if(d<best){best=d;nearest=i;}}if(nearest!==lastTask||nearest===3&&lastWater!==water.solved){lastTask=nearest;lastWater=water.solved;engine.setTask(nearest<0?null:'lab',nearest<0?'':nearest===3&&water.solved?'Totalreflexion nachgewiesen. Der Türcode ist jetzt freigeschaltet, sobald A, B und C gelöst sind.':tasks[nearest]);}});
  engine.setCleanup(()=>{window.removeEventListener('keydown',key,true);media.dispose();uv.dispose();world.dispose();roomLight.dispose();engine.level5MirrorEnv?.dispose();delete engine.level5MirrorEnv;});
 }
