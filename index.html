@@ -256,7 +256,7 @@
       // Startsequenz (wichtig für Pointer Lock und Audio nach einem Benutzerklick).
       const [{normalizeName, validateName, codeForLevel, levelFromCode, LEVEL_COUNT},
              {LabEngine}, {levelModules,loadLevel}] = await Promise.all([
-        import('./crypto.js?v=5.51'), import('./engine.js?v=5.52'), import('./levels.js?v=5.68')
+        import('./crypto.js?v=5.51'), import('./engine.js?v=5.52'), import('./levels.js?v=5.69')
       ]);
       let player = '', level = 0, activeCode = null, activeQuiz = null, fadeRevision = 0, pendingBlack=false, rewardCleanup=null;
       const blackout=$('blackout');

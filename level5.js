@@ -1,7 +1,7 @@
 // Labor 5 – Geometrische Optik. Alle Strahlen benutzen dieselbe 3D-Strahlverfolgung.
 import {THREE,TABLE,box,glassMaterial,createShadowSpotLight,createLabFlashlight} from './engine.js?v=5.52';
 import {installWallVideo} from './wall-video.js?v=5.47';
-export const INSTRUCTIONS='Bestimme die Brennweite der passenden Sammellinse, richte den Winkellaser auf den Sensor und leite die drei Farblaser mit Spiegeln um die Trennwände zu ihren Sensoren. Untersuche die Brechung von Luft zu Wasser mit dem oberen Laser und erzeuge mit dem unteren Laser eine Totalreflexion. Die drei zweistelligen Ergebnisse bilden den Türcode. Laser mit Rechtsklick schalten, Spiegel und Winkellaser mit Q/E verstellen.';
+export const INSTRUCTIONS='Bestimme die Brennweite der passenden Sammellinse und den Einfallswinkel am Sensor. Lies beide Messwerte ab und trage sie auf den Schildern ein. Leite die drei Farblaser mit Spiegeln um die Trennwände zu ihren Sensoren. Untersuche die Brechung von Luft zu Wasser mit dem oberen Laser und erzeuge mit dem unteren Laser eine Totalreflexion. Die drei zweistelligen Ergebnisse bilden den Türcode. Laser mit Rechtsklick schalten, Spiegel und Winkellaser mit Q/E verstellen.';
 const V=(x=0,y=0,z=0)=>new THREE.Vector3(x,y,z), Y=V(0,1,0), Z=V(0,0,1), X=V(1,0,0);
 const M=(color,extra={})=>new THREE.MeshStandardMaterial({color,roughness:.66,...extra});
 const EPS=.00035, RAD=Math.PI/180, BEAM_Y=.98, SCALE=10, FOCALS=[45,52,60,68,75,82,90,98];
@@ -45,6 +45,52 @@ function display(engine,x,z,w=.53,letter='A'){
   for(const [k,r] of Object.entries(segments)){ctx.fillStyle=lit.includes(k)?'#a6ffac':'#193329';ctx.shadowColor='#8cff9d';ctx.shadowBlur=lit.includes(k)?9:0;ctx.fillRect(...r);}ctx.shadowBlur=0;
  }
  return {set(text,ok=false){const code=ok?String(text).match(/\d{2}/)?.[0]||'--':'--';if(last===code)return;last=code;ctx.fillStyle='#081415';ctx.fillRect(0,0,640,160);ctx.fillStyle='#b7c8c9';ctx.font='bold 72px system-ui';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(letter,105,80);ctx.fillStyle='#3e5356';ctx.fillRect(174,18,2,124);digit(code[0],256);digit(code[1],366);tex.needsUpdate=true;}};
+}
+// Ein beschreibbares Messschild auf der Tischplatte, kein vorgegebenes Ergebnis.
+// Eingabetaste schreibt den Wert auf das Schild; der Versuch selbst bestätigt ihn.
+function measurementSign(engine,x,z,label,unit){
+ const g=new THREE.Group();g.name=label+' eintragen';g.position.set(x,.8,z);
+ g.add(box(.84,.028,.24,M(0x36484f),0,.014,0));
+ const c=document.createElement('canvas');c.width=840;c.height=240;
+ const ctx=c.getContext('2d'),tex=new THREE.CanvasTexture(c);tex.colorSpace=THREE.SRGBColorSpace;
+ const face=new THREE.Mesh(new THREE.PlaneGeometry(.81,.215),new THREE.MeshBasicMaterial({map:tex,toneMapped:false}));
+ face.rotation.x=-Math.PI/2;face.position.y=.029;g.add(face);
+ let value=null,confirmed=false,last='';
+ function draw(){
+  const key=value+':'+confirmed;if(last===key)return;last=key;
+  ctx.fillStyle='#e8ece6';ctx.fillRect(0,0,840,240);ctx.fillStyle='#263940';ctx.textAlign='center';ctx.textBaseline='middle';ctx.font='bold 51px system-ui';ctx.fillText(label,420,53,780);
+  ctx.fillStyle=confirmed?'#185c38':'#203c4a';ctx.font='bold 75px system-ui';ctx.fillText((value===null?'____':String(value))+' '+unit,420,155,780);tex.needsUpdate=true;
+ }
+ function open(){
+  if(confirmed||engine.state!=='playing'||engine.dialogOpen||engine.held||!engine.withinReach(g))return;
+  engine.dialogOpen=true;engine.keys?.clear();engine.releaseMouse();engine.syncHUD();
+  const d=document.createElement('dialog');d.setAttribute('aria-label',label+' eintragen');
+  Object.assign(d.style,{width:'min(420px,88vw)',maxWidth:'88vw',padding:'22px',border:'1px solid #6f929b',borderRadius:'10px',background:'#192b35',color:'#edf6f7'});
+  const heading=document.createElement('h2');heading.textContent=label;
+  const form=document.createElement('form'),l=document.createElement('label'),input=document.createElement('input');
+  l.textContent='Abgelesener Wert in '+unit; l.htmlFor='level5Measure';
+  input.id='level5Measure';input.type='text';input.inputMode='numeric';input.maxLength=2;input.pattern='[0-9]{1,2}';input.required=true;input.autocomplete='off';input.value=value===null?'':String(value);
+  Object.assign(input.style,{display:'block',width:'100%',margin:'10px 0 16px',fontSize:'1.5rem',boxSizing:'border-box'});
+  const row=document.createElement('div');Object.assign(row.style,{display:'flex',gap:'10px',justifyContent:'flex-end'});
+  const cancel=document.createElement('button');cancel.type='button';cancel.textContent='Abbrechen';
+  const submit=document.createElement('button');submit.type='submit';submit.textContent='Eintragen';
+  row.append(cancel,submit);form.append(l,input,row);d.append(heading,form);document.body.append(d);
+  const close=(resume=true)=>{if(engine.interactionNoticeClose!==close)return;engine.interactionNoticeClose=null;d.remove();engine.dialogOpen=false;engine.syncHUD();if(resume&&engine.state==='playing')engine.captureMouse();};
+  engine.interactionNoticeClose=close;cancel.onclick=()=>close();d.addEventListener('cancel',e=>{e.preventDefault();close();});
+  form.addEventListener('submit',e=>{e.preventDefault();const n=Number(input.value);if(!/^[0-9]{1,2}$/.test(input.value)||n<=0)return;if(engine.withinReach(g)&&!confirmed){value=n;draw();}close();});
+  try{d.showModal();input.focus();input.select();}catch{close(false);}
+ }
+ engine.register(g,{interactive:true,solid:false,hoverHint:label+' · anklicken und Messwert eingeben',onClick:open});
+ draw();return {get value(){return value;},confirm(){confirmed=true;draw();}};
+}
+function measurementRuler(engine,lx,z){
+ const w=1.12,h=.16,tex=canvasTexture(1120,160,(c,W,H)=>{
+  c.fillStyle='#e4e6df';c.fillRect(0,0,W,H);c.strokeStyle='#273b42';c.fillStyle='#273b42';c.lineWidth=2;
+  c.beginPath();c.moveTo(50,22);c.lineTo(1050,22);c.stroke();
+  for(let mm=0;mm<=100;mm++){const x=50+mm*10,major=mm%10===0,half=mm%5===0;c.beginPath();c.moveTo(x,22);c.lineTo(x,major?81:half?62:42);c.stroke();if(major){c.font='bold 26px system-ui';c.textAlign='center';c.fillText(String(mm),x,112);}}
+  c.font='bold 24px system-ui';c.textAlign='right';c.fillText('mm',W-12,148);
+ });
+ const m=new THREE.Mesh(new THREE.PlaneGeometry(w,h),new THREE.MeshBasicMaterial({map:tex,toneMapped:false}));m.rotation.x=-Math.PI/2;m.position.set(lx+.51,.804,z);m.userData.laserIgnore=true;m.raycast=()=>{};engine.add(m,{solid:false});
 }
 function table(engine,x,z,w,d){const g=new THREE.Group();g.position.set(x,0,z);const steel=M(0x45535a,{metalness:.35});g.add(box(w,.10,d,M(0xf1f1eb,{roughness:.93}),0,.75,0));for(const a of [-w/2+.13,w/2-.13])for(const b of [-d/2+.13,d/2-.13])g.add(box(.09,.70,.09,steel,a,.35,b));g.updateMatrixWorld(true);engine.addFurniture(g,new THREE.Box3(V(x-w/2,0,z-d/2),V(x+w/2,.8,z+d/2)));return g;}
 function ring(engine,p,r=.15){const m=new THREE.Mesh(new THREE.RingGeometry(r-.012,r,48),new THREE.MeshBasicMaterial({color:0x687b84,side:THREE.DoubleSide}));m.rotation.x=-Math.PI/2;m.position.set(p.x,.803,p.z);m.userData.laserIgnore=true;engine.add(m,{solid:false});return m;}
@@ -145,8 +191,9 @@ function buildLensStation(engine,world){
   mark.rotation.x=-Math.PI/2;mark.position.set(lx,.803,z);mark.userData.laserIgnore=true;mark.raycast=()=>{};engine.add(mark,{solid:false});
  }
  engine.add(flatPlate('Optische Bank · 10:1',.86,.11,lx-.85,z+.64),{solid:false});
+ measurementRuler(engine,lx,z-.49);
  const laser=emitter(engine,V(-7.13,lensY,z),X,0xff0000,{multiple:true,low:true});const sources=[-.14,-.07,0,.07,.14].map(u=>world.addSource(0xff0000,()=>laser.emit(u,.027),()=>laser.on));
- const out=display(engine,lx,z+.65,.52,'A');out.set('--');let solved=false;
+ const out=display(engine,lx,z+.65,.52,'A');out.set('--');const note=measurementSign(engine,lx+1.04,z+.65,'Brennweite f','mm');let solved=false;
  const options=[...FOCALS,-48,-62,-77,-94],lenses=[];
  options.forEach((mm,i)=>{const home=V(-3.34+(i%4)*.52,.80,z-.66+Math.floor(i/4)*.64);
   engine.add(flatPlate(`${mm<0?'−'+Math.abs(mm):mm} mm`,.30,.085,home.x,home.z+.265,.801),{solid:false});
@@ -170,7 +217,7 @@ function buildLensStation(engine,world){
   // der Bankmarkierung. Freie Mehrlinsenanordnungen werden unabhängig davon vollständig berechnet.
   const hits=sources.map(s=>s.result),focused=laser.on&&hits.every(r=>r?.lenses===1&&r.lensHits[0].mm===target&&r.hit?.object===screen)&&
    hits.every(r=>r.hit.point.distanceTo(hits[2].hit.point)<.015)&&hits[2].lensHits[0].center().distanceTo(p)<.065;
-  if(focused&&!solved){solved=true;engine.audio.play('confirm');}
+  if(focused&&note.value===target&&!solved){solved=true;note.confirm();engine.audio.play('confirm');}
   out.set(solved?digits(target):'--',solved);
  },get solved(){return solved;},code:digits(target)};
 }
@@ -197,20 +244,74 @@ function buildAngleStation(engine,world){
  function setAngle(){const p=location(angle,-1);laser.g.position.copy(p);laser.g.quaternion.setFromUnitVectors(Z,center.clone().sub(p).normalize());laser.g.updateMatrixWorld(true);}
  const turn=mode=>{if(!['Q','E'].includes(mode))return false;angle=THREE.MathUtils.clamp(angle+(mode==='Q'?-5:5),5,85);setAngle();return true;};
  const p=location(angle,-1);laser=emitter(engine,p,center.clone().sub(p).normalize(),0xff0000,{turn,hover:'Winkellaser · Q/E 5° · Rechtsklick: Licht'});
- const source=world.addSource(0xff0000,()=>laser.emit(0,.036),()=>laser.on);const out=display(engine,cx,4.96,.58,'B');out.set('––°');let solved=false;
- return {near:V(cx,.8,4.02),update(){const hit=source.result?.hit?.object===detector.face&&source.result.reflections===1&&angle===target;detector.set(hit);if(hit&&!solved){solved=true;engine.audio.play('confirm');}out.set(solved?`${target}°`:'––°',solved);},get solved(){return solved;},code:digits(target),laser:laser.g};
+ const source=world.addSource(0xff0000,()=>laser.emit(0,.036),()=>laser.on);const out=display(engine,cx,4.96,.58,'B');out.set('––°');const note=measurementSign(engine,cx+.91,5.01,'Einfallswinkel α','°');let solved=false;
+ return {near:V(cx,.8,4.02),update(){const hit=source.result?.hit?.object===detector.face&&source.result.reflections===1&&angle===target;detector.set(hit);if(hit&&note.value===target&&!solved){solved=true;note.confirm();engine.audio.play('confirm');}out.set(solved?`${target}°`:'––°',solved);},get solved(){return solved;},code:digits(target),laser:laser.g};
 }
 
-// Undurchsichtige, niedrige Trennwände: genau so hoch wie die Spiegel.
-// Die Öffnung liegt beim jeweiligen physikalischen Umlenkpunkt.
-const WALL_HEIGHT=.30,WALL_THICKNESS=.065,TABLE_EDGE=1.10;
-function wall(x,a,b){return {x,z:(a+b)/2,w:WALL_THICKNESS,d:Math.abs(b-a)};}
+// Alle Kreise liegen auf demselben neutralen Raster. Jede Farbzone hat
+// 16 topologisch unterschiedliche Wege; die Wände verlaufen quer und längs.
+const WALL_HEIGHT=.30;
 export const ROUTES=Object.freeze([
- {color:0xff0000,label:'Rot',center:-3.8,points:[[-1.58,-.62],[-.83,-.62],[-.83,.62],[1.48,.62]],walls:[wall(.21,-TABLE_EDGE,.31)]},
+ {color:0xff0000,label:'Rot',center:-3.8},
  {color:0x00ff00,label:'Grün',center:0},
  {color:0x0000ff,label:'Blau',center:3.8}
 ]);
-function distanceSegment(p,a,b){const dx=b[0]-a[0],dz=b[1]-a[1],t=Math.max(0,Math.min(1,((p[0]-a[0])*dx+(p[1]-a[1])*dz)/(dx*dx+dz*dz)));return Math.hypot(p[0]-a[0]-t*dx,p[1]-a[1]-t*dz);}
+const MAZE_TEMPLATES=Object.freeze([
+ [
+  {"points":[[1.48,-0.76],[-1.48,-0.76],[-0.74,0.76],[0.74,0.76]],"walls":[{"x":0.37,"z":0.38,"w":2.22,"d":0.065},{"x":-0.18,"z":0.0,"w":0.065,"d":1.0}],"alternatives":[[-1.48,0],[-1.48,0.76],[-0.74,-0.76],[-0.74,0],[0,-0.76],[0,0.76],[0.74,-0.76],[0.74,0],[1.48,0],[1.48,0.76]]},
+  {"points":[[0,-0.76],[0.74,0],[0.74,-0.76],[-0.74,0.76]],"walls":[{"x":-0.92,"z":-0.19,"w":1.84,"d":0.065},{"x":0.37,"z":0.38,"w":0.065,"d":0.76}],"alternatives":[[-1.48,-0.76],[-1.48,0.76],[-0.74,-0.76],[0,0.76],[0.74,0.76],[1.48,-0.76],[1.48,0],[1.48,0.76]]},
+  {"points":[[0,-0.76],[-0.74,0.76],[-1.48,0],[-1.48,0.76]],"walls":[{"x":-0.93,"z":-0.255,"w":0.065,"d":1.01},{"x":-1.105,"z":-0.38,"w":1.47,"d":0.065}],"alternatives":[[-1.48,-0.76],[0,0],[0,0.76],[0.74,-0.76],[0.74,0],[0.74,0.76],[1.48,-0.76],[1.48,0],[1.48,0.76]]},
+  {"points":[[-0.74,0.76],[-0.74,0],[0.74,-0.76],[-1.48,-0.76]],"walls":[{"x":-1.11,"z":0.13,"w":0.065,"d":1.26},{"x":0.735,"z":0.38,"w":2.21,"d":0.065}],"alternatives":[[-1.48,0],[-1.48,0.76],[-0.74,-0.76],[0,-0.76],[0,0],[0,0.76],[0.74,0],[0.74,0.76],[1.48,-0.76],[1.48,0],[1.48,0.76]]},
+  {"points":[[1.48,-0.76],[0.74,0.76],[-1.48,0],[-1.48,0.76]],"walls":[{"x":0.185,"z":-0.58,"w":1.85,"d":0.065},{"x":-1.11,"z":0.665,"w":0.065,"d":0.83}],"alternatives":[[-1.48,-0.76],[-0.74,0],[-0.74,0.76],[0,0],[0,0.76],[0.74,0],[1.48,0],[1.48,0.76]]},
+  {"points":[[-0.74,-0.76],[0,0.76],[0,-0.76],[1.48,0]],"walls":[{"x":-0.37,"z":-0.665,"w":0.065,"d":0.83},{"x":0.74,"z":0.58,"w":0.74,"d":0.065}],"alternatives":[[-1.48,-0.76],[-1.48,0],[-1.48,0.76],[-0.74,0],[-0.74,0.76],[0,0],[0.74,-0.76],[0.74,0],[1.48,-0.76],[1.48,0.76]]},
+  {"points":[[0.74,-0.76],[-0.74,0.76],[-1.48,0.76],[-1.48,0]],"walls":[{"x":-1.11,"z":-0.13,"w":0.065,"d":1.26},{"x":-0.555,"z":-0.58,"w":1.85,"d":0.065}],"alternatives":[[-0.74,0],[0,0],[0,0.76],[0.74,0],[0.74,0.76],[1.48,-0.76],[1.48,0],[1.48,0.76]]},
+  {"points":[[-1.48,-0.76],[0,-0.76],[-1.48,0],[-0.74,0.76]],"walls":[{"x":-0.185,"z":0.19,"w":1.85,"d":0.065},{"x":-0.18,"z":0.0,"w":0.065,"d":1.0},{"x":-1.475,"z":-0.38,"w":0.73,"d":0.065}],"alternatives":[[-1.48,0.76],[-0.74,-0.76],[0,0.76],[0.74,-0.76],[0.74,0.76],[1.48,-0.76],[1.48,0],[1.48,0.76]]},
+  {"points":[[-1.48,0],[1.48,0.76],[-0.74,-0.76],[1.48,-0.76]],"walls":[{"x":0.74,"z":-0.38,"w":1.48,"d":0.065},{"x":-1.11,"z":-0.38,"w":0.065,"d":0.76}],"alternatives":[[-1.48,-0.76],[-1.48,0.76],[-0.74,0],[-0.74,0.76],[0,-0.76],[0,0],[0,0.76],[0.74,-0.76],[0.74,0],[0.74,0.76],[1.48,0]]},
+  {"points":[[1.48,0],[0,0],[1.48,-0.76],[-1.48,-0.76]],"walls":[{"x":-0.92,"z":-0.38,"w":1.84,"d":0.065},{"x":-0.37,"z":0.29,"w":0.065,"d":1.58},{"x":1.475,"z":-0.38,"w":0.73,"d":0.065}],"alternatives":[[-1.48,0],[-1.48,0.76],[-0.74,-0.76],[-0.74,0],[-0.74,0.76],[0,-0.76],[0,0.76],[0.74,-0.76],[0.74,0],[0.74,0.76],[1.48,0.76]]},
+  {"points":[[-0.74,0.76],[-0.74,0],[0.74,-0.76],[1.48,0.76]],"walls":[{"x":-0.18,"z":0.54,"w":0.065,"d":1.08},{"x":0.37,"z":0.58,"w":1.48,"d":0.065}],"alternatives":[[-1.48,-0.76],[-1.48,0],[-1.48,0.76],[-0.74,-0.76],[0,-0.76],[0.74,0],[1.48,-0.76],[1.48,0]]},
+  {"points":[[1.48,0],[-0.74,0],[-0.74,-0.76],[0,-0.76]],"walls":[{"x":0.735,"z":-0.38,"w":2.21,"d":0.065},{"x":0.55,"z":-0.665,"w":0.065,"d":0.83}],"alternatives":[[-1.48,-0.76],[-1.48,0],[-1.48,0.76],[-0.74,0.76],[0,0],[0,0.76],[0.74,0],[0.74,0.76],[1.48,-0.76],[1.48,0.76]]},
+  {"points":[[1.48,0.76],[0,0],[1.48,0],[1.48,-0.76]],"walls":[{"x":1.475,"z":0.38,"w":0.73,"d":0.065},{"x":0.93,"z":-0.505,"w":0.065,"d":0.51}],"alternatives":[[-1.48,-0.76],[-1.48,0],[-1.48,0.76],[-0.74,-0.76],[-0.74,0],[-0.74,0.76],[0,-0.76],[0,0.76],[0.74,0],[0.74,0.76]]},
+  {"points":[[0,0.76],[-0.74,0.76],[-1.48,-0.76],[-0.74,-0.76]],"walls":[{"x":0.0,"z":-0.38,"w":2.22,"d":0.065},{"x":-0.55,"z":-0.125,"w":0.065,"d":0.75}],"alternatives":[[-1.48,0],[-1.48,0.76],[0,-0.76],[0,0],[0.74,-0.76],[0.74,0],[0.74,0.76],[1.48,-0.76],[1.48,0],[1.48,0.76]]},
+  {"points":[[0.74,-0.76],[1.48,-0.76],[0.74,0.76],[0,0.76]],"walls":[{"x":-0.55,"z":0.19,"w":2.58,"d":0.065},{"x":0.18,"z":-0.13,"w":0.065,"d":1.26}],"alternatives":[[-1.48,-0.76],[-1.48,0.76],[-0.74,-0.76],[-0.74,0.76],[1.48,0],[1.48,0.76]]},
+  {"points":[[1.48,0],[0,0.76],[0.74,-0.76],[-1.48,0.76]],"walls":[{"x":-0.55,"z":0.79,"w":0.065,"d":0.58},{"x":1.475,"z":-0.38,"w":0.73,"d":0.065}],"alternatives":[[-1.48,-0.76],[-1.48,0],[-0.74,-0.76],[-0.74,0],[0,-0.76],[0,0],[0.74,0],[0.74,0.76],[1.48,-0.76],[1.48,0.76]]}
+ ],
+ [
+  {"points":[[-1.48,-0.76],[-1.48,0.76],[-0.74,-0.76],[0.74,0.76],[-0.74,0.76]],"walls":[{"x":-0.555,"z":0.38,"w":1.11,"d":0.065},{"x":-1.11,"z":-0.79,"w":0.065,"d":0.58}],"alternatives":[[-1.48,0],[-0.74,0],[0,-0.76],[0,0],[0,0.76],[0.74,-0.76],[0.74,0],[1.48,-0.76],[1.48,0],[1.48,0.76]]},
+  {"points":[[1.48,0.76],[1.48,0],[-1.48,-0.76],[-0.74,0.76],[-1.48,0.76]],"walls":[{"x":0.55,"z":0.54,"w":0.065,"d":1.08},{"x":-1.475,"z":0.38,"w":0.73,"d":0.065}],"alternatives":[[-1.48,0],[-0.74,-0.76],[-0.74,0],[0,-0.76],[0,0],[0,0.76],[0.74,-0.76],[1.48,-0.76]]},
+  {"points":[[-0.74,-0.76],[1.48,0],[0,0.76],[0,0],[0.74,0.76]],"walls":[{"x":-0.92,"z":-0.38,"w":1.84,"d":0.065},{"x":-0.55,"z":0.29,"w":0.065,"d":1.58},{"x":1.475,"z":0.38,"w":0.73,"d":0.065}],"alternatives":[[-1.48,-0.76],[-1.48,0],[-1.48,0.76],[0,-0.76],[0.74,-0.76],[0.74,0],[1.48,-0.76],[1.48,0.76]]},
+  {"points":[[1.48,0.76],[1.48,0],[0,-0.76],[-0.74,0.76],[0,0.76]],"walls":[{"x":1.11,"z":0.54,"w":0.065,"d":1.08},{"x":0.185,"z":0.38,"w":1.11,"d":0.065}],"alternatives":[[-1.48,-0.76],[-1.48,0],[-1.48,0.76],[-0.74,-0.76],[-0.74,0],[0,0],[0.74,-0.76],[0.74,0],[0.74,0.76],[1.48,-0.76]]},
+  {"points":[[0.74,0.76],[0,0],[0,-0.76],[-0.74,-0.76],[-0.74,0.76]],"walls":[{"x":-0.37,"z":0.29,"w":0.065,"d":1.58},{"x":0.925,"z":0.19,"w":1.11,"d":0.065}],"alternatives":[[-1.48,-0.76],[-1.48,0],[-1.48,0.76],[-0.74,0],[0,0.76],[0.74,-0.76],[1.48,-0.76],[1.48,0.76]]},
+  {"points":[[-1.48,0.76],[-0.74,0.76],[-0.74,-0.76],[-1.48,-0.76],[0.74,0.76]],"walls":[{"x":-0.37,"z":0.665,"w":0.065,"d":0.83},{"x":-1.475,"z":0.19,"w":0.73,"d":0.065},{"x":0.735,"z":-0.19,"w":2.21,"d":0.065},{"x":-1.3,"z":-0.125,"w":0.065,"d":0.75}],"alternatives":[[-0.74,0],[0,-0.76],[0,0.76],[0.74,-0.76],[1.48,-0.76],[1.48,0.76]]},
+  {"points":[[-0.74,-0.76],[-1.48,-0.76],[0,0],[1.48,-0.76],[0.74,0.76]],"walls":[{"x":-0.185,"z":0.38,"w":1.85,"d":0.065},{"x":0.37,"z":-0.79,"w":0.065,"d":0.58},{"x":0.0,"z":-0.38,"w":0.74,"d":0.065}],"alternatives":[[-1.48,0],[-1.48,0.76],[-0.74,0],[-0.74,0.76],[0,-0.76],[0,0.76],[0.74,-0.76],[0.74,0],[1.48,0],[1.48,0.76]]},
+  {"points":[[1.48,0.76],[0.74,-0.76],[0.74,0],[-0.74,0],[0,-0.76]],"walls":[{"x":0.37,"z":-0.505,"w":0.065,"d":0.51},{"x":0.185,"z":0.38,"w":1.85,"d":0.065}],"alternatives":[[-1.48,-0.76],[-1.48,0],[-1.48,0.76],[-0.74,-0.76],[-0.74,0.76],[0,0],[0,0.76],[0.74,0.76],[1.48,-0.76],[1.48,0]]},
+  {"points":[[1.48,0.76],[-0.74,0],[0.74,-0.76],[0,0.76],[-0.74,0.76]],"walls":[{"x":0.37,"z":0.79,"w":0.065,"d":0.58},{"x":-0.92,"z":0.38,"w":1.84,"d":0.065},{"x":1.29,"z":0.19,"w":1.1,"d":0.065}],"alternatives":[[-1.48,-0.76],[-1.48,0],[-1.48,0.76],[-0.74,-0.76],[0,-0.76],[0,0],[0.74,0.76],[1.48,-0.76]]},
+  {"points":[[0,0.76],[1.48,-0.76],[1.48,0],[-1.48,0.76],[-1.48,0]],"walls":[{"x":-0.93,"z":-0.29,"w":0.065,"d":1.58},{"x":1.105,"z":0.58,"w":1.47,"d":0.065}],"alternatives":[[-1.48,-0.76],[-0.74,0.76],[0,-0.76],[0,0],[0.74,-0.76],[0.74,0]]},
+  {"points":[[0,-0.76],[-0.74,-0.76],[0.74,0],[-1.48,0.76],[-1.48,0]],"walls":[{"x":-1.11,"z":-0.29,"w":0.065,"d":1.58},{"x":1.105,"z":-0.38,"w":1.47,"d":0.065}],"alternatives":[[-1.48,-0.76],[-0.74,0],[-0.74,0.76],[0,0],[0,0.76],[0.74,-0.76],[0.74,0.76],[1.48,-0.76],[1.48,0],[1.48,0.76]]},
+  {"points":[[0.74,0.76],[-0.74,-0.76],[-1.48,0],[-1.48,0.76],[-0.74,0.76]],"walls":[{"x":-0.18,"z":0.54,"w":0.065,"d":1.08},{"x":-0.74,"z":-0.19,"w":0.74,"d":0.065},{"x":-0.555,"z":0.38,"w":1.11,"d":0.065}],"alternatives":[[-1.48,-0.76],[0,-0.76],[0.74,-0.76],[0.74,0],[1.48,-0.76],[1.48,0],[1.48,0.76]]},
+  {"points":[[0.74,-0.76],[0.74,0.76],[0,0.76],[-0.74,0],[-0.74,-0.76]],"walls":[{"x":0.18,"z":-0.29,"w":0.065,"d":1.58},{"x":0.0,"z":0.19,"w":0.74,"d":0.065}],"alternatives":[[-1.48,-0.76],[-1.48,0],[-1.48,0.76],[-0.74,0.76],[0.74,0],[1.48,-0.76],[1.48,0],[1.48,0.76]]},
+  {"points":[[1.48,0.76],[1.48,0],[-1.48,-0.76],[-1.48,0],[0,0.76]],"walls":[{"x":0.55,"z":0.38,"w":0.065,"d":0.76},{"x":0.37,"z":0.38,"w":1.48,"d":0.065}],"alternatives":[[-1.48,0.76],[-0.74,-0.76],[-0.74,0],[-0.74,0.76],[0,-0.76],[0,0],[0.74,-0.76],[1.48,-0.76]]},
+  {"points":[[0.74,-0.76],[1.48,-0.76],[0,0.76],[0.74,0.76],[-0.74,-0.76]],"walls":[{"x":-0.18,"z":-0.79,"w":0.065,"d":0.58},{"x":0.37,"z":-0.38,"w":0.74,"d":0.065},{"x":-0.74,"z":0.19,"w":1.48,"d":0.065},{"x":1.11,"z":0.38,"w":0.065,"d":0.76}],"alternatives":[[-1.48,-0.76],[-1.48,0.76],[-0.74,0.76],[0.74,0],[1.48,0],[1.48,0.76]]},
+  {"points":[[0.74,0.76],[1.48,0.76],[-1.48,-0.76],[-1.48,0],[1.48,-0.76]],"walls":[{"x":0.92,"z":-0.19,"w":1.84,"d":0.065},{"x":0.18,"z":0.665,"w":0.065,"d":0.83},{"x":-0.18,"z":-0.79,"w":0.065,"d":0.58}],"alternatives":[[-1.48,0.76],[-0.74,-0.76],[-0.74,0],[-0.74,0.76],[0.74,-0.76]]}
+ ],
+ [
+  {"points":[[1.48,-0.76],[0.74,0.76],[-1.48,-0.76],[-1.48,0.76],[1.48,0],[0,-0.76]],"walls":[{"x":1.11,"z":-0.79,"w":0.065,"d":0.58},{"x":-0.185,"z":-0.38,"w":1.11,"d":0.065},{"x":-0.18,"z":0.79,"w":0.065,"d":0.58},{"x":-0.55,"z":-0.79,"w":0.065,"d":0.58},{"x":1.11,"z":0.665,"w":0.065,"d":0.83}],"alternatives":[[-1.48,0],[-0.74,0],[-0.74,0.76],[0,0],[0.74,-0.76],[0.74,0],[1.48,0.76]]},
+  {"points":[[-0.74,0.76],[0,0.76],[0,0],[-1.48,0.76],[-1.48,-0.76],[0,-0.76]],"walls":[{"x":0.0,"z":-0.38,"w":2.22,"d":0.065},{"x":-1.11,"z":-0.25,"w":0.065,"d":0.5}],"alternatives":[[-1.48,0],[-0.74,-0.76],[-0.74,0],[0.74,-0.76],[0.74,0],[0.74,0.76],[1.48,-0.76],[1.48,0],[1.48,0.76]]},
+  {"points":[[-1.48,0],[0,0],[-0.74,0.76],[0,0.76],[0.74,-0.76],[0,-0.76]],"walls":[{"x":-0.37,"z":-0.38,"w":1.48,"d":0.065},{"x":-1.11,"z":0.665,"w":0.065,"d":0.83},{"x":-1.29,"z":0.38,"w":1.1,"d":0.065}],"alternatives":[[-1.48,-0.76],[-1.48,0.76],[-0.74,-0.76],[-0.74,0],[0.74,0],[0.74,0.76],[1.48,-0.76],[1.48,0],[1.48,0.76]]},
+  {"points":[[0,0.76],[0,-0.76],[-1.48,-0.76],[-1.48,0.76],[1.48,0],[1.48,-0.76]],"walls":[{"x":1.11,"z":-0.54,"w":0.065,"d":1.08},{"x":-0.74,"z":-0.38,"w":0.74,"d":0.065},{"x":1.29,"z":0.38,"w":1.1,"d":0.065}],"alternatives":[[-1.48,0],[-0.74,-0.76],[-0.74,0],[-0.74,0.76],[0,0],[0.74,-0.76],[0.74,0],[0.74,0.76],[1.48,0.76]]},
+  {"points":[[-1.48,0.76],[-0.74,-0.76],[0.74,-0.76],[1.48,0],[0,0],[0.74,0.76]],"walls":[{"x":-0.37,"z":0.13,"w":0.065,"d":1.26},{"x":0.0,"z":-0.38,"w":1.48,"d":0.065},{"x":1.11,"z":0.38,"w":0.74,"d":0.065}],"alternatives":[[-1.48,-0.76],[-1.48,0],[-0.74,0],[-0.74,0.76],[0,-0.76],[0,0.76],[0.74,0],[1.48,-0.76],[1.48,0.76]]},
+  {"points":[[0.74,0.76],[0,0.76],[1.48,0],[-1.48,0],[-1.48,-0.76],[-0.74,0.76]],"walls":[{"x":-0.37,"z":0.505,"w":0.065,"d":0.51},{"x":0.0,"z":-0.19,"w":1.48,"d":0.065},{"x":-1.11,"z":0.505,"w":0.065,"d":0.51},{"x":1.475,"z":0.38,"w":0.73,"d":0.065}],"alternatives":[[-1.48,0.76],[-0.74,-0.76],[0,-0.76],[0.74,-0.76],[1.48,-0.76],[1.48,0.76]]},
+  {"points":[[0,-0.76],[-0.74,0.76],[0,0.76],[0.74,0],[1.48,0],[1.48,-0.76]],"walls":[{"x":0.37,"z":-0.38,"w":0.065,"d":0.76},{"x":0.555,"z":-0.38,"w":1.11,"d":0.065},{"x":1.105,"z":0.58,"w":1.47,"d":0.065},{"x":-0.18,"z":0.25,"w":0.065,"d":0.5}],"alternatives":[[-1.48,-0.76],[-1.48,0],[-1.48,0.76],[-0.74,-0.76],[-0.74,0],[0.74,-0.76]]},
+  {"points":[[1.48,-0.76],[-1.48,0],[1.48,0.76],[1.48,0],[0.74,0],[0,0.76]],"walls":[{"x":1.475,"z":-0.38,"w":0.73,"d":0.065},{"x":0.18,"z":0.0,"w":0.065,"d":0.5},{"x":-0.74,"z":0.58,"w":0.74,"d":0.065}],"alternatives":[[-1.48,-0.76],[-1.48,0.76],[-0.74,-0.76],[-0.74,0],[0,-0.76],[0.74,-0.76],[0.74,0.76]]},
+  {"points":[[0.74,-0.76],[1.48,0],[-1.48,-0.76],[0,0.76],[0,0],[1.48,0.76]],"walls":[{"x":1.475,"z":0.38,"w":0.73,"d":0.065},{"x":0.37,"z":0.79,"w":0.065,"d":0.58},{"x":0.18,"z":-0.79,"w":0.065,"d":0.58}],"alternatives":[[-1.48,0],[-1.48,0.76],[-0.74,-0.76],[-0.74,0],[-0.74,0.76],[0.74,0],[0.74,0.76],[1.48,-0.76]]},
+  {"points":[[0,-0.76],[0.74,0.76],[0.74,-0.76],[1.48,0.76],[-0.74,-0.76],[-1.48,0]],"walls":[{"x":-0.55,"z":0.29,"w":0.065,"d":1.58},{"x":0.37,"z":-0.505,"w":0.065,"d":0.51},{"x":-0.555,"z":0.38,"w":1.85,"d":0.065}],"alternatives":[[-1.48,-0.76],[-1.48,0.76],[0,0],[0,0.76],[0.74,0],[1.48,-0.76],[1.48,0]]},
+  {"points":[[-1.48,0],[-0.74,-0.76],[0.74,-0.76],[1.48,0],[1.48,0.76],[0.74,0.76]],"walls":[{"x":-0.18,"z":0.13,"w":0.065,"d":1.26},{"x":0.0,"z":-0.19,"w":2.22,"d":0.065},{"x":0.185,"z":0.38,"w":1.85,"d":0.065}],"alternatives":[[-1.48,-0.76],[-1.48,0.76],[-0.74,0.76],[0,-0.76],[1.48,-0.76]]},
+  {"points":[[-0.74,-0.76],[0,0.76],[1.48,0],[0.74,0],[0.74,0.76],[1.48,-0.76]],"walls":[{"x":0.18,"z":-0.415,"w":0.065,"d":1.33},{"x":0.37,"z":-0.38,"w":1.48,"d":0.065},{"x":1.475,"z":0.38,"w":0.73,"d":0.065}],"alternatives":[[-1.48,-0.76],[-1.48,0],[-1.48,0.76],[-0.74,0],[-0.74,0.76],[0.74,-0.76],[1.48,0.76]]},
+  {"points":[[0,0.76],[0,0],[-0.74,-0.76],[-1.48,-0.76],[-0.74,0],[0.74,-0.76]],"walls":[{"x":1.105,"z":-0.38,"w":1.47,"d":0.065},{"x":-0.37,"z":0.54,"w":0.065,"d":1.08},{"x":-0.18,"z":-0.79,"w":0.065,"d":0.58}],"alternatives":[[-1.48,0],[-1.48,0.76],[-0.74,0.76],[0.74,0],[0.74,0.76],[1.48,-0.76],[1.48,0],[1.48,0.76]]},
+  {"points":[[-1.48,0],[0,0.76],[-1.48,0.76],[0,-0.76],[1.48,0],[0.74,0.76]],"walls":[{"x":0.37,"z":0.255,"w":0.065,"d":1.01},{"x":-1.105,"z":-0.58,"w":1.47,"d":0.065},{"x":0.0,"z":0.19,"w":1.48,"d":0.065}],"alternatives":[[-0.74,0.76],[0.74,-0.76],[1.48,-0.76],[1.48,0.76]]},
+  {"points":[[-1.48,0],[0,0],[0,-0.76],[-0.74,0.76],[0.74,0.76],[0.74,-0.76]],"walls":[{"x":0.37,"z":-0.13,"w":0.065,"d":1.26},{"x":0.0,"z":0.38,"w":0.74,"d":0.065},{"x":-1.29,"z":-0.38,"w":1.1,"d":0.065},{"x":-1.11,"z":0.665,"w":0.065,"d":0.83}],"alternatives":[[-1.48,-0.76],[-1.48,0.76],[-0.74,-0.76],[-0.74,0],[0,0.76],[0.74,0],[1.48,-0.76],[1.48,0],[1.48,0.76]]},
+  {"points":[[0.74,-0.76],[0,0.76],[-0.74,0.76],[-0.74,0],[0,-0.76],[1.48,0.76]],"walls":[{"x":1.29,"z":-0.38,"w":1.1,"d":0.065},{"x":-0.37,"z":0.25,"w":0.065,"d":0.5},{"x":0.55,"z":0.54,"w":0.065,"d":1.08}],"alternatives":[[-1.48,-0.76],[-1.48,0],[-1.48,0.76],[-0.74,-0.76],[0,0],[1.48,-0.76],[1.48,0]]}
+ ]
+]);
 function distanceWall(p,w){return Math.hypot(Math.max(0,Math.abs(p[0]-w.x)-w.w/2),Math.max(0,Math.abs(p[1]-w.z)-w.d/2));}
 function crossesWall(a,b,w,margin=0){
  let lo=0,hi=1;
@@ -222,32 +323,20 @@ function crossesWall(a,b,w,margin=0){
  }
  return true;
 }
-function mazePockets(points,walls){
- const clear=p=>Math.min(...points.slice(1).map((b,i)=>distanceSegment(p,points[i],b)));
- const pool=[];
- for(let x=-158;x<=158;x+=12)for(let z=-88;z<=88;z+=12){
-  const p=[x/100,z/100];
-  if(clear(p)>.25&&walls.every(w=>distanceWall(p,w)>.19)
-     &&points.every(q=>Math.hypot(p[0]-q[0],p[1]-q[1])>.40)
-     &&!(Math.abs(p[0])<.55&&p[1]>.72))pool.push(p);
- }
- // Freie Abstell-/Alternativplätze für die zusätzlich vorhandenen Spiegel.
- pool.sort((a,b)=>clear(b)-clear(a));
- const chosen=[];
- for(const p of pool){if(chosen.every(q=>Math.hypot(p[0]-q[0],p[1]-q[1])>.40))chosen.push(p);if(chosen.length===5)break;}
- return chosen;
-}
 export function routeVariant(index,variant){
- if(index===0)return ROUTES[0];
- const base=ROUTES[index],v=((variant%4)+4)%4,sign=v%2===0?1:-1;
- const xs=index===1?(v<2?[-1.04,0,1.04]:[-1.13,-.09,.93]):(v<2?[-1.10,-.38,.38,1.10]:[-1.16,-.44,.32,1.05]);
- const points=[[-1.58,-sign*.46],...xs.map((x,i)=>[x,sign*(i%2===0?1:-1)*(.63+(v>=2&&i%2===0?.06:0))]),[1.49,sign*(xs.length%2===0?1:-1)*.43]];
- // Vor jedem Richtungswechsel versperrt eine Wand die gerade Abkürzung.
- // Freie Öffnungen wechseln zwischen Vorder- und Rückseite des Tisches.
- const walls=points.slice(1,-1).map(([x,d])=>d>0?wall(x,-TABLE_EDGE,d-.30):wall(x,d+.30,TABLE_EDGE));
- return {...base,points,walls,alternatives:mazePockets(points,walls)};
+ const variants=MAZE_TEMPLATES[index],v=((variant%variants.length)+variants.length)%variants.length;
+ return {...ROUTES[index],...variants[v]};
 }
 export function extraSlots(route){return route.alternatives||[];}
+function cratePositions(route){
+ const pts=route.points,pads=[...pts,...extraSlots(route)],candidates=[];
+ for(let i=1;i<pts.length;i++)for(const t of [.32,.50,.68]){
+  const a=pts[i-1],b=pts[i],p=[a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t];
+  if(route.walls.every(w=>distanceWall(p,w)>.24)&&pads.every(q=>Math.hypot(p[0]-q[0],p[1]-q[1])>.34))candidates.push(p);
+ }
+ return candidates;
+}
+function shuffle(items){const a=[...items];for(let i=a.length-1;i>0;i--){const j=random(i+1);[a[i],a[j]]=[a[j],a[i]];}return a;}
 export function mirrorYaw(a,b,c){const d=b.clone().sub(a).normalize(),out=c.clone().sub(b).normalize(),n=d.clone().sub(out).normalize();return Math.atan2(n.x,n.z);}
 function wallMesh(engine,route,z,w){
  const m=box(w.w,WALL_HEIGHT,w.d,M(0x45545d,{roughness:.95}),route.center+w.x,.8+WALL_HEIGHT/2,z+w.z);
@@ -257,7 +346,8 @@ function routeGeometricallyClear(route){
  const points=route.points;
  return points.slice(1).every((b,i)=>route.walls.every(w=>!crossesWall(points[i],b,w,.011)))
   &&route.walls.some(w=>crossesWall(points[0],points.at(-1),w))
-  &&(route.label==='Rot'||extraSlots(route).length>=2);
+  &&extraSlots(route).length>=4&&cratePositions(route).length>0
+  &&route.walls.some(w=>w.w>w.d)&&route.walls.some(w=>w.d>w.w);
 }
 // Ein Kandidat wird mit den EXAKTEN sichtbaren Meshes (inklusive Rahmen,
 // Lasergehäuse, Sensor, Trennwände) und derselben 3D-Strahlverfolgung geprüft.
@@ -281,53 +371,49 @@ function validateRouteInScene(engine,world,route,z){
  }
 }
 function chooseVerifiedRoute(engine,world,index,z){
- const first=random(4);
- for(let i=0;i<(index===0?1:4);i++){const route=routeVariant(index,first+i);if(validateRouteInScene(engine,world,route,z))return route;}
- // Robuste Reserve: der bekannte, freie rote 90°-Weg mit einer Trennwand,
- // in derselben Tischzone und Farbe. Nur bei nicht validierbaren Varianten.
- const base=ROUTES[index],fallback={...ROUTES[0],...base,points:ROUTES[0].points,walls:ROUTES[0].walls};
- fallback.alternatives=mazePockets(fallback.points,fallback.walls);
- if(validateRouteInScene(engine,world,fallback,z))return fallback;
- throw new Error('Kein freier Laserweg für '+base.label);
+ // Keine Abkürzung auf den alten Einheitsaufbau: jede gewählte Variante
+ // wird mit dem echten Raycaster inklusive Spiegelrahmen geprüft.
+ const candidates=shuffle(MAZE_TEMPLATES[index].map((_,i)=>i));
+ for(const i of candidates){const route=routeVariant(index,i);if(validateRouteInScene(engine,world,route,z))return route;}
+ throw new Error('Kein geprüfter Laserweg für '+ROUTES[index].label);
 }
 function buildMultiStation(engine,world){
- const z=.15,slots=[],channels=[],crateCandidates=[],extras=[],routes=[0,1,2].map(i=>chooseVerifiedRoute(engine,world,i,z));const code=digits(10+random(90));
- for(const route of routes){table(engine,route.center,z,3.8,2.25);const pts=route.points.map(([x,d])=>V(route.center+x,BEAM_Y,z+d));
-  for(let i=1;i<pts.length-1;i++)slots.push({id:slots.length,p:V(pts[i].x,.8,pts[i].z),yaw:mirrorYaw(pts[i-1],pts[i],pts[i+1]),route:route.label,occupant:null});
+ const z=.15,slots=[],channels=[],routes=[0,1,2].map(i=>chooseVerifiedRoute(engine,world,i,z)),code=digits(10+random(90)),missingRoute=random(routes.length);
+ const findSlot=()=>slots.find(s=>!s.occupant&&mountAim(engine,s.p,.21));
+ for(let k=0;k<routes.length;k++){
+  const route=routes[k];table(engine,route.center,z+(k===1?.10:0),3.8,k===1?2.45:2.25);
+  const pts=route.points.map(([x,d])=>V(route.center+x,BEAM_Y,z+d)),pads=[];
+  for(let i=1;i<pts.length-1;i++)pads.push({p:V(pts[i].x,.8,pts[i].z),yaw:mirrorYaw(pts[i-1],pts[i],pts[i+1]),real:true});
+  for(const [x,d] of extraSlots(route))pads.push({p:V(route.center+x,.8,z+d),yaw:random(36)*5*RAD,real:false});
+  // Echte und alternative Plätze besitzen dieselbe neutrale Markierung.
+  for(const pad of pads){Object.assign(pad,{id:slots.length,occupant:null});slots.push(pad);ring(engine,pad.p,.18);}
   for(const w of route.walls)wallMesh(engine,route,z,w);
   const start=pts[0],end=pts.at(-1),d=pts[1].clone().sub(start).normalize(),incoming=end.clone().sub(pts.at(-2)).normalize();
-  const las=emitter(engine,start,d,route.color,{hover:`${route.label}-Laser · Rechtsklick: ein/aus`}),det=sensor(engine,end,incoming.clone().negate(),route.color,.15),source=world.addSource(route.color,()=>las.emit(),()=>las.on);
-  channels.push({det,color:route.color});
-  engine.add(flatPlate(`${route.label}-Laser`,.42,.12,start.x,start.z-.31),{solid:false});
-  engine.add(flatPlate(`${route.label}-Sensor`,.48,.12,end.x,end.z+(end.z>z?.31:-.31)),{solid:false});
-  for(let i=1;i<pts.length;i++){const a=pts[i-1],b=pts[i];if(a.distanceTo(b)>.90){const p=a.clone().lerp(b,.5);const local=[p.x-route.center,p.z-z],safe=route.walls.every(w=>distanceWall(local,w)>.23)&&extraSlots(route).every(q=>Math.hypot(local[0]-q[0],local[1]-q[1])>.36);if(safe)crateCandidates.push(p);}}
- }
- for(const route of routes.slice(1))for(const [x,d] of extraSlots(route))extras.push({id:slots.length+extras.length,p:V(route.center+x,.8,z+d),yaw:0,occupant:null});
- const missing=random(slots.length);
- const findSlot=()=>[...slots,...extras].find(s=>!s.occupant&&mountAim(engine,s.p,.21));
- for(const s of [...slots,...extras])ring(engine,s.p,.18);
- // Rot unverändert, Grün und Blau frei versetzbar. Je eine anfangs
- // verlegte Position und zusätzliche alternative Kreise pro Farbe.
- for(let i=0;i<slots.length;i++){
-  const s=slots[i];if(i===missing)continue;
-  const initial=s.yaw+choose([-40,-30,-20,-15,15,20,30,40])*RAD;
-  if(s.route==='Rot'){s.occupant=mirror(engine,s.p,s.yaw+choose([-30,-20,-15,15,20,30])*RAD,{angleStep:true,slotId:s.id});continue;}
-  const route=routes.find(r=>r.label===s.route);
-  const first=slots.find(q=>q.route===s.route&&q.id!==missing)===s;
-  const alternative=first?extras.find(q=>!q.occupant&&Math.abs(q.p.x-route.center)<1.9):null;
-  const home=alternative||s;
-  const g=mirror(engine,home.p,initial,{movable:true,angleStep:true,findSlot,slotId:home.id});
-  home.occupant=g;g.userData.initialMirrorSlot=home;
- }
- // Ein weiterer freier Spiegel in jeder der beiden schwierigeren Farben.
- for(const route of routes.slice(1)){
-  const extra=extras.find(s=>!s.occupant&&Math.abs(s.p.x-route.center)<1.9);
-  if(extra){const g=mirror(engine,extra.p,choose([0,45,90,135])*RAD,{movable:true,angleStep:true,findSlot,slotId:extra.id});extra.occupant=g;g.userData.initialMirrorSlot=extra;}
+  const las=emitter(engine,start,d,route.color,{hover:`${route.label}-Laser · Rechtsklick: ein/aus`}),det=sensor(engine,end,incoming.clone().negate(),route.color,.15);
+  world.addSource(route.color,()=>las.emit(),()=>las.on);channels.push({det,color:route.color});
+  // Kennzeichnung direkt an Quelle und Ziel, ohne auf einen Umlenkpunkt hinzuweisen.
+  engine.add(flatPlate(`${route.label}-Laser`,.32,.095,start.x,start.z+(start.z>z?.25:-.25)),{solid:false});
+  engine.add(flatPlate(`${route.label}-Sensor`,.36,.095,end.x,end.z+(end.z>z?.25:-.25)),{solid:false});
+  const count=pts.length-2+(k>0?1:0)-(k===missingRoute?1:0),homes=shuffle(pads).slice(0,count);
+  if(homes.every(p=>p.real))homes[homes.length-1]=choose(pads.filter(p=>!p.real));
+  // Keine vorgefertigte Kette; Spiegel sind versetzbar und starten auf
+  // zufälligen, teils falschen Plätzen und mit zufälliger Orientierung.
+  for(const home of homes){
+   const initial=home.yaw+choose([-75,-60,-45,-30,-20,20,30,45,60,75])*RAD;
+   const g=mirror(engine,home.p,initial,{movable:true,angleStep:true,findSlot,slotId:home.id});
+   home.occupant=g;g.userData.initialMirrorSlot=home;
+  }
  }
  table(engine,6.85,-2.65,1.55,1.0);const spare=mirror(engine,V(6.85,.8,-2.65),0,{movable:true,angleStep:true,findSlot});
- // Zwei getrennte, tragbare Kisten auf zufällig gewählten Sollsegmenten.
- const first=random(crateCandidates.length),a=crateCandidates.splice(first,1)[0];const candidates=crateCandidates.filter(p=>p.distanceTo(a)>.55);const b=choose(candidates);for(const p of [a,b]){const g=new THREE.Group();g.name='Transportkiste';g.position.set(p.x,.8,p.z);const wood=M(0x9b7853,{roughness:.9});g.add(box(.30,.30,.30,wood,0,.15,0));for(const dx of [-.105,.105])g.add(box(.045,.025,.305,M(0x76583d),dx,.312,0));engine.register(g,{draggable:true,rotatable:false,compoundCollider:true,hoverHint:'Transportkiste wegräumen'});}
- const out=display(engine,0,z+1.0,.75,'C');out.set('0 / 3');let solved=false;
+ // Je eine Kiste in zwei zufällig gewählten Farbengängen; sie steht
+ // auf einem Strahlsegment, nicht auf einer Spiegelmarkierung.
+ for(const route of shuffle(routes).slice(0,2)){
+  const [x,d]=choose(cratePositions(route)),p=V(route.center+x,.8,z+d);
+  const g=new THREE.Group();g.name='Transportkiste';g.position.copy(p);const wood=M(0x9b7853,{roughness:.9});
+  g.add(box(.30,.30,.30,wood,0,.15,0));for(const dx of [-.105,.105])g.add(box(.045,.025,.305,M(0x76583d),dx,.312,0));
+  engine.register(g,{draggable:true,rotatable:false,compoundCollider:true,hoverHint:'Transportkiste wegräumen'});
+ }
+ const out=display(engine,0,z+1.22,.75,'C');out.set('0 / 3');let solved=false;
  return {near:V(0,.8,z),areas:routes.map(r=>V(r.center,.8,z)),update(){let count=0;for(const c of channels){const hit=world.receives(c.det.face,c.color);c.det.set(hit);if(hit)count++;}if(count===3&&!solved){solved=true;engine.audio.play('confirm');}out.set(solved?code:`${count} / 3`,solved);},get solved(){return solved;},code,spare};
 }
 
@@ -348,7 +434,7 @@ export function checkWaterQuiz(answers){
 }
 function buildWaterStation(engine,world){
  const x=-.26,z=-4.70,w=4.30,d=.92,bottom=.865,level=1.305,top=1.69;
- table(engine,x,z,5.12,1.65);
+ table(engine,x,z+.22,5.12,2.09);
  const rig=new THREE.Group();rig.position.set(x,0,z);engine.add(rig,{solid:false});
  const dark=M(0x27373d,{roughness:.85});
  rig.add(box(w+.12,.065,d+.12,dark,0,bottom-.0325,0));
@@ -416,7 +502,7 @@ function buildWaterStation(engine,world){
  for(const sign of [-1,1])engine.add(box(.045,.085,.045,dark,x+sign*1.20,1.725,z-d/2-.036),{solid:false});
  // Flach auf dem Tisch liegendes Fragezeichen wie in den anderen Laboren.
  let completed=null,solved=false;
- const quiz=new THREE.Group();quiz.name='Quiz · Lichtbrechung und Totalreflexion';quiz.position.set(x+1.70,.8,z+.51);
+ const quiz=new THREE.Group();quiz.name='Quiz · Lichtbrechung und Totalreflexion';quiz.position.set(x+1.94,.8,z+1.02);
  const base=cylinder(.145,.024,M(0x233f48,{metalness:.25}));base.position.y=.012;quiz.add(base);
  const quizTex=canvasTexture(256,256,(c,W,H)=>{
   c.clearRect(0,0,W,H);c.fillStyle='#14383f';c.beginPath();c.arc(128,128,121,0,2*Math.PI);c.fill();
@@ -505,7 +591,7 @@ export function buildLevel(engine){
  const media={powerOff(){videos.forEach(v=>v.powerOff());},dispose(){videos.forEach(v=>v.dispose());if(engine.wallMedia===media)engine.wallMedia=null;}};engine.wallMedia=media;
  // Direkte Q/E-Steuerung beim Anvisieren, auch ohne vorherigen Auswahlklick.
  const key=e=>{if(!['KeyQ','KeyE'].includes(e.code)||e.repeat||engine.state!=='playing'||!engine.locked||engine.dialogOpen||engine.held)return;const obj=engine.pick(),o=engine.objects.get(obj);if(o?.onTurnCommand||o?.level5Lens){e.preventDefault();e.stopImmediatePropagation();engine.rotate(obj,e.code==='KeyQ'?'Q':'E');}};window.addEventListener('keydown',key,true);
- const tasks=['Lege eine Sammellinse flach auf die Messmarkierung. Richte sie mit Q/E aus und schalte den Mehrfachlaser ein. Finde die Brennweite, bei der alle fünf Strahlen auf dem Schirm zusammentreffen.','Schalte den Winkellaser ein. Verstelle ihn mit Q/E in 5°-Schritten, bis der reflektierte Strahl den Sensor trifft.','Schalte die drei Farblaser ein. Räume die Kisten weg und leite die Strahlen mit den Spiegeln um die Trennwände zu den gleichfarbigen Sensoren. Drehe Spiegel mit Q/E.','Untersuche mit dem oberen Laser die Brechung von Luft zu Wasser. Vergrössere beim unteren Laser mit Q/E den Winkel zum Lot, bis Totalreflexion auftritt. Erst dann ist der Türcode freigeschaltet.'];let time=0,lastTask=-1,lastWater=false;const experiments=[...stations,water];
+ const tasks=['Lege eine Sammellinse flach auf die Messmarkierung. Richte sie mit Q/E aus und schalte den Mehrfachlaser ein. Finde die Linse, bei der alle fünf Strahlen auf dem Schirm zusammentreffen. Lies die Brennweite ab und trage sie auf dem Schild ein.','Schalte den Winkellaser ein. Verstelle ihn mit Q/E in 5°-Schritten, bis der reflektierte Strahl den Sensor trifft. Lies den Winkel an der Skala ab und trage ihn auf dem Schild ein.','Schalte die drei Farblaser ein. Räume die Kisten weg und leite die Strahlen mit den Spiegeln um die Trennwände zu den gleichfarbigen Sensoren. Versetze die Spiegel zwischen den Kreisen und drehe sie mit Q/E.','Untersuche mit dem oberen Laser die Brechung von Luft zu Wasser. Vergrössere beim unteren Laser mit Q/E den Winkel zum Lot, bis Totalreflexion auftritt. Erst dann ist der Türcode freigeschaltet.'];let time=0,lastTask=-1,lastWater=false;const experiments=[...stations,water];
  engine.setUpdate(dt=>{time+=dt;world.update(time);experiments.forEach(s=>s.update());uv.update();const cam=engine.camera.position;let nearest=-1,best=3.1;for(let i=0;i<experiments.length;i++){const d=Math.min(...(experiments[i].areas||[experiments[i].near]).map(p=>Math.hypot(cam.x-p.x,cam.z-p.z)));if(d<best){best=d;nearest=i;}}if(nearest!==lastTask||nearest===3&&lastWater!==water.solved){lastTask=nearest;lastWater=water.solved;engine.setTask(nearest<0?null:'lab',nearest<0?'':nearest===3&&water.solved?'Totalreflexion nachgewiesen. Der Türcode ist jetzt freigeschaltet, sobald A, B und C gelöst sind.':tasks[nearest]);}});
  engine.setCleanup(()=>{window.removeEventListener('keydown',key,true);media.dispose();uv.dispose();world.dispose();roomLight.dispose();engine.level5MirrorEnv?.dispose();delete engine.level5MirrorEnv;});
 }
