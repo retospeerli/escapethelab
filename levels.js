@@ -6,8 +6,8 @@ import * as level2 from './level2.js?v=5.52';
 import * as level3 from './level3.js?v=5.52';
 import * as level4 from './level4.js?v=5.52';
 import * as level5 from './level5.js?v=5.66';
-import * as level6 from './level6.js?v=5.65';
-import * as level7 from './level7.js?v=5.59';
+import * as level6 from './level6.js?v=5.67';
+import * as level7 from './level7.js?v=5.67';
 import {LEVEL_COUNT} from './crypto.js?v=5.51';
 export const levelModules=Object.freeze([level0,level1,level2,level3,level4,level5,level6,level7]);
 // Einheitlicher Recherche-PC für die bisher noch nicht ausgestatteten Labore.
@@ -50,7 +50,7 @@ export function loadLevel(number,engine){
  if(number>0)engine.sign.draw(`LABOR ${number} / ${LEVEL_COUNT}`);
  const researchState={opened:false};
  levelModules[number].buildLevel(engine,researchState);
- if([0,1,2,5,6,7].includes(number))installResearchComputer(engine,{...(number===1?{x:-7.89,z:4.4,yaw:Math.PI/2}:number===5?{x:-7.89,z:-5.5,yaw:Math.PI/2}:number===7?{x:5.45,z:-7.85,yaw:0}:{x:number===0?-6.55:-4.90}),onOpened:()=>{researchState.opened=true;}});
+ if([0,1,2,5,6,7].includes(number))installResearchComputer(engine,{...(number===1?{x:-7.89,z:4.4,yaw:Math.PI/2}:number===5?{x:-7.89,z:-5.5,yaw:Math.PI/2}:number===6?{x:7.75,z:-7.50,yaw:-Math.PI/2}:number===7?{x:5.45,z:-7.85,yaw:0}:{x:number===0?-6.55:-4.90}),onOpened:()=>{researchState.opened=true;}});
  engine.sharedUV=[5,7].includes(number)?null:installRoomUV(engine,number===6?5:number);
  if(number===7)level7.installLevel7Lighting(engine);else installGlobalRoomLighting(engine,number);
 }

@@ -1,6 +1,6 @@
 // Level 6 – Begehbare Camera obscura. Alle Distanzen in Metern.
 import {THREE,box,EYE} from './engine.js?v=5.52';
-import {installWallVideo} from './wall-video.js?v=5.47';
+import {installWallVideo} from './wall-video.js?v=5.67';
 export const INSTRUCTIONS='Erkunde die Camera obscura und beantworte ihr Quiz. Lade die Lochkamera, mische je 2 Liter der drei Fotobäder (Mengen in cl), belichte, entwickle und trockne dein Negativ. Stelle im hellen Labor ein Positiv her, hänge beide Bilder nebeneinander und löse das Abschlussquiz.';
 export const CAMERA6=Object.freeze({x:3.70,y:1.85,objectZ:-8.36,holeZ:-3.65,imageZ:1.05,width:4.05,height:2.70,halfWidth:2.35,roomHeight:3.70,aperture:.035});
 export const photoURL=n=>`./assets/camera6_${n}.jpg`;
@@ -111,7 +111,13 @@ export function buildLevel(engine){
  const lights=[engine.ambientLight,engine.mainLight,engine.fillLight],saved=lights.map(l=>l.intensity),ceiling=engine.ceilingLightMaterial.emissiveIntensity;let dim=false,bright=true;
  const lab=buildPhotoLab(engine,()=>obscuraQuiz.solved,inside);
  loadNext(1);
- const videos=[[-3.5,"video6a.mp4","CAMERA OBSCURA"],[.95,"video6b.mp4","LOCHKAMERA"],[5.2,"video6c.mp4","FOTOLABOR"]].map(([x,file,title])=>installWallVideo(engine,{wallX:x,switchUnder:true,compact:true,videoSrc:`./assets/${file}`,videoTitle:title}));
+ const videos=[
+  // Aussen an der Rückwand der begehbaren Camera obscura.
+  {wallX:C.x,wallZ:rear+.22,wallYaw:0,switchUnder:true,videoSrc:'./assets/video6a.mp4',videoTitle:'CAMERA OBSCURA'},
+  {wallX:.95,switchUnder:true,videoSrc:'./assets/video6b.mp4',videoTitle:'LOCHKAMERA'},
+  // Aussen an der rechten Seitenwand der Dunkelkammer, zum Gang hin.
+  {wallX:-1.65+DARKROOM_OFFSET.x+.15,wallZ:.025+DARKROOM_OFFSET.z,wallYaw:Math.PI/2,centerY:1.75,projectorY:2.70,switchSide:1,videoSrc:'./assets/video6c.mp4',videoTitle:'FOTOLABOR'}
+ ].map(opts=>installWallVideo(engine,{compact:true,...opts}));
  const media={powerOff(){videos.forEach(v=>v.powerOff());},dispose(){videos.forEach(v=>v.dispose());if(engine.wallMedia===media)engine.wallMedia=null;}};engine.wallMedia=media;
  function apply(){lights.forEach((l,i)=>{l.intensity=dim?(i===0?.025:0):bright?saved[i]:saved[i]*[.28,.17,.18][i];});engine.ceilingLightMaterial.emissiveIntensity=dim?.08:bright?ceiling:.16;}
  function setDim(on){if(on===dim)return;dim=on;apply();}

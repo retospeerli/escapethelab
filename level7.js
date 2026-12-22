@@ -1,5 +1,6 @@
 // Labor 7 – Biolumineszenz, Fluoreszenz, Photosynthese, Phosphoreszenz.
 import {THREE,TABLE,box,createFloorMaterial} from './engine.js?v=5.52';
+import {installWallVideo} from './wall-video.js?v=5.67';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {clone as cloneSkinned} from 'three/addons/utils/SkeletonUtils.js';
 export const INSTRUCTIONS='Untersuche die 16 Aquarien und Terrarien bei hellem und ausgeschaltetem Raumlicht. Verwende die UV- und RGB-Taschenlampen. Hefte die vier Schilder an die passenden Glasbehälter. Danach sind die Quizze zum Pflanzenlicht und zur Phosphoreszenz freigeschaltet. Notiere die beiden zweistelligen Zahlen in der Reihenfolge A – B.';
@@ -558,6 +559,13 @@ export function buildLevel(engine){
  titleSign(walls,'BIOLUMINESZENZ',2.80,.26,8.39,2.43,2.535,-PI/2);
  const bio=bioTerminal(engine,chosen,tanks,updates),plant=plantLab(engine,rgb,room,updates,code.plant,assets,bio),
  physics=phosphorLab(engine,room,updates,code.physics,bio),stations=[bio,plant,physics];exitTerminal(engine,stations,code);
+ // Zwei unabhängige Leinwände links und rechts des Ausgangs.
+ // Oberhalb des Recherche-PCs und ausserhalb des Tür-/Schalterbereichs.
+ const videos=[[-4.05,'video7a.mp4','VIDEO 7A'],[4.05,'video7b.mp4','VIDEO 7B']].map(([wallX,file,title])=>installWallVideo(engine,{
+  wallX,wallZ:-8.30,wallYaw:0,centerY:2.43,switchUnder:true,compact:true,
+  videoSrc:`./assets/${file}`,videoTitle:title
+ }));
+ const media={powerOff(){videos.forEach(v=>v.powerOff());},dispose(){videos.forEach(v=>v.dispose());if(engine.wallMedia===media)engine.wallMedia=null;}};engine.wallMedia=media;
  const loader=new GLTFLoader();
  function load(url,callbacks){loader.load(url,gltf=>{if(!alive){disposeTree(gltf.scene);return;}for(const callback of callbacks)try{callback(gltf);}catch(error){console.warn('Level 7 – Modell konnte nicht eingesetzt werden:',url,error);}},undefined,e=>console.warn('Level 7 – Modell nicht geladen:',url,e));}
  load('./assets/models/jellyfish/scene.gltf',assets.jellies.map(o=>gltf=>o.replace(gltf)));
@@ -566,5 +574,5 @@ export function buildLevel(engine){
  const hints=[['Hefte die vier Schilder an die passenden Behälter.',bio.near],['Pflanzenlabor: Ergänze Magenta mit der RGB-Taschenlampe.',plant.near],['Phosphoreszenz: Belichte jede Platte getrennt und beobachte das Nachleuchten.',physics.near],['Ausrüstung: Taschenlampen aufnehmen, Rechtsklick schaltet.',V(0,0,.05)],['Raumlicht ausschalten und die leuchtenden Organismen beobachten.',V(0,0,6.2)]];
  let last='';
  engine.setUpdate(dt=>{time+=dt;engine.scene.updateMatrixWorld(true);for(const f of updates)f(dt,time,room.bright);if(engine.doorOpen||engine.state!=='playing')return;const p=engine.camera.position;let hint='',best=2.8;for(const [s,v] of hints){const d=Math.hypot(p.x-v.x,p.z-v.z);if(d<best){best=d;hint=s;}}if(last!==hint){last=hint;engine.setTask(hint?'lab':null,hint);}});
- engine.setCleanup(()=>{alive=false;room.dispose();});
+ engine.setCleanup(()=>{alive=false;media.dispose();room.dispose();});
 }
