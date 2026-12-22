@@ -557,10 +557,10 @@ export class LabEngine {
     this.mainTable.updateWorldMatrix(true,true);
   }
   setMainTableVisible(visible) { this.mainTable.visible=!!visible; }
-  // Nur das Planetarium verwendet einen kompakteren Raum. Türbreite und Höhe
+  // Nur das Planetarium verwendet eine eigene Raumgrösse. Türbreite und Höhe
   // bleiben unverändert; der gesamte Ausgang samt Durchgang wird verschoben.
-  setPlanetariumMode(enabled=false) {
-    this.roomHalf=enabled?5.5:ROOM;
+  setPlanetariumMode(enabled=false,half=5.5) {
+    this.roomHalf=enabled?clamp(half,5.5,ROOM):ROOM;
     this.doorShiftZ=ROOM-this.roomHalf;
     for(const part of this.roomShell)part.visible=!enabled;
     for(const {object,z} of this.portalParts)object.position.z=z+this.doorShiftZ;
@@ -1230,7 +1230,7 @@ export class LabEngine {
 // Stellvertreter für UV; Fluoreszenz wird als didaktische Emission simuliert.
 export function installRoomUV(engine,number){
  if(number===4)return null; // vorhandene RGB/UV-Station und Widmung nicht duplizieren.
- const planet=number===3,lab1=number===1, x=lab1?3.82:planet?1.91:5.90,z=lab1?1.80:planet?4.90:6.25,w=planet?.76:1.25,d=planet?.52:.82;
+ const planet=number===3,lab1=number===1, x=lab1?3.82:planet?2.02:5.90,z=lab1?1.80:planet?engine.roomHalf-.60:6.25,w=planet?.76:1.25,d=planet?.52:.82;
  const root=new THREE.Group();root.name='UV-Experimentiertisch';root.position.set(x,0,z);
  const steel=mat(0x49545c,{metalness:.45,roughness:.58});
  root.add(box(w,.10,d,mat(0x82786b,{roughness:.74}),0,.75,0));
@@ -1255,7 +1255,7 @@ export function installRoomUV(engine,number){
  vertexShader:'varying vec2 vUv; varying vec3 vP; void main(){vUv=uv;vP=(modelMatrix*vec4(position,1.)).xyz;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
  fragmentShader:`uniform sampler2D ink; uniform vec3 lampOrigin,lampDirection; uniform float enabled,blocked; varying vec2 vUv; varying vec3 vP; void main(){vec3 d=vP-lampOrigin;float l=length(d);float cone=smoothstep(0.92388,0.95106,dot(normalize(d),lampDirection));float a=texture2D(ink,vUv).a*cone*(1.-smoothstep(4.,5.,l))*enabled*(1.-blocked);if(a<0.005)discard;gl_FragColor=vec4(${['0.35,1.,0.38','1.,0.24,0.74','1.,0.93,0.15','0.30,0.68,1.','1.,0.25,0.75','1.,0.45,0.17'][number]||'0.4,1.,0.45'},a);}` }));
  // Freie Wandabschnitte, keine Lehrtafeln oder Video-Leinwände überdecken.
- if(planet){ink.position.set(5.375,.58,.70);ink.rotation.y=-Math.PI/2;}
+ if(planet){ink.position.set(engine.roomHalf-.125,.58,.70);ink.rotation.y=-Math.PI/2;}
  else if(lab1){ink.position.set(8.378,1.65,4.5);ink.rotation.y=-Math.PI/2;}
  else {ink.position.set(5.0,1.65,8.378);ink.rotation.y=Math.PI;}
  ink.raycast=()=>{};ink.visible=false;engine.add(ink,{solid:false});

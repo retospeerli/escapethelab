@@ -256,7 +256,7 @@
       // Startsequenz (wichtig für Pointer Lock und Audio nach einem Benutzerklick).
       const [{normalizeName, validateName, codeForLevel, levelFromCode, LEVEL_COUNT},
              {LabEngine}, {levelModules,loadLevel}] = await Promise.all([
-        import('./crypto.js?v=5.51'), import('./engine.js?v=5.52'), import('./levels.js?v=5.70')
+        import('./crypto.js?v=5.51'), import('./engine.js?v=5.71'), import('./levels.js?v=5.71')
       ]);
       let player = '', level = 0, activeCode = null, activeQuiz = null, fadeRevision = 0, pendingBlack=false, rewardCleanup=null;
       const blackout=$('blackout');
@@ -531,7 +531,7 @@
       $('go').addEventListener('click',()=>{const fromBlack=pendingBlack;pendingBlack=false;startLevel(fromBlack);});
       const restart=()=>{engine.stop();if(level===1)prepare(player,level);else startLevel();};
       $('reset').addEventListener('click',restart);
-      $('next').addEventListener('click', async () => { if (level < LEVEL_COUNT) { prepare(player,level+1,true);return; } try { const {launchReward}=await import('./reward.js?v=5.64');engine.stop();show('reward');rewardCleanup=launchReward($('rewardHost'),{onBack:()=>{rewardCleanup=null;showSuccess();}}); } catch(e){console.error(e);showSuccess();} });
+      $('next').addEventListener('click', async () => { if (level < LEVEL_COUNT) { prepare(player,level+1,true);return; } try { const {launchReward}=await import('./reward.js?v=5.71');engine.stop();show('reward');rewardCleanup=launchReward($('rewardHost'),{onBack:()=>{rewardCleanup=null;showSuccess();}}); } catch(e){console.error(e);showSuccess();} });
       document.querySelectorAll('.home').forEach(b => b.addEventListener('click', home));
       show('start');
     } catch (err) {
