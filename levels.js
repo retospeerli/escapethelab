@@ -3,7 +3,7 @@ import {THREE,TABLE,box,installRoomUV,installGlobalRoomLighting} from './engine.
 import * as level0 from './level0.js?v=5.52';
 import * as level1 from './level1.js?v=5.52';
 import * as level2 from './level2.js?v=5.52';
-import * as level3 from './level3.js?v=5.71';
+import * as level3 from './level3.js?v=5.72';
 import * as level4 from './level4.js?v=5.52';
 import * as level5 from './level5.js?v=5.69';
 import * as level6 from './level6.js?v=5.70';

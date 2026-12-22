@@ -478,9 +478,9 @@ function installResearchPuzzle(engine,earthMap,moonBoardTexture){
 // der Kugeln sind bewusst nicht im astronomischen Massstab dargestellt).
 // Derselbe Zeitfaktor für die Rotation und die beiden Umlaufbahnen.
 export const ECLIPSE_TABLE=Object.freeze({
- sunRadius:.14,earthRadius:.12,moonRadius:.04,orbit:.25,distance:2.25,
+ sunRadius:.14,earthRadius:.12,moonRadius:.04,orbit:.80,distance:3.57,
  height:1.20,halfSweep:1.30,duration:24,year:365.25636,earthSpin:86164.09054/86400,moonMonth:27.3217,
- tableWidth:4.20,tableDepth:1.36
+ tableWidth:4.90,tableDepth:2.45,tableX:-5.51,tableZ:-3.00,sunX:-2.05
 });
 export function eclipseTablePose(P,elapsed,mode,origin){
  const days=(elapsed/P.duration*2-1)*P.halfSweep*P.moonMonth/TAU;
@@ -529,10 +529,11 @@ function eclipseTableButton(engine,root,x,label,action){
  engine.register(g,{interactive:true,solid:false,onClick:action});return {g,face,body};
 }
 function installEclipseStation(engine,maps){
- const P=ECLIPSE_TABLE, yaw=PI/2, x=-4.56-WALL_SHIFT,z=-3.35;
- table(engine,x,z,yaw,P.tableWidth,P.tableDepth); // freier Abschnitt der Westwand
+ const P=ECLIPSE_TABLE, yaw=PI/2, x=P.tableX,z=P.tableZ;
+ // Freistehend, mit durchgehendem Gehweg an allen vier Tischseiten.
+ table(engine,x,z,yaw,P.tableWidth,P.tableDepth);
  const root=orientGroup(V(x,0,z),yaw);engine.add(root,{solid:false});
- const marker=V(-1.65,P.height,0),origin=V(marker.x+P.distance,P.height,0);
+ const marker=V(P.sunX,P.height,0),origin=V(marker.x+P.distance,P.height,0);
  const S=marker.clone(),E=origin.clone(),Q=V();
  const worldSun=worldAt(root,S.x,S.y,S.z),worldEarth=V(),worldMoon=V();
  const frame=M(0x34424a,{metalness:.45}),bronze=M(0x70624a,{metalness:.35});
@@ -545,7 +546,7 @@ function installEclipseStation(engine,maps){
  }
  stand(marker,P.sunRadius);const earthStand=stand(E,P.earthRadius,.23,.014);
  const {sun:smallSun,halo:smallHalo}=createSun(P.sunRadius);smallSun.position.copy(marker);root.add(smallSun);
- const lamp=new THREE.PointLight(0xffffff,1.5,3.4,1);lamp.position.copy(marker);lamp.castShadow=false;lamp.shadow.mapSize.set(2048,2048);lamp.shadow.camera.near=.025;lamp.shadow.camera.far=3.4;lamp.shadow.camera.updateProjectionMatrix();lamp.shadow.bias=-.00008;root.add(lamp);
+ const lamp=new THREE.PointLight(0xffffff,1.5,5.3,1);lamp.position.copy(marker);lamp.castShadow=false;lamp.shadow.mapSize.set(2048,2048);lamp.shadow.camera.near=.025;lamp.shadow.camera.far=5.3;lamp.shadow.camera.updateProjectionMatrix();lamp.shadow.bias=-.00008;root.add(lamp);
  const smallEarth=new THREE.Group(),tilt=new THREE.Group(),spin=new THREE.Group();smallEarth.position.copy(E);smallEarth.add(tilt);tilt.rotation.z=-MODEL.tilt;tilt.add(spin);root.add(smallEarth);
  const em=astronomyMaterial(maps.earth,{sun:worldSun,blocker:worldMoon,sunRadius:P.sunRadius,blockerRadius:P.moonRadius,finite:true,earth:true});
  const earthBall=sphere(P.earthRadius,em);earthBall.castShadow=earthBall.receiveShadow=true;spin.add(earthBall);
@@ -562,7 +563,7 @@ function installEclipseStation(engine,maps){
   const pose=eclipseTablePose(P,i*P.duration/96,'solar',origin);
   return V(pose.earth.x,.805,pose.earth.z);
  }),0x72c7c6,.90);earthArc.raycast=()=>{};root.add(earthArc);
- const orbit=line(Array.from({length:129},(_,i)=>V(P.orbit*Math.cos(i*TAU/128),0,-P.orbit*Math.sin(i*TAU/128))),0xb0c8cc,.45);
+ const orbit=line(Array.from({length:129},(_,i)=>V(P.orbit*Math.cos(i*TAU/128),0,-P.orbit*Math.sin(i*TAU/128))),0xb0c8cc,.78);
  orbit.raycast=()=>{};root.add(orbit);
  const rays=new THREE.Group();root.add(rays);
  const raySpecs=[];
@@ -570,16 +571,22 @@ function installEclipseStation(engine,maps){
   const l=line([V(),V(),V()],inner?0xe9b66c:0x72dcd6,.92);l.frustumCulled=false;l.raycast=()=>{};rays.add(l);raySpecs.push({l,inner,side});
  }
  let mode='solar',running=false,elapsed=0,started=false,on=true,bright=true,lastStatus='',lastPose='',pulseTime=0;
- attachText(root,multiPanel(3.10,.20,['FINSTERNIS · 24 s ≈ 11 Tage','Anschauliches Modell · nicht massstäblich']),0,1.77,-.58);
- attachText(root,textPanel(2.78,.105,'TÜRKIS: KERNSCHATTEN   ·   BERNSTEIN: HALBSCHATTEN'),0,1.48,-.58);
- // Vier flache Bedienelemente an der Vorderkante (1,80 m Interaktionsreichweite).
- const sunBtn=eclipseTableButton(engine,root,-1.50,'Sonne schalten',()=>{
+ // Bestehende Tafeln bleiben an der Westwand; der Bereich über der
+ // freistehenden Mondbahn und der Gehweg hinter dem Tisch bleiben frei.
+ const wallSignZ=-PLANETARIUM_HALF-x+.18;
+ const signBack=M(0x253640,{metalness:.25,roughness:.75});
+ root.add(box(3.14,.43,.027,signBack,0,1.645,wallSignZ-.019));
+ for(const sx of [-1.36,1.36])root.add(box(.045,.65,.038,signBack,sx,1.25,wallSignZ-.027));
+ attachText(root,multiPanel(3.10,.20,['FINSTERNIS · 24 s ≈ 11 Tage','Anschauliches Modell · nicht massstäblich']),0,1.74,wallSignZ);
+ attachText(root,textPanel(2.78,.105,'TÜRKIS: KERNSCHATTEN   ·   BERNSTEIN: HALBSCHATTEN'),0,1.49,wallSignZ);
+ // Vier flache Bedienelemente kompakt in der Mitte der Vorderkante (1,80 m Interaktionsreichweite).
+ const sunBtn=eclipseTableButton(engine,root,-.72,'Sonne schalten',()=>{
   on=!on;lamp.visible=on;lamp.intensity=on?1.5:0;
   smallSun.material.color.setHex(on?0xfff4b8:0x544d39);smallHalo.visible=on;sync();
  });
- const solarBtn=eclipseTableButton(engine,root,-.50,'Sonnenfinsternis',()=>choose('solar'));
- const lunarBtn=eclipseTableButton(engine,root,.50,'Mondfinsternis',()=>choose('lunar'));
- const runBtn=eclipseTableButton(engine,root,1.50,'Durchlauf starten',()=>{
+ const solarBtn=eclipseTableButton(engine,root,-.24,'Sonnenfinsternis',()=>choose('solar'));
+ const lunarBtn=eclipseTableButton(engine,root,.24,'Mondfinsternis',()=>choose('lunar'));
+ const runBtn=eclipseTableButton(engine,root,.72,'Durchlauf starten',()=>{
   if(running){running=false;}else{if(!started||elapsed>=P.duration){elapsed=0;started=true;}running=true;}sync();
  });
  function choose(kind){mode=kind;running=false;elapsed=0;started=false;sync();}
