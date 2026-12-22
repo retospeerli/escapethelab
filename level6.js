@@ -101,12 +101,12 @@ export function buildLevel(engine){
   button('Kameratür',x,1.40,-2.37,yaw,toggleDoor);
   button('Lichtstrahlen',x,1.65,-2.37,yaw,toggleRays);
   button('Nächstes Foto',x,1.90,-2.37,yaw,()=>setPhoto(photo+1));
+  button('Frontwand transparent',x,2.15,-2.37,yaw,toggleFront);
  }
  let translucent=false;
  function toggleFront(){
   translucent=!translucent;frontMat.transparent=translucent;frontMat.opacity=translucent?.23:1;frontMat.depthWrite=!translucent;frontMat.needsUpdate=true;face.castShadow=!translucent;
  }
- for(const side of [-1,1])button('Frontwand transparent',C.x-1.85,1.48,front+side*.065,side===1?0:Math.PI,toggleFront);
  const obscuraQuiz=quizSign(engine,root,V(left+.085,1.19,-2.92),'Camera obscura',CAMERA_QUIZ,{vertical:true,yaw:Math.PI/2});
  const lights=[engine.ambientLight,engine.mainLight,engine.fillLight],saved=lights.map(l=>l.intensity),ceiling=engine.ceilingLightMaterial.emissiveIntensity;let dim=false,bright=true;
  const lab=buildPhotoLab(engine,()=>obscuraQuiz.solved,inside);
@@ -603,7 +603,7 @@ function buildPhotoLab(engine,obscuraSolved=()=>true,obscuraInside=()=>false){
    else if(inside())setTask('Nimm die geschlossene Kamera und verlasse die Dunkelkammer.');
    else setTask('Richte den Blick auf dein Motiv. Q/E schwenkt die Lochkamera; Rechtsklick belichtet 3 Sekunden.'+(chemistry.ready?'':' Mische auch die Fotobäder am Chemielabor.'));
   }else if(!state.unloaded){
-   if(!chemistry.ready)setTask('Mische je 2 Liter: Entwickler 1:9, Stoppbad 1:4 und Fixierer 1:8. Klicke auf die Flaschen und gib die Mengen in cl ein.');
+   if(!chemistry.ready)setTask('Mische je 2 Liter: Entwickler 1:9, Stoppbad 1:4 und Fixierer 1:7. Klicke auf die Flaschen und gib die Mengen in cl ein.');
    else if(!inside())setTask('Bringe die belichtete Lochkamera in die Dunkelkammer.');
    else if(doorOpen||travel>.001)setTask('Schliesse die Dunkelkammertür.');
    else if(!redOn)setTask('Schalte das Rotlicht ein.');
@@ -649,10 +649,10 @@ function quizSign(engine,root,p,title,questions,{vertical=false,yaw=0,enabled=()
  return {get solved(){return !!completed;},update(){const p=.5+.5*Math.sin(performance.now()*.004);halo.scale.setScalar(completed?1:1+.22*p);halo.material.opacity=completed?.85:.4+.5*p;halo.material.color.setHex(completed?0x8eff93:0x73e7c0);}};
 }
 
-export const MIX_RATIOS=Object.freeze([9,4,8]);
+export const MIX_RATIOS=Object.freeze([9,4,7]);
 export const MIX_TOTAL_CL=200;
 export const MEASURE_CAPACITY_CL=100;
-// Zahlen in Hundertstel cl speichern, damit 22,22 + 177,78 exakt 200 ergibt.
+// Mengen in Hundertstel cl speichern, damit die Gesamtmenge exakt 200 cl ergibt.
 export function parseMeasureCl(text){
  const s=String(text).trim().replace(',','.');
  if(!/^\d+(?:\.\d{1,2})?$/.test(s))return null;
@@ -686,7 +686,7 @@ function requestMeasure(engine,bottle,{name,ratio,component,value,other,submit})
  const input=document.createElement('input');input.id='mixAmountCl';input.type='text';input.inputMode='decimal';input.autocomplete='off';input.value=value===null?'':clText(value);input.placeholder='Menge eingeben';
  Object.assign(input.style,{width:'100%',boxSizing:'border-box',marginTop:'8px',background:'#10232b',color:'white',border:'1px solid #718c95',fontSize:'1.4rem'});
  const note=document.createElement('p');note.style.fontSize='.9rem';note.style.color='#bcd1d6';
- note.textContent=(other!==null?'Andere Flüssigkeit: '+clText(other)+' cl. ':'')+(ratio===8?'Falls nötig, auf ganze, Zehntel- oder Hundertstel cl runden. Gesamtmenge: 200 cl. ':'')+(value!==null?'Eine geänderte Menge setzt die Mischung neu an.':'');
+ note.textContent=(other!==null?'Andere Flüssigkeit: '+clText(other)+' cl. ':'')+(value!==null?'Eine geänderte Menge setzt die Mischung neu an.':'');
  const error=document.createElement('p');error.setAttribute('aria-live','polite');error.style.color='#ffc39c';error.style.minHeight='1.2em';error.style.margin='8px 0';
  const row=document.createElement('div');Object.assign(row.style,{display:'flex',gap:'10px',justifyContent:'flex-end'});
  const cancel=document.createElement('button');cancel.type='button';cancel.className='secondary';cancel.textContent='Abbrechen';
@@ -708,7 +708,7 @@ function buildMixLab(engine,root,desk,label){
  const dark=M(0x26363e,{metalness:.32}),steel=M(0x798b90,{metalness:.6,roughness:.35});
  const glass=new THREE.MeshPhysicalMaterial({color:0xe0f5fa,transparent:true,opacity:.23,depthWrite:false,side:THREE.DoubleSide,roughness:.09,metalness:.02});
  const waterColor=0xaddceb;
- const defs=[['Entwickler',9,0xe2ae36],['Stoppbad',4,0xdb5d66],['Fixierer',8,0x6a8dc8]];
+ const defs=[['Entwickler',MIX_RATIOS[0],0xe2ae36],['Stoppbad',MIX_RATIOS[1],0xdb5d66],['Fixierer',MIX_RATIOS[2],0x6a8dc8]];
  const clamp=(n,a=0,b=1)=>Math.max(a,Math.min(b,n));
  const smooth=t=>{t=clamp(t);return t*t*(3-2*t);};
  const stations=defs.map(([name,ratio,color],i)=>{
