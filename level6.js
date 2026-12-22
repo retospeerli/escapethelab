@@ -1,7 +1,7 @@
 // Level 6 – Begehbare Camera obscura. Alle Distanzen in Metern.
 import {THREE,box,EYE} from './engine.js?v=5.52';
 import {installWallVideo} from './wall-video.js?v=5.47';
-export const INSTRUCTIONS='Erkunde die Camera obscura und beantworte ihr Quiz. Lade die Lochkamera, mische die drei Fotobäder, belichte, entwickle und trockne dein Negativ. Stelle im hellen Labor ein Positiv her, hänge beide Bilder nebeneinander und löse das Abschlussquiz.';
+export const INSTRUCTIONS='Erkunde die Camera obscura und beantworte ihr Quiz. Lade die Lochkamera, mische je 2 Liter der drei Fotobäder (Mengen in cl), belichte, entwickle und trockne dein Negativ. Stelle im hellen Labor ein Positiv her, hänge beide Bilder nebeneinander und löse das Abschlussquiz.';
 export const CAMERA6=Object.freeze({x:3.70,y:1.85,objectZ:-8.36,holeZ:-3.65,imageZ:1.05,width:4.05,height:2.70,halfWidth:2.35,roomHeight:3.70,aperture:.035});
 export const photoURL=n=>`./assets/camera6_${n}.jpg`;
 export function projectPoint(point,hole,imageZ){
@@ -597,7 +597,7 @@ function buildPhotoLab(engine,obscuraSolved=()=>true,obscuraInside=()=>false){
    else if(inside())setTask('Nimm die geschlossene Kamera und verlasse die Dunkelkammer.');
    else setTask('Richte den Blick auf dein Motiv. Q/E schwenkt die Lochkamera; Rechtsklick belichtet 3 Sekunden.'+(chemistry.ready?'':' Mische auch die Fotobäder am Chemielabor.'));
   }else if(!state.unloaded){
-   if(!chemistry.ready)setTask('Mische am Chemielabor Entwickler 1:9, Stoppbad 1:4 und Fixierer 1:8 mit Wasser.');
+   if(!chemistry.ready)setTask('Mische je 2 Liter: Entwickler 1:9, Stoppbad 1:4 und Fixierer 1:8. Klicke auf die Flaschen und gib die Mengen in cl ein.');
    else if(!inside())setTask('Bringe die belichtete Lochkamera in die Dunkelkammer.');
    else if(doorOpen||travel>.001)setTask('Schliesse die Dunkelkammertür.');
    else if(!redOn)setTask('Schalte das Rotlicht ein.');
@@ -644,74 +644,231 @@ function quizSign(engine,root,p,title,questions,{vertical=false,yaw=0,enabled=()
 }
 
 export const MIX_RATIOS=Object.freeze([9,4,8]);
-export function correctMix(concentrate,water,ratio){return Number.isInteger(concentrate)&&Number.isInteger(water)&&concentrate>0&&water===concentrate*ratio;}
+export const MIX_TOTAL_CL=200;
+export const MEASURE_CAPACITY_CL=100;
+// Zahlen in Hundertstel cl speichern, damit 22,22 + 177,78 exakt 200 ergibt.
+export function parseMeasureCl(text){
+ const s=String(text).trim().replace(',','.');
+ if(!/^\d+(?:\.\d{1,2})?$/.test(s))return null;
+ const n=Math.round(Number(s)*100);
+ return Number.isSafeInteger(n)&&n>=0&&n<=MIX_TOTAL_CL*100?n:null;
+}
+export function correctMix(concentrate,water,ratio){
+ if(!Number.isFinite(concentrate)||!Number.isFinite(water)||concentrate<=0||water<=0)return false;
+ const c=Math.round(concentrate*100),w=Math.round(water*100);
+ if(Math.abs(concentrate*100-c)>1e-6||Math.abs(water*100-w)>1e-6||c+w!==MIX_TOTAL_CL*100)return false;
+ // Beim periodischen Drittel sind korrekte Rundungen auf ganze, Zehntel
+ // oder Hundertstel cl zulässig; die Gesamtmenge bleibt immer 2 Liter.
+ const exact=MIX_TOTAL_CL/(1+ratio);
+ return [1,10,100].some(scale=>c===Math.round(Math.round(exact*scale)*100/scale));
+}
+export function measureBatches(hundredths){
+ const chunks=[];let rest=hundredths;
+ while(rest>0){const amount=Math.min(MEASURE_CAPACITY_CL*100,rest);chunks.push(amount);rest-=amount;}
+ return chunks;
+}
+const clText=n=>(n/100).toLocaleString('de-CH',{maximumFractionDigits:2,useGrouping:false}).replace('.',',');
+function requestMeasure(engine,bottle,{name,ratio,component,value,other,submit}){
+ if(engine.state!=='playing'||engine.dialogOpen||engine.held||!engine.withinReach(bottle))return;
+ engine.dialogOpen=true;engine.keys?.clear();engine.releaseMouse();engine.syncHUD();
+ const d=document.createElement('dialog');d.setAttribute('aria-label',name+' · '+component);
+ Object.assign(d.style,{width:'min(430px,88vw)',maxWidth:'88vw',padding:'24px',border:'1px solid #6f929b',borderRadius:'14px',color:'#ecf7f7',background:'#1b3038',boxShadow:'0 20px 65px #0009'});
+ const title=document.createElement('h2');title.textContent=component+' abmessen';title.style.margin='0 0 8px';
+ const task=document.createElement('p');task.textContent=name+' · Mischverhältnis 1 : '+ratio+' (Konzentrat : Wasser). Ziel: 2 Liter fertige Lösung.';
+ const f=document.createElement('form');f.noValidate=true;
+ const l=document.createElement('label');l.htmlFor='mixAmountCl';l.textContent='Menge in Zentilitern (cl)';l.style.display='block';l.style.fontWeight='650';
+ const input=document.createElement('input');input.id='mixAmountCl';input.type='text';input.inputMode='decimal';input.autocomplete='off';input.value=value===null?'':clText(value);input.placeholder='Menge eingeben';
+ Object.assign(input.style,{width:'100%',boxSizing:'border-box',marginTop:'8px',background:'#10232b',color:'white',border:'1px solid #718c95',fontSize:'1.4rem'});
+ const note=document.createElement('p');note.style.fontSize='.9rem';note.style.color='#bcd1d6';
+ note.textContent=(other!==null?'Andere Flüssigkeit: '+clText(other)+' cl. ':'')+(ratio===8?'Falls nötig, auf ganze, Zehntel- oder Hundertstel cl runden. Gesamtmenge: 200 cl. ':'')+(value!==null?'Eine geänderte Menge setzt die Mischung neu an.':'');
+ const error=document.createElement('p');error.setAttribute('aria-live','polite');error.style.color='#ffc39c';error.style.minHeight='1.2em';error.style.margin='8px 0';
+ const row=document.createElement('div');Object.assign(row.style,{display:'flex',gap:'10px',justifyContent:'flex-end'});
+ const cancel=document.createElement('button');cancel.type='button';cancel.className='secondary';cancel.textContent='Abbrechen';
+ const go=document.createElement('button');go.type='submit';go.textContent='Abmessen';
+ row.append(cancel,go);f.append(l,input,note,error,row);d.append(title,task,f);document.body.append(d);
+ const close=(resume=true)=>{if(engine.interactionNoticeClose!==close)return;engine.interactionNoticeClose=null;d.remove();engine.dialogOpen=false;engine.syncHUD();if(resume&&engine.state==='playing')engine.captureMouse();};
+ engine.interactionNoticeClose=close;
+ cancel.onclick=()=>close();d.addEventListener('cancel',e=>{e.preventDefault();close();});
+ f.addEventListener('submit',e=>{
+  e.preventDefault();const amount=parseMeasureCl(input.value);
+  if(amount===null){error.textContent='Gib eine Menge von 0 bis 200 cl ein (maximal zwei Dezimalstellen).';input.focus();return;}
+  if(!engine.withinReach(bottle)){close();return;}
+  submit(amount);close();
+ });
+ try{d.showModal();input.focus();input.select();}catch{close(false);}
+}
 function buildMixLab(engine,root,desk,label){
  const ox=-7.53,oz=.65;desk(ox,oz,1.42,5.18);
- const dark=M(0x26363e,{metalness:.32}),steel=M(0x798b90,{metalness:.6,roughness:.35}),glass=new THREE.MeshPhysicalMaterial({color:0xd5f1f8,transparent:true,opacity:.23,depthWrite:false,side:THREE.DoubleSide,roughness:.11,metalness:.02});
+ const dark=M(0x26363e,{metalness:.32}),steel=M(0x798b90,{metalness:.6,roughness:.35});
+ const glass=new THREE.MeshPhysicalMaterial({color:0xe0f5fa,transparent:true,opacity:.23,depthWrite:false,side:THREE.DoubleSide,roughness:.09,metalness:.02});
+ const waterColor=0xaddceb;
  const defs=[['Entwickler',9,0xe2ae36],['Stoppbad',4,0xdb5d66],['Fixierer',8,0x6a8dc8]];
+ const clamp=(n,a=0,b=1)=>Math.max(a,Math.min(b,n));
+ const smooth=t=>{t=clamp(t);return t*t*(3-2*t);};
  const stations=defs.map(([name,ratio,color],i)=>{
   const g=new THREE.Group();g.name='Mischstation '+name;g.position.set(ox,.80,oz+(i-1)*1.62);g.rotation.y=Math.PI/2;root.add(g);
-  const backing=box(1.46,.04,1.22,dark,0,.023,0);g.add(backing);
-  const glassTube=(r,h)=>new THREE.Mesh(new THREE.CylinderGeometry(r,r,h,40,1,true),glass);
-  const cup=new THREE.Group();cup.position.set(0,.053,-.03);g.add(cup);
-  const r=.145,h=.30;const wall=glassTube(r,h);wall.position.y=h/2;cup.add(wall);
-  const cupbase=new THREE.Mesh(new THREE.CylinderGeometry(r,r,.016,40),glass);cupbase.position.y=.008;cup.add(cupbase);
-  const rim=new THREE.Mesh(new THREE.TorusGeometry(r,.007,8,40),glass);rim.rotation.x=Math.PI/2;rim.position.y=h;cup.add(rim);
-  for(let k=1;k<=20;k++){const tick=box(k%5===0?.050:.024,.0025,.0025,steel,-.04,k*h/20,.141);cup.add(tick);}
-  const liquidMat=new THREE.MeshPhysicalMaterial({color,transparent:true,opacity:.73,roughness:.12,metalness:.03,depthWrite:false});
-  const liquid=new THREE.Mesh(new THREE.CylinderGeometry(r-.012,r-.012,1,40),liquidMat);liquid.visible=false;cup.add(liquid);
-  // Zwei echte Messflaschen mit transparentem Körper und farbiger Flüssigkeit.
-  const bottles=[color,0x93d6ef].map((col,j)=>{
-   const b=new THREE.Group();b.name=j?'Wasser':name+'-Konzentrat';const rest=V(j?.49:-.49,.056,-.11);b.position.copy(rest);g.add(b);
-   const body=glassTube(.095,.28);body.position.y=.14;b.add(body,new THREE.Mesh(new THREE.CylinderGeometry(.093,.093,.015,32),glass));
-   const fluid=new THREE.Mesh(new THREE.CylinderGeometry(.083,.083,.20,32),new THREE.MeshPhysicalMaterial({color:col,transparent:true,opacity:.8,roughness:.12}));fluid.position.y=.113;b.add(fluid);
-   const neck=new THREE.Mesh(new THREE.CylinderGeometry(.037,.093,.085,32),glass);neck.position.y=.314;b.add(neck);
-   const spout=new THREE.Mesh(new THREE.CylinderGeometry(.038,.038,.055,32,1,true),glass);spout.position.y=.38;b.add(spout);
-   const cap=box(.081,.017,.081,dark,0,.414,0);b.add(cap);
-   const tagCanvas=document.createElement('canvas');tagCanvas.width=240;tagCanvas.height=150;const tag=tagCanvas.getContext('2d');tag.fillStyle='#edebe1';tag.fillRect(0,0,240,150);tag.fillStyle='#26363e';tag.font='bold 34px system-ui';tag.textAlign='center';tag.textBaseline='middle';tag.fillText(j?'WASSER':name.toUpperCase(),120,60,226);tag.font='25px system-ui';tag.fillText(j?'H₂O':'KONZENTRAT',120,112,226);
-   const tagTex=new THREE.CanvasTexture(tagCanvas);tagTex.colorSpace=THREE.SRGBColorSpace;const tagMesh=new THREE.Mesh(new THREE.PlaneGeometry(.165,.10),new THREE.MeshBasicMaterial({map:tagTex,toneMapped:false}));tagMesh.position.set(0,.16,.097);b.add(tagMesh);
-   return {g:b,rest,cap,col};
-  });
-  let concentrate=0,water=0,active=null,queue=[],emptying=null,ready=false,last='';
-  const stream=new THREE.Mesh(new THREE.CylinderGeometry(.009,.013,1,12),new THREE.MeshPhysicalMaterial({color,transparent:true,opacity:.85,roughness:.09}));stream.visible=false;g.add(stream);
-  const whirl=new THREE.Mesh(new THREE.TorusGeometry(.092,.006,8,40,Math.PI*1.55),new THREE.MeshBasicMaterial({color:0xffffff,transparent:true,opacity:.5}));whirl.rotation.x=-Math.PI/2;whirl.visible=false;cup.add(whirl);
-  const displayCanvas=document.createElement('canvas');displayCanvas.width=900;displayCanvas.height=240;const ctx=displayCanvas.getContext('2d'),tex=new THREE.CanvasTexture(displayCanvas);tex.colorSpace=THREE.SRGBColorSpace;
-  const display=new THREE.Mesh(new THREE.PlaneGeometry(.85,.21),new THREE.MeshBasicMaterial({map:tex,toneMapped:false}));display.rotation.x=-Math.PI/2;display.position.set(0,.053,.30);g.add(display);
-  const status=new THREE.Mesh(new THREE.SphereGeometry(.028,16,12),new THREE.MeshStandardMaterial({color:0x9c6c31,emissive:0x7b3c00,emissiveIntensity:.25}));status.position.set(.62,.073,.29);g.add(status);
-  function key(text,x,act){
-   const k=new THREE.Group();k.name=name+' · '+text;k.position.set(x,.057,.515);g.add(k);
-   k.add(box(.43,.043,.145,M(0x53666d,{roughness:.5})));
-   const cv=document.createElement('canvas');cv.width=360;cv.height=110;const c=cv.getContext('2d');c.fillStyle='#34464b';c.fillRect(0,0,360,110);c.fillStyle='#f8f9f1';c.font='bold 37px system-ui';c.textAlign='center';c.textBaseline='middle';c.fillText(text,180,55,342);const t=new THREE.CanvasTexture(cv);t.colorSpace=THREE.SRGBColorSpace;
-   const f=new THREE.Mesh(new THREE.PlaneGeometry(.415,.131),new THREE.MeshBasicMaterial({map:t,toneMapped:false}));f.rotation.x=-Math.PI/2;f.position.y=.023;k.add(f);
-   engine.register(k,{solid:false,interactive:true,hoverHint:name+' · '+text,onClick:act});
-  }
-  function add(j){if(ready||emptying!==null)return;if(concentrate+water+queue.length+(active?1:0)>=20)return;queue.push(j);}
-  key('+ Konzentrat',-.48,()=>add(0));key('+ Wasser',0,()=>add(1));key('Leeren',.48,()=>{if(ready||active)return;queue=[];emptying=performance.now();});
-  function update(now){
-   if(!active&&queue.length&&!ready&&emptying===null)active={j:queue.shift(),start:now};
-   let portion=0;
-   if(active){const {j,start}=active,t=Math.min(1,(now-start)/680),b=bottles[j],tilt=(j===0?-1:1)*1.25;
-    const lift=Math.min(1,t/.24,(1-t)/.23);
-    b.g.position.copy(b.rest).lerp(V(j?.20:-.20,.39,-.03),Math.max(0,lift));b.g.rotation.z=tilt*Math.max(0,lift);b.cap.visible=t<.13||t>.88;
-    portion=Math.min(1,Math.max(0,(t-.30)/.37));
-    stream.visible=t>.30&&t<.74;stream.material.color.setHex(b.col);
-    if(stream.visible){const from=g.worldToLocal(b.g.localToWorld(V(0,.408,0))),to=V(0,.07+Math.min(h-.015,(concentrate+water+portion)*h/20),-.03),d=to.clone().sub(from);stream.position.copy(from).lerp(to,.5);stream.scale.y=d.length();stream.quaternion.setFromUnitVectors(V(0,1,0),d.normalize());}
-    if(t>=1){b.g.position.copy(b.rest);b.g.rotation.z=0;b.cap.visible=true;stream.visible=false;if(j===0)concentrate++;else water++;active=null;portion=0;if(correctMix(concentrate,water,ratio)){ready=true;queue=[];engine.audio.play('confirm');}}
+  g.add(box(1.46,.04,1.22,dark,0,.023,0));
+  const glassTube=(r,h)=>new THREE.Mesh(new THREE.CylinderGeometry(r,r,h,64,1,true),glass);
+  const cylinder=(rt,rb,h,mat,n=48)=>new THREE.Mesh(new THREE.CylinderGeometry(rt,rb,h,n),mat);
+  function liquidVessel({radius,height,capacity,rest,foot=false}){
+   const obj=new THREE.Group();obj.position.copy(rest);g.add(obj);
+   const wall=glassTube(radius,height);wall.position.y=height/2+.012;wall.renderOrder=3;obj.add(wall);
+   const base=cylinder(radius,radius,.012,glass);base.position.y=.006;obj.add(base);
+   const rim=new THREE.Mesh(new THREE.TorusGeometry(radius,.0035,12,64),glass);rim.rotation.x=Math.PI/2;rim.position.y=height+.012;rim.renderOrder=4;obj.add(rim);
+   if(foot){const feet=cylinder(radius*1.55,radius*1.7,.012,glass,6);feet.position.y=.006;obj.add(feet);}
+   const mat=new THREE.MeshPhysicalMaterial({color:waterColor,transparent:true,opacity:.56,roughness:.08,metalness:.01,depthWrite:false});
+   const fluid=cylinder(radius-.003,radius-.003,1,mat);fluid.visible=false;fluid.renderOrder=2;obj.add(fluid);
+   const meniscus=new THREE.Mesh(new THREE.CircleGeometry(radius-.004,48),new THREE.MeshPhysicalMaterial({color:waterColor,transparent:true,opacity:.49,roughness:.06,depthWrite:false,side:THREE.DoubleSide}));meniscus.rotation.x=-Math.PI/2;meniscus.renderOrder=2;meniscus.visible=false;obj.add(meniscus);
+   const ripple=new THREE.Mesh(new THREE.TorusGeometry(radius*.60,.0012,8,36),new THREE.MeshBasicMaterial({color:0xe3fcfc,transparent:true,opacity:.4,depthWrite:false}));ripple.rotation.x=-Math.PI/2;ripple.visible=false;ripple.renderOrder=4;obj.add(ripple);
+   const usable=height-.014;
+   function fill(amount,col,agitate=0){
+    const h=usable*clamp(amount/capacity);
+    fluid.visible=meniscus.visible=h>.00002;
+    fluid.scale.y=Math.max(.00002,h);fluid.position.y=.012+h/2;meniscus.position.y=.012+h+.0005;
+    mat.color.setHex(col);meniscus.material.color.setHex(col);
+    ripple.visible=fluid.visible&&agitate>0;ripple.position.y=meniscus.position.y+.0015;ripple.scale.setScalar(.7+.26*Math.sin(agitate*.018));ripple.material.opacity=.23+.13*Math.sin(agitate*.027);
    }
-   let count=concentrate+water+portion;
-   if(emptying!==null){const t=Math.min(1,(now-emptying)/700);count*=1-t;if(t>=1){emptying=null;concentrate=water=0;}}
-   const height=h*count/20;liquid.visible=height>.002;liquid.scale.y=Math.max(.001,height);liquid.position.y=height/2+.015;
-   const strength=count?Math.min(1,(concentrate+(active?.j===0?portion:0))/count):0;
-   liquidMat.color.setHex(0xaedcec);liquidMat.color.lerp(new THREE.Color(color),Math.min(1,strength*3));
-   whirl.visible=!!(active&&portion>0);whirl.position.y=height+.015;whirl.rotation.z=now*.008;
+   return {obj,rest,height,radius,capacity,fill,lip:height+.012,surface:amount=>.012+usable*clamp(amount/capacity)};
+  }
+  // 100 cl Messzylinder: hoher, schlanker Glaskörper mit geprägtem Fuss.
+  // 1 l entspricht ungefähr pi * (3,4 cm)^2 * 27,5 cm.
+  const measure=liquidVessel({radius:.037,height:.294,capacity:10000,rest:V(-.19,.046,.145),foot:true});
+  // Grössere Mischkanne fasst auch zwei versehentlich zu gross eingegebene Mengen.
+  const cup=liquidVessel({radius:.096,height:.171,capacity:40000,rest:V(.25,.046,.145)});
+  // Die Messstriche liegen als gekrümmte, transparente Skala DIREKT auf
+  // dem Glas. Keine rechteckige Etikette / keine Zusatzbeschriftung.
+  function graduated(v,step,major){
+   const width=512,height=1024,c=document.createElement('canvas');c.width=width;c.height=height;const ctx=c.getContext('2d');
+   ctx.clearRect(0,0,width,height);ctx.strokeStyle='#273943';ctx.fillStyle='#273943';ctx.lineCap='round';ctx.textAlign='left';ctx.textBaseline='middle';ctx.font='37px system-ui';
+   for(let cl=step;cl<=v.capacity/100;cl+=step){
+    const y=height*(1-(v.surface(cl*100)-.012)/v.height);const long=cl%major===0;
+    ctx.lineWidth=long?5:2.4;ctx.beginPath();ctx.moveTo(80,y);ctx.lineTo(long?252:164,y);ctx.stroke();
+    if(long)ctx.fillText(String(cl),266,y);
+   }
+   // Einheiten stehen nur an der Messskala, wie bei einem echten Messgerät.
+   ctx.font='32px system-ui';ctx.fillText('cl',266,16);
+   const tex=new THREE.CanvasTexture(c);tex.colorSpace=THREE.SRGBColorSpace;
+   const arc=1.72,m=new THREE.Mesh(new THREE.CylinderGeometry(v.radius+.0006,v.radius+.0006,v.height,48,1,true,-arc/2,arc),new THREE.MeshBasicMaterial({map:tex,transparent:true,depthWrite:false,toneMapped:false,side:THREE.FrontSide}));
+   m.position.y=.012+v.height/2;m.renderOrder=5;v.obj.add(m);
+  }
+  graduated(measure,2,10);graduated(cup,20,100);
+  // Kleiner, fest eingebauter Ablauf fürs erneute Ansetzen einer Falschmischung.
+  const drainPos=V(0,.065,-.39);
+  const drain=cylinder(.109,.085,.027,steel);drain.position.copy(drainPos);g.add(drain);
+  const inset=cylinder(.085,.085,.004,M(0x25343a,{roughness:.45}));inset.position.copy(drainPos).add(V(0,.014,0));g.add(inset);
+  for(let k=0;k<9;k++){const slit=box(.091,.003,.003,steel,0,0,0);slit.position.copy(drainPos).add(V(0,.017,(k-4)*.014));g.add(slit);}
+  // Messflaschen mit rundum angeschmiegten Etiketten, Glas, Flaschenhals
+  // und sichtbarem, halbtransparentem Inhalt.
+  const bottles=[color,waterColor].map((col,j)=>{
+   const b=new THREE.Group();b.name=name+' · '+(j?'Wasser':'Konzentrat');const rest=V(j?.52:-.52,.046,-.21);b.position.copy(rest);g.add(b);
+   const r=.074,bh=.265;
+   const body=glassTube(r,bh);body.position.y=bh/2+.009;body.renderOrder=3;b.add(body);
+   const bottom=cylinder(r,r,.012,glass);bottom.position.y=.006;b.add(bottom);
+   const shoulder=new THREE.Mesh(new THREE.CylinderGeometry(.030,r,.075,48,1,true),glass);shoulder.position.y=bh+.009+.0375;shoulder.renderOrder=3;b.add(shoulder);
+   const neck=glassTube(.030,.058);neck.position.y=bh+.009+.075+.029;neck.renderOrder=3;b.add(neck);
+   const lipY=bh+.009+.075+.058;
+   const brim=new THREE.Mesh(new THREE.TorusGeometry(.030,.003,8,40),glass);brim.rotation.x=Math.PI/2;brim.position.y=lipY;b.add(brim);
+   const cap=new THREE.Group();cap.position.y=lipY+.006;b.add(cap);
+   cap.add(cylinder(.035,.036,.025,M(j?0x5296b0:0x394754,{roughness:.48})));
+   for(let a=0;a<24;a++){const t=2*Math.PI*a/24,groove=box(.003,.020,.003,M(0x6d818a));groove.position.set(.035*Math.sin(t),0,.035*Math.cos(t));cap.add(groove);}
+   const fluidMat=new THREE.MeshPhysicalMaterial({color:col,transparent:true,opacity:.55,roughness:.10,depthWrite:false});
+   const fluid=cylinder(r-.004,r-.004,1,fluidMat);fluid.renderOrder=2;b.add(fluid);
+   const top=new THREE.Mesh(new THREE.CircleGeometry(r-.004,48),new THREE.MeshPhysicalMaterial({color:col,transparent:true,opacity:.55,side:THREE.DoubleSide,roughness:.06,depthWrite:false}));top.rotation.x=-Math.PI/2;top.renderOrder=2;b.add(top);
+   const tagCanvas=document.createElement('canvas');tagCanvas.width=600;tagCanvas.height=310;const tag=tagCanvas.getContext('2d');
+   tag.fillStyle='#f3f1e7';tag.fillRect(0,0,600,310);tag.fillStyle='#243a44';tag.fillRect(0,0,600,30);
+   tag.fillStyle=j?'#8bbad0':'#'+color.toString(16).padStart(6,'0');tag.fillRect(0,250,600,60);
+   tag.fillStyle='#213940';tag.textAlign='center';tag.textBaseline='middle';tag.font='bold 65px system-ui';tag.fillText(j?'WASSER':name.toUpperCase(),300,112,565);tag.font='42px system-ui';tag.fillText(j?'H₂O':'KONZENTRAT',300,190,560);
+   const tagTex=new THREE.CanvasTexture(tagCanvas);tagTex.colorSpace=THREE.SRGBColorSpace;
+   const arc=2.38,tagMesh=new THREE.Mesh(new THREE.CylinderGeometry(r+.0007,r+.0007,.105,48,1,true,-arc/2,arc),new THREE.MeshStandardMaterial({map:tagTex,roughness:.87,side:THREE.FrontSide}));tagMesh.position.y=.146;tagMesh.renderOrder=4;b.add(tagMesh);
+   function setFill(amount){const h=.235*clamp(amount/30000);fluid.visible=top.visible=h>0;fluid.scale.y=Math.max(.00002,h);fluid.position.y=.012+h/2;top.position.y=.012+h+.0005;}
+   setFill(28000);
+   return {g:b,rest,cap,col,lip:lipY,setFill,remaining:28000};
+  });
+  let desired=[null,null],actual=[0,0],queue=[],active=null,emptying=null,ready=false,last='',clock=0;
+  const stream=new THREE.Mesh(new THREE.CylinderGeometry(.0038,.006,1,16),new THREE.MeshPhysicalMaterial({color,transparent:true,opacity:.78,roughness:.075,depthWrite:false}));stream.visible=false;stream.renderOrder=6;g.add(stream);
+  const displayCanvas=document.createElement('canvas');displayCanvas.width=1024;displayCanvas.height=270;const ctx=displayCanvas.getContext('2d'),tex=new THREE.CanvasTexture(displayCanvas);tex.colorSpace=THREE.SRGBColorSpace;
+  const display=new THREE.Mesh(new THREE.PlaneGeometry(1.02,.27),new THREE.MeshBasicMaterial({map:tex,toneMapped:false}));display.rotation.x=-Math.PI/2;display.position.set(0,.044,.455);g.add(display);
+  const status=new THREE.Mesh(new THREE.SphereGeometry(.026,16,12),new THREE.MeshStandardMaterial({color:0x9c6c31,emissive:0x7b3c00,emissiveIntensity:.25}));status.position.set(.61,.071,.455);g.add(status);
+  const total=()=>actual[0]+actual[1];
+  const mixedColor=(c,w)=>new THREE.Color(waterColor).lerp(new THREE.Color(color),c+w?Math.min(1,c/(c+w)*3.4):0).getHex();
+  function enqueue(j,amount){measureBatches(amount).forEach(part=>queue.push({j,amount:part}));}
+  function accept(j,amount){
+   if(ready||active||queue.length||emptying!==null||desired[j]===amount)return;
+   const replacing=desired[j]!==null;
+   desired[j]=amount;
+   if(replacing){
+    // Chemische Mischung lässt sich nicht nach Komponenten trennen.
+    // Beim Ändern zuerst in den Ablauf entleeren, danach beide Mengen neu messen.
+    if(total()>0)emptying={start:clock,amount:total(),col:mixedColor(...actual)};
+    else actual=[0,0];
+    enqueue(0,desired[0]??0);enqueue(1,desired[1]??0);
+   }else enqueue(j,amount);
+  }
+  bottles.forEach((b,j)=>{
+   engine.register(b.g,{solid:false,interactive:true,hoverHint:name+' · '+(j?'Wasser':'Konzentrat')+' · Menge in cl eingeben',onClick(){
+    if(ready){engine.setTask('lab',name+': Mischung fertig (200 cl).');return;}
+    if(active||queue.length||emptying!==null){engine.setTask('lab','Warte, bis der Messzylinder wieder leer ist.');return;}
+    requestMeasure(engine,b.g,{name,ratio,component:j?'Wasser':'Konzentrat',value:desired[j],other:desired[1-j],submit:amount=>accept(j,amount)});
+   }});
+  });
+  function setStream(from,to,col){
+   const d=to.clone().sub(from);stream.visible=d.length()>.005;stream.material.color.setHex(col);stream.position.copy(from).lerp(to,.5);stream.scale.y=d.length();stream.quaternion.setFromUnitVectors(V(0,1,0),d.normalize());
+  }
+  function lipAt(obj,lip){return g.worldToLocal(obj.localToWorld(V(0,lip,0)));}
+  function pose(obj,rest,lip,dest,angle,lift){
+   // Die Position des Gefässes berücksichtigt den gedrehten Hals / Rand.
+   const dx=-Math.sin(angle)*lip,dy=Math.cos(angle)*lip;
+   const target=dest.clone().sub(V(dx,dy,0));
+   obj.position.copy(rest).lerp(target,lift);obj.rotation.z=angle*lift;obj.updateMatrixWorld(true);
+  }
+  function resting(v){v.obj.position.copy(v.rest);v.obj.rotation.z=0;}
+  function update(now){
+   clock=now;stream.visible=false;
+   if(!active&&queue.length&&!ready&&emptying===null)active={...queue.shift(),start:now,phase:'measure'};
+   let measured=0,measureCol=waterColor,cupAmount=total(),cupCol=mixedColor(...actual),ripMeasure=0,ripCup=0;
+   if(emptying!==null){
+    const t=clamp((now-emptying.start)/1850),lift=smooth(Math.min(t/.22,(1-t)/.20)),flow=smooth((t-.26)/.48);
+    pose(cup.obj,cup.rest,cup.lip,V(drainPos.x,.23,drainPos.z),-1.27,lift);
+    cupAmount=emptying.amount*(1-flow);cupCol=emptying.col;
+    if(t>.26&&t<.74)setStream(lipAt(cup.obj,cup.lip),drainPos.clone().add(V(0,.022,0)),cupCol);
+    if(t>=1){resting(cup);actual=[0,0];cupAmount=0;emptying=null;bottles.forEach(b=>{b.remaining=28000;b.setFill(b.remaining);});}
+   }else if(active){
+    const {j,amount,start,phase}=active,b=bottles[j];measureCol=b.col;
+    if(phase==='measure'){
+     // Erst eine genau dosierte Teilmenge in den Messzylinder füllen.
+     const t=clamp((now-start)/2050),lift=smooth(Math.min(t/.20,(1-t)/.20)),f=smooth((t-.25)/.50);
+     pose(b.g,b.rest,b.lip,V(measure.rest.x,measure.rest.y+measure.lip+.076,measure.rest.z),j?1.22:-1.22,lift);
+     b.cap.visible=t<.14||t>.88;measured=amount*f;b.setFill(b.remaining-measured);
+     if(t>.25&&t<.75){setStream(lipAt(b.g,b.lip),measure.rest.clone().add(V(0,measure.surface(measured),0)),b.col);ripMeasure=now;}
+     if(t>=1){b.g.position.copy(b.rest);b.g.rotation.z=0;b.cap.visible=true;b.remaining-=amount;b.setFill(b.remaining);active.phase='settle';active.start=now;measured=amount;}
+    }else if(phase==='settle'){
+     // Kurz lesbarer Füllstand auf der echten Messskala.
+     measured=amount;if(now-start>=700){active.phase='transfer';active.start=now;}
+    }else{
+     // Danach den Inhalt des Messzylinders in die Mischkanne umgiessen.
+     const t=clamp((now-start)/1900),lift=smooth(Math.min(t/.23,(1-t)/.22)),f=smooth((t-.28)/.45);
+     pose(measure.obj,measure.rest,measure.lip,V(cup.rest.x,cup.rest.y+cup.lip+.065,cup.rest.z),-1.32,lift);
+     measured=amount*(1-f);cupAmount=total()+amount*f;cupCol=mixedColor(actual[0]+(j===0?amount*f:0),actual[1]+(j===1?amount*f:0));
+     if(t>.28&&t<.73){setStream(lipAt(measure.obj,measure.lip),cup.rest.clone().add(V(0,cup.surface(cupAmount),0)),b.col);ripCup=now;}
+     if(t>=1){resting(measure);actual[j]+=amount;cupAmount=total();measured=0;active=null;}
+    }
+   }
+   measure.fill(measured,measureCol,ripMeasure);cup.fill(cupAmount,cupCol,ripCup);
+   const busy=!!active||queue.length>0||emptying!==null;
+   if(!ready&&!busy&&desired.every(x=>x!==null)&&correctMix(actual[0]/100,actual[1]/100,ratio)){ready=true;engine.audio.play('confirm');}
    status.material.color.setHex(ready?0x7bffb1:0xf0b457);status.material.emissive.setHex(ready?0x2fff87:0x7b3c00);status.material.emissiveIntensity=ready?.85:.2;
-   const line=[concentrate,water,ready,queue.length].join(':');if(last===line)return;last=line;
-   ctx.fillStyle='#121f25';ctx.fillRect(0,0,900,240);ctx.textAlign='center';ctx.fillStyle='#eafff8';ctx.font='bold 54px system-ui';ctx.fillText(name+'  1 : '+ratio,450,65);
-   ctx.font='bold 50px system-ui';ctx.fillStyle=ready?'#98ffc2':'#f4e3bc';ctx.fillText(ready?'MISCHUNG FERTIG':concentrate+' Konzentrat · '+water+' Wasser',450,150,860);ctx.font='31px system-ui';ctx.fillStyle='#adc4ca';ctx.fillText('Gleiche Portionen abmessen',450,216);tex.needsUpdate=true;
+   const stage=ready?'MISCHUNG FERTIG · 200 cl':emptying!==null?'Mischung neu ansetzen':active?.phase==='measure'?'Messzylinder füllen':active?.phase==='settle'?'Menge abgelesen':busy?'In die Mischkanne umgiessen':desired.every(x=>x!==null)?'Noch nicht korrekt · Menge ändern':'Flasche anklicken · Menge in cl eingeben';
+   const line=[...actual,ready,stage].join(':');if(last===line)return;last=line;
+   ctx.fillStyle='#121f25';ctx.fillRect(0,0,1024,270);ctx.textAlign='center';ctx.fillStyle='#eafff8';ctx.font='bold 55px system-ui';ctx.fillText(name+'  1 : '+ratio+'  ·  2 Liter',512,70);
+   ctx.font='bold 42px system-ui';ctx.fillStyle=ready?'#98ffc2':'#f4e3bc';ctx.fillText('K: '+clText(actual[0])+' cl  ·  W: '+clText(actual[1])+' cl  ·  Σ '+clText(total())+' cl',512,151,985);
+   ctx.font='35px system-ui';ctx.fillStyle=ready?'#98ffc2':'#adc4ca';ctx.fillText(stage,512,230,980);tex.needsUpdate=true;
   }
   return {update,get ready(){return ready;},color};
  });
- return {stations,get ready(){return stations.every(s=>s.ready);},update(now){stations.forEach(s=>s.update(now));}};
+ // Animationen bleiben nach einem Eingabedialog sichtbar und springen nicht
+ // über ganze Phasen, wenn währenddessen die Spieluhr kurz pausiert.
+ let lastNow=null,clock=0;
+ return {stations,get ready(){return stations.every(s=>s.ready);},update(now){if(lastNow!==null)clock+=Math.max(0,Math.min(50,now-lastNow));lastNow=now;stations.forEach(s=>s.update(clock));}};
 }
 function buildGallery(root){
  const group=new THREE.Group();group.position.set(-8.345,2.20,.65);group.rotation.y=Math.PI/2;root.add(group);
