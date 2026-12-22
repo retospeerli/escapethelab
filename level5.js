@@ -387,12 +387,12 @@ function buildWaterStation(engine,world){
  // Die Achsen werden in Einfallswinkeln gegen das Lot eingestellt.
  const configs=[
   {name:'Luft → Wasser',y:1.55,z:.19,dy:-1,angle:40,color:0x45ff62},
-  {name:'Wasser → Luft',y:1.035,z:-.19,dy:1,angle:40,color:0x45ff62}
+  {name:'Wasser → Luft',y:1.190,z:-.19,dy:1,angle:65,color:0x45ff62}
  ],lasers=[];
  for(const c of configs){
   const p=V(x-1.08,c.y,z+c.z),dir=()=>V(Math.sin(c.angle*RAD),c.dy*Math.cos(c.angle*RAD),0);
   let laser;
-  function turn(mode){if(!['Q','E'].includes(mode))return false;c.angle=THREE.MathUtils.clamp(c.angle+(mode==='Q'?-1:1),0,80);laser.g.quaternion.setFromUnitVectors(Z,dir());laser.g.updateMatrixWorld(true);return true;}
+  function turn(mode){if(!['Q','E'].includes(mode))return false;c.angle=THREE.MathUtils.clamp(c.angle+(mode==='Q'?-1:1),0,c.dy>0?85:80);laser.g.quaternion.setFromUnitVectors(Z,dir());laser.g.updateMatrixWorld(true);return true;}
   laser=emitter(engine,p,dir(),c.color,{turn,hover:`${c.name} · Q/E ±1° · Rechtsklick Laser`});
   laser.g.scale.setScalar(.56);laser.g.name=c.name+' – Winkellaser';
   engine.objects.get(laser.g).rotationStep=1;
