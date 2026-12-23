@@ -228,6 +228,20 @@
       <div class="actions"><button id="quizPrev" type="button" class="secondary" hidden>Vorherige Frage</button><button id="quizCheck" type="button">Antworten überprüfen</button><button id="quizClose" type="button" class="secondary">Zurück ins Labor</button></div>
     </div>
   </section>
+  <section class="overlay" id="eclipseInfo" role="dialog" aria-modal="true" aria-labelledby="eclipseInfoTitle" hidden>
+    <div class="panel" style="width:min(100%,680px);font-size:1.08rem">
+      <h2 id="eclipseInfoTitle">Warum ist das Modell nicht massstäblich?</h2>
+      <p>Im Modell sind Sonne, Erde und Mond so gross und so nahe beieinander dargestellt, dass du ihre Bewegungen gut beobachten kannst.</p>
+      <p><strong>Wenn die Erde wirklich 24 cm Durchmesser hätte, müsste …</strong></p>
+      <ul>
+        <li>die Sonne rund 26 m Durchmesser haben und etwa 2,8 km entfernt stehen,</li>
+        <li>der Mond nur etwa 6,5 cm Durchmesser haben und im Mittel gut 7 m von der Erde entfernt sein.</li>
+      </ul>
+      <p>Das passt nicht auf den Tisch! Deshalb sind die sichtbaren Kugeln, Abstände und eingezeichneten Schattenstrahlen nur ein Modell.</p>
+      <p><strong>Die Zeit stimmt:</strong> 24 Sekunden im Spiel entsprechen 8 Stunden im Weltall. Die Erde dreht sich in dieser Zeit um rund 120°, der Mond bewegt sich nur wenige Grad auf seiner Bahn und die Erde rückt auf ihrer Sonnenumlaufbahn ein kleines Stück weiter. Der Schatten auf den Kugeln wird mit astronomischen Grössen und Abständen berechnet.</p>
+      <div class="actions"><button type="button" id="eclipseInfoClose" class="secondary">Zurück ins Labor</button></div>
+    </div>
+  </section>
   <dialog id="researchBrowser" aria-label="Projekt Aurora – Licht, Schatten und Farben">
     <header id="researchToolbar">
       <strong id="researchTitle">Projekt Aurora · Recherche</strong>
@@ -244,7 +258,7 @@
   <script type="module">
     // Die HTML-Datei enthält nur die UI und die Ablaufsteuerung.
     const $ = id => document.getElementById(id);
-    const screens = ['start','instructions','success','fatal','codeDialog','quizDialog','adminDialog','reward'];
+    const screens = ['start','instructions','success','fatal','codeDialog','quizDialog','adminDialog','reward','eclipseInfo'];
     let adminAuthorized=false;
     function show(screen) {
       for (const id of screens) $(id).hidden = id !== screen;
@@ -256,7 +270,7 @@
       // Startsequenz (wichtig für Pointer Lock und Audio nach einem Benutzerklick).
       const [{normalizeName, validateName, codeForLevel, levelFromCode, LEVEL_COUNT},
              {LabEngine}, {levelModules,loadLevel}] = await Promise.all([
-        import('./crypto.js?v=5.51'), import('./engine.js?v=5.71'), import('./levels.js?v=5.72')
+        import('./crypto.js?v=5.51'), import('./engine.js?v=5.71'), import('./levels.js?v=5.73')
       ]);
       let player = '', level = 0, activeCode = null, activeQuiz = null, fadeRevision = 0, pendingBlack=false, rewardCleanup=null;
       const blackout=$('blackout');
@@ -269,6 +283,18 @@
         onResearch: openResearch,
         onCode: request => { activeCode=request; $('codeTitle').textContent=request.title; $('doorCode').value=''; $('doorError').textContent=''; $('doorLabel').textContent=request.label || (request.numeric?`${request.length}-stelliger Zahlencode`:'Buchstabencode'); $('doorCode').maxLength=request.numeric?request.length:24; $('doorCode').inputMode=request.numeric?'numeric':'text'; $('doorCode').classList.toggle('numeric',!!request.numeric); $('doorCode').classList.toggle('longPin',!!request.numeric&&request.length>6); $('numberPad').hidden=!request.numeric; show('codeDialog'); $('doorCode').focus(); }
       });
+      // Read-only information for the small eclipse experiment (level 3).
+      function openEclipseInfo(){
+        if(level!==3||engine.dialogOpen||!['playing','escaping'].includes(engine.state))return;
+        engine.dialogOpen=true;engine.releaseMouse();show('eclipseInfo');$('eclipseInfoClose').focus();
+      }
+      function closeEclipseInfo(){
+        if($('eclipseInfo').hidden)return;
+        show(null);engine.dialogOpen=false;engine.syncHUD();engine.captureMouse();
+      }
+      engine.canvas.addEventListener('eclipse-info',openEclipseInfo);
+      $('eclipseInfoClose').addEventListener('click',closeEclipseInfo);
+      document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('eclipseInfo').hidden){e.preventDefault();closeEclipseInfo();}});
       // Lokaler Lehrerzugang: lediglich Spielkomfort, keine serverseitige Authentifizierung.
       const ADMIN_HASH='a562f76ead2ff36b21a4f26fa5d5a88fd8886cdfe7170c0a28de73adf38a3d0d';
       const adminNames=['Tutorial','Lichtquellen & Helligkeit','Schatten & Strahlensätze','Planetarium','Additive RGB-Farbmischung','Geometrische Optik','Camera obscura','Bio- & Physiklabor'];
