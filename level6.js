@@ -1,6 +1,6 @@
 // Level 6 – Begehbare Camera obscura. Alle Distanzen in Metern.
-import {THREE,box,EYE} from './engine.js?v=5.52';
-import {installWallVideo} from './wall-video.js?v=5.67';
+import {THREE,box,EYE} from './engine.js?v=5.76';
+import {installWallVideo} from './wall-video.js?v=5.76';
 export const INSTRUCTIONS='Erkunde die Camera obscura und beantworte ihr Quiz. Lade die Lochkamera, mische je 2 Liter der drei Fotobäder (Mengen in cl), belichte, entwickle und trockne dein Negativ. Stelle im hellen Labor ein Positiv her, hänge beide Bilder nebeneinander und löse das Abschlussquiz.';
 export const CAMERA6=Object.freeze({x:3.70,y:1.85,objectZ:-8.36,holeZ:-3.65,imageZ:1.05,width:4.05,height:2.70,halfWidth:2.35,roomHeight:3.70,aperture:.035});
 export const photoURL=n=>`./assets/camera6_${n}.jpg`;

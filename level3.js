@@ -1,6 +1,6 @@
 // Level 3 – Sonne, Erde und Mond. Eigenständiges Modul für V5.20.
-import {THREE,TABLE,EYE,box,glassMaterial,createRoomDimmer,createFloorMaterial,createMuseumWallMaterial} from './engine.js?v=5.71';
-import {installWallVideo} from './wall-video.js?v=5.28';
+import {THREE,TABLE,EYE,box,glassMaterial,createRoomDimmer,createFloorMaterial,createMuseumWallMaterial} from './engine.js?v=5.76';
+import {installWallVideo} from './wall-video.js?v=5.76';
 export const INSTRUCTIONS='Erkunde das Planetarium. Beginne am beleuchteten Wandmonitor neben der Modellsteuerung. Lege die Jahreszeiten- und Monatskacheln in die Bodenfelder. Sortiere die Mondmodelle auf dem Wandtablar durch Aufnehmen und Tauschen; prüfe die Reihe am Knopf. Untersuche das grosse Himmelsmodell, den Finsternis-Experimentiertisch an der Westwand und den Mitfahr-Modus. Löse die Forschungsaufträge in deinem Tempo; die gesammelten vier Ziffern öffnen die Tür.';
 export const MEDIA=Object.freeze({videoSrc:'./assets/video3.mp4',videoTitle:'Sonnenstand Jahreszeiten: 04 Animation Erdbahn',sky:'./textures/milkyway.jpg',constellations:'./textures/constellations.jpg',earth:'./textures/earth_day.jpg',clouds:'./textures/earth_clouds.jpg',moon:'./textures/moon.jpg',moonBoard:'./assets/mondphasen.jpg'});
 const PI=Math.PI,TAU=2*PI, RAD=PI/180;

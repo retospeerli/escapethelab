@@ -1,5 +1,5 @@
 // Lokales Lernvideo als echte Three.js-VideoTexture auf der Laborwand.
-import {THREE,box} from './engine.js';
+import {THREE,box} from './engine.js?v=5.76';
 
 const M=(color,extra={})=>new THREE.MeshStandardMaterial({color,roughness:.6,...extra});
 function label(text,w,h,bg='#14242d',fg='#edf6f7'){

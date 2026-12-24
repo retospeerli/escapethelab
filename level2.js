@@ -1,7 +1,7 @@
 // Optik-Labor V5.10 – Level 2: Bauklötzestadt / Zentralprojektion.
 // Unabhängiges ES-Modul. Alle Masse in Metern; Y ist oben.
-import {THREE, TABLE, box, glassMaterial, createShadowSpotLight, createLabFlashlight} from './engine.js?v=5.52';
-import {installWallVideo} from './wall-video.js?v=5.28';
+import {THREE, TABLE, box, glassMaterial, createShadowSpotLight, createLabFlashlight} from './engine.js?v=5.76';
+import {installWallVideo} from './wall-video.js?v=5.76';
 
 export const INSTRUCTIONS = 'Untersuche zuerst Kernschatten und Halbschatten: Suche zwei kleine Lampen, einen Quader und sechs Beschriftungsschilder. Baue den Versuch an der Wand auf, schalte die Lampen mit Rechtsklick ein und ordne die Schilder den freien Aufnahmen zu. Erst danach öffnet sich die nächste Aufgabe.';
 // Lokale Videodatei (wie in Labor 1). Einfach durch eigene MP4 ersetzen.

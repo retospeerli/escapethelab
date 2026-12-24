@@ -1,6 +1,6 @@
 // Labor 5 – Geometrische Optik. Alle Strahlen benutzen dieselbe 3D-Strahlverfolgung.
-import {THREE,TABLE,box,glassMaterial,createShadowSpotLight,createLabFlashlight} from './engine.js?v=5.52';
-import {installWallVideo} from './wall-video.js?v=5.47';
+import {THREE,TABLE,box,glassMaterial,createShadowSpotLight,createLabFlashlight} from './engine.js?v=5.76';
+import {installWallVideo} from './wall-video.js?v=5.76';
 export const INSTRUCTIONS='Bestimme die Brennweite der passenden Sammellinse und den Einfallswinkel am Sensor. Lies beide Messwerte ab und trage sie auf den Schildern ein. Leite die drei Farblaser mit Spiegeln um die Trennwände zu ihren Sensoren. Untersuche die Brechung von Luft zu Wasser mit dem oberen Laser und erzeuge mit dem unteren Laser eine Totalreflexion. Die drei zweistelligen Ergebnisse bilden den Türcode. Laser mit Rechtsklick schalten, Spiegel und Winkellaser mit Q/E verstellen.';
 const V=(x=0,y=0,z=0)=>new THREE.Vector3(x,y,z), Y=V(0,1,0), Z=V(0,0,1), X=V(1,0,0);
 const M=(color,extra={})=>new THREE.MeshStandardMaterial({color,roughness:.66,...extra});

@@ -1,6 +1,6 @@
-// Freiwillige Belohnung nach Labor 7. Eine 2D-Spielmechanik IN einem 3D-Raum.
-import {THREE} from './engine.js?v=5.71';
-export const PHOTON_GAME=Object.freeze({seconds:30,y:.78,spawnZ:-9.8,catchZ:4.3,maxX:4.85,catchHalfWidth:.94});
+// Freiwillige Belohnung nach Labor 7. Ego-Perspektive im 3D-Raum, Photonen auf einer Ebene.
+import {THREE} from './engine.js?v=5.76';
+export const PHOTON_GAME=Object.freeze({seconds:30,y:1.24,spawnZ:-9.8,catchZ:4.3,maxX:4.85,catchHalfWidth:.94,eyeHeight:1.70,eyeBehind:1.35});
 const C=PHOTON_GAME,colors=[0xff5f9c,0x4adfff,0x81ffab,0xffce63,0xbb98ff];
 const limit=(v,min,max)=>Math.max(min,Math.min(max,v));
 export function catchesPhoton(oldZ,newZ,x,paddleX){
@@ -55,24 +55,31 @@ function makeAudio(){
 }
 export function launchReward(host,{onBack=()=>{}}={}){
  host.replaceChildren();
- const wrap=document.createElement('div');Object.assign(wrap.style,{width:'min(1360px,96vw)',margin:'auto',textAlign:'center',color:'#eefcff',display:'grid',gap:'10px'});
- const header=document.createElement('div');Object.assign(header.style,{display:'flex',justifyContent:'space-between',alignItems:'center',gap:'10px',flexWrap:'wrap'});
- const title=document.createElement('h2');title.textContent='Aurora · Photonen-Fang';Object.assign(title.style,{margin:'0',fontSize:'clamp(1.1rem,2.5vw,1.7rem)'});
- const status=document.createElement('div');Object.assign(status.style,{fontVariantNumeric:'tabular-nums',fontWeight:'700',color:'#bdfff3',fontSize:'clamp(.95rem,2vw,1.25rem)'});status.textContent='Photonen: 0 · 30 s';header.append(title,status);
- const area=document.createElement('div');Object.assign(area.style,{height:'min(71vh,760px,65vw)',minHeight:'200px',width:'100%',position:'relative',border:'1px solid #42798a',borderRadius:'14px',overflow:'hidden',background:'#050f1c',touchAction:'none'});
+ // Die 3D-Szene füllt den gesamten Browser-Viewport, ohne Spielfeld-Rahmen.
+ const wrap=document.createElement('div');Object.assign(wrap.style,{position:'fixed',inset:'0',overflow:'hidden',textAlign:'center',color:'#eefcff',background:'#050f1c'});
+ const header=document.createElement('div');Object.assign(header.style,{position:'absolute',top:'max(16px, env(safe-area-inset-top))',left:'16px',right:'16px',zIndex:'3',display:'flex',justifyContent:'space-between',alignItems:'center',gap:'10px',flexWrap:'wrap',pointerEvents:'none'});
+ const title=document.createElement('h2');title.textContent='Aurora · Photonen-Fang';Object.assign(title.style,{margin:'0',padding:'8px 12px',borderRadius:'8px',background:'#071522d9',fontSize:'clamp(1rem,2vw,1.35rem)'});
+ const status=document.createElement('div');Object.assign(status.style,{padding:'9px 14px',border:'1px solid #529bac',borderRadius:'8px',background:'#071522e8',fontVariantNumeric:'tabular-nums',fontWeight:'700',color:'#bdfff3',fontSize:'clamp(.95rem,2vw,1.25rem)'});status.textContent='Photonen: 0 · 30 s';header.append(title,status);
+ const area=document.createElement('div');Object.assign(area.style,{position:'absolute',inset:'0',overflow:'hidden',background:'#050f1c',touchAction:'none'});
  const overlay=document.createElement('div');Object.assign(overlay.style,{position:'absolute',inset:'0',display:'grid',placeItems:'center',pointerEvents:'none',zIndex:'2'});
  const prompt=document.createElement('div');Object.assign(prompt.style,{padding:'19px 28px',border:'1px solid #4d909b',borderRadius:'12px',background:'rgba(4,14,26,.88)',fontSize:'clamp(1.05rem,2.4vw,1.5rem)',boxShadow:'0 12px 50px #0008'});
- prompt.textContent='Fange die Photonen mit deinem Lichtfänger!';overlay.append(prompt);area.append(overlay);
- const help=document.createElement('p');help.textContent='← / → oder A / D · Maus oder Finger';Object.assign(help.style,{margin:'2px 0',color:'#a9c5d4',fontSize:'.95rem'});
- const controls=document.createElement('div');Object.assign(controls.style,{display:'flex',flexWrap:'wrap',justifyContent:'center',gap:'8px'});
+ prompt.textContent='Fange die Photonen mit deinem Lichtfänger!';prompt.style.maxWidth='calc(100vw - 40px)';overlay.append(prompt);area.append(overlay);
+ const footer=document.createElement('div');Object.assign(footer.style,{position:'absolute',left:'10px',right:'10px',bottom:'max(12px, env(safe-area-inset-bottom))',zIndex:'3',display:'grid',justifyItems:'center',gap:'8px',pointerEvents:'none'});
+ const help=document.createElement('p');help.textContent='← / A: links   ·   → / D: rechts';Object.assign(help.style,{margin:0,padding:'6px 12px',borderRadius:'7px',background:'#071522d9',color:'#cbe2ee',fontSize:'.95rem'});
+ const controls=document.createElement('div');Object.assign(controls.style,{display:'flex',flexWrap:'wrap',justifyContent:'center',gap:'8px',pointerEvents:'auto',padding:'6px',background:'#071522c9',borderRadius:'10px'});
  const button=(text,cls='secondary')=>{const b=document.createElement('button');b.type='button';b.className=cls;b.textContent=text;controls.append(b);return b;};
  const replay=button('Runde starten',''),soundButton=button('Ton: ein'),musicButton=button('Musik: ein'),back=button('Zum Abschluss');
- wrap.append(header,area,help,controls);host.append(wrap);
+ footer.append(help,controls);wrap.append(area,header,footer);host.append(wrap);
  let renderer;try{renderer=new THREE.WebGLRenderer({antialias:true,alpha:false});}catch{prompt.textContent='Die 3D-Belohnung benötigt WebGL.';replay.disabled=soundButton.disabled=musicButton.disabled=true;back.onclick=onBack;return ()=>host.replaceChildren();}
  renderer.setPixelRatio(Math.min(1.75,devicePixelRatio||1));renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.34;
  renderer.domElement.style.display='block';renderer.domElement.style.width='100%';renderer.domElement.style.height='100%';area.prepend(renderer.domElement);
  const scene=new THREE.Scene();scene.background=new THREE.Color(0x040914);scene.fog=new THREE.FogExp2(0x061020,.024);
- const camera=new THREE.PerspectiveCamera(48,1,.08,100);camera.position.set(0,5.85,10.20);camera.lookAt(0,.72,-2.5);
+ // Ich-Perspektive: Die Kamera IST der Spieler. Der Fänger befindet sich
+ // unmittelbar vor ihm auf derselben X-Koordinate; der Raum bleibt fest.
+ const camera=new THREE.PerspectiveCamera(68,1,.055,100);
+ camera.position.set(0,C.eyeHeight,C.catchZ+C.eyeBehind);
+ camera.rotation.x=-Math.PI/30; // natürlicher, leicht gesenkter Blick
+ function followPlayer(x){camera.position.x=x;camera.updateMatrixWorld(true);}
  const hemisphere=new THREE.HemisphereLight(0x8fcde5,0x27283c,1.55),key=new THREE.DirectionalLight(0xb6e8ff,2.0);
  key.position.set(2,6,6);scene.add(hemisphere,key);
  const backLight=new THREE.PointLight(0x25acf5,30,23,1.65);backLight.position.set(0,2.7,-9);scene.add(backLight);
@@ -132,8 +139,8 @@ export function launchReward(host,{onBack=()=>{}}={}){
  const particles=[],sparks=[],keys=new Set(),audio=makeAudio();
  let raf=0,last=performance.now(),elapsed=0,next=.35,score=0,target=0,playing=false,disposed=false,hitGlow=0,state='ready';
  function resize(){const w=area.clientWidth,h=area.clientHeight;if(!w||!h)return;renderer.setSize(w,h,false);camera.aspect=w/h;
-  // Auch auf schmalen Displays müssen beide Enden des Fängerfelds sichtbar sein.
-  camera.fov=limit(2*Math.atan(Math.tan(48*Math.PI/360)*Math.max(1,1.35/camera.aspect))*180/Math.PI,48,95);camera.updateProjectionMatrix();camera.updateMatrixWorld(true);}
+  // Normaler Ego-Blick; bei sehr schmalem Fenster etwas mehr Sichtfeld.
+  camera.fov=limit(2*Math.atan(Math.tan(68*Math.PI/360)*Math.max(1,1.15/camera.aspect))*180/Math.PI,68,100);camera.updateProjectionMatrix();camera.updateMatrixWorld(true);}
  const ro=typeof ResizeObserver==='function'?new ResizeObserver(resize):null;ro?.observe(area);window.addEventListener('resize',resize);resize();
  function spawn(){const k=Math.floor(Math.random()*colors.length),g=new THREE.Group();
   g.add(new THREE.Mesh(sphere,mats[k]),new THREE.Mesh(coreGeo,core));
@@ -143,7 +150,7 @@ export function launchReward(host,{onBack=()=>{}}={}){
  function burst(p,k){for(let i=0;i<12;i++){const m=new THREE.Mesh(sparkGeo,mats[k]);m.position.copy(p);scene.add(m);sparks.push({m,v:new THREE.Vector3((Math.random()-.5)*4,Math.random()*2.7,(Math.random()-.5)*4),age:0});}}
  function reset(){
   audio.activate();audio.reset();particles.splice(0).forEach(p=>scene.remove(p.g));sparks.splice(0).forEach(s=>scene.remove(s.m));
-  elapsed=0;next=.32;score=0;target=0;paddle.position.x=0;hitGlow=0;playing=true;state='play';last=performance.now();keys.clear();overlay.style.display='none';replay.textContent='Neue Runde';
+  elapsed=0;next=.32;score=0;target=0;paddle.position.x=0;followPlayer(0);hitGlow=0;playing=true;state='play';last=performance.now();keys.clear();overlay.style.display='none';replay.textContent='Neue Runde';
  }
  function finish(){playing=false;state='done';particles.splice(0).forEach(p=>scene.remove(p.g));prompt.textContent='Geschafft! '+score+' Photonen gefangen.';overlay.style.display='grid';audio.finish();}
  function frame(now){if(disposed)return;const dt=document.hidden?0:Math.min(.10,Math.max(0,(now-last)/1000));last=now;
@@ -152,6 +159,8 @@ export function launchReward(host,{onBack=()=>{}}={}){
    if(playing&&elapsed>=next){spawn();next=elapsed+Math.max(.28,.66-elapsed*.009);}
    const d=(keys.has('ArrowRight')||keys.has('KeyD')?1:0)-(keys.has('ArrowLeft')||keys.has('KeyA')?1:0);
    target=limit(target+d*8*dt,-C.maxX,C.maxX);paddle.position.x+=(target-paddle.position.x)*Math.min(1,dt*17);
+   // Kein Zuschauen von aussen: jede Seitwärtsbewegung verschiebt das Auge.
+   followPlayer(paddle.position.x);
    if(playing)for(let i=particles.length-1;i>=0;i--){const p=particles[i],old=p.g.position.z;p.g.position.z+=p.speed*dt;
     if(catchesPhoton(old,p.g.position.z,p.g.position.x,paddle.position.x)){
      score++;hitGlow=.26;audio.catch(p.k);burst(p.g.position,p.k);scene.remove(p.g);particles.splice(i,1);
@@ -164,21 +173,16 @@ export function launchReward(host,{onBack=()=>{}}={}){
   for(let i=sparks.length-1;i>=0;i--){const p=sparks[i];p.age+=dt;p.m.position.addScaledVector(p.v,dt);p.v.y-=dt*3;p.m.scale.setScalar(Math.max(.01,1-p.age/.55));if(p.age>.55){scene.remove(p.m);sparks.splice(i,1);}}
   audio.tick(playing);renderer.render(scene,camera);raf=requestAnimationFrame(frame);
  }
- function move(e){
-  if(!playing)return;
-  const b=area.getBoundingClientRect(),sx=((e.clientX-b.left)/b.width)*2-1;
-  // X-Position auf der tatsächlich projizierten Fängerlinie statt einer
-  // bildschirmbreiten Näherung; Maus und Touch treffen dieselbe Bahn.
-  const edge=new THREE.Vector3(C.maxX,C.y,C.catchZ).project(camera).x;
-  target=limit(sx/Math.max(.1,Math.abs(edge))*C.maxX,-C.maxX,C.maxX);
- }
- const down=e=>{if(['ArrowLeft','ArrowRight','KeyA','KeyD'].includes(e.code)){keys.add(e.code);e.preventDefault();}};
+ // Nur aktive Seitwärtssteuerung: kein Mausverschieben eines externen
+ // Fängers mehr. Die Tasten bewegen den Spieler in seinem Raum.
+ const down=e=>{if(['ArrowLeft','ArrowRight','KeyA','KeyD'].includes(e.code)){if(playing)keys.add(e.code);e.preventDefault();}};
  const up=e=>keys.delete(e.code),blur=()=>keys.clear();
- area.addEventListener('pointermove',move);area.addEventListener('pointerdown',move);window.addEventListener('keydown',down);window.addEventListener('keyup',up);window.addEventListener('blur',blur);
+ const visibility=()=>{if(document.hidden)keys.clear();};
+ window.addEventListener('keydown',down);window.addEventListener('keyup',up);window.addEventListener('blur',blur);document.addEventListener('visibilitychange',visibility);
  replay.onclick=reset;replay.focus();soundButton.onclick=()=>{audio.setSound(!audio.sound);soundButton.textContent='Ton: '+(audio.sound?'ein':'aus');};
  musicButton.onclick=()=>{audio.setMusic(!audio.music);musicButton.textContent='Musik: '+(audio.music?'ein':'aus');};back.onclick=()=>{dispose();onBack();};
  function dispose(){
-  if(disposed)return;disposed=true;cancelAnimationFrame(raf);ro?.disconnect();window.removeEventListener('resize',resize);window.removeEventListener('keydown',down);window.removeEventListener('keyup',up);window.removeEventListener('blur',blur);audio.dispose();
+  if(disposed)return;disposed=true;cancelAnimationFrame(raf);ro?.disconnect();window.removeEventListener('resize',resize);window.removeEventListener('keydown',down);window.removeEventListener('keyup',up);window.removeEventListener('blur',blur);document.removeEventListener('visibilitychange',visibility);audio.dispose();
   const geos=new Set([sphere,coreGeo,trailGeo,sparkGeo,starGeo]),materials=new Set([...mats,...sprites,...trailMats,core]);
   scene.traverse(o=>{if(o.geometry)geos.add(o.geometry);if(o.material)materials.add(o.material);});
   geos.forEach(g=>g.dispose());materials.forEach(m=>m.dispose());glowMap.dispose();renderer.dispose();host.replaceChildren();
