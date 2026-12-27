@@ -1,16 +1,17 @@
 // Modellraum 3A – kleine, gelbe Lichtstrahlen und echte Auftreffpunkte.
-import {THREE,V,M,L,TAU,mod,mesh,glow,line,pulseArrows,luminousSphere,station,stand,source,startRoom,modelControls,H} from './model-common.js?v=5.78';
-import {box} from './engine.js?v=5.78';
+import {THREE,V,M,L,TAU,mod,mesh,glow,line,pulseArrows,luminousSphere,station,stand,source,startRoom,modelControls,H} from './model-common.js?v=5.79';
+import {box} from './engine.js?v=5.79';
 export const INSTRUCTIONS='Erkunde Lichtausbreitung, Randstrahlen und Laserbündel. Mit dem blauen i erfährst du, was die Modelle zeigen. Du kannst danach direkt weitergehen.';
 const Y=0xffd53c;
-function impactTexture(halo=false){
+function impactTexture(halo=false,red=false){
  const c=document.createElement('canvas');c.width=c.height=96;const ctx=c.getContext('2d'),g=ctx.createRadialGradient(48,48,0,48,48,48);
- if(halo){g.addColorStop(0,'rgba(255,255,240,1)');g.addColorStop(.19,'rgba(255,240,110,.9)');g.addColorStop(.48,'rgba(255,180,18,.45)');g.addColorStop(1,'rgba(255,180,0,0)');}
+ if(red){g.addColorStop(0,halo?'rgba(255,255,235,1)':'#fff4e8');g.addColorStop(.20,'rgba(255,128,100,.98)');g.addColorStop(.48,'rgba(255,20,13,.87)');g.addColorStop(.76,'rgba(213,0,0,.45)');g.addColorStop(1,'rgba(150,0,0,0)');}
+ else if(halo){g.addColorStop(0,'rgba(255,255,240,1)');g.addColorStop(.19,'rgba(255,240,110,.9)');g.addColorStop(.48,'rgba(255,180,18,.45)');g.addColorStop(1,'rgba(255,180,0,0)');}
  else {g.addColorStop(0,'#ffffed');g.addColorStop(.27,'#fffbc1');g.addColorStop(.49,'#ffda21');g.addColorStop(.72,'rgba(193,111,0,.85)');g.addColorStop(1,'rgba(193,111,0,0)');}
  ctx.fillStyle=g;ctx.fillRect(0,0,96,96);const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;return t;
 }
-function impacts(root,paths,speed,spacing,length){
- const core=impactTexture(),halo=impactTexture(true),normal=V(-1,0,0),entries=[];
+function impacts(root,paths,speed,spacing,length,red=false){
+ const core=impactTexture(false,red),halo=impactTexture(true,red),normal=V(-1,0,0),entries=[];
  for(const p of paths){
   const n=p.normal||normal,q=p.b.clone().addScaledVector(n,.0015),len=p.b.distanceTo(p.a);
   const d=mesh(root,new THREE.PlaneGeometry(.033,.033),new THREE.MeshBasicMaterial({map:core,transparent:true,depthWrite:false,toneMapped:false}),...q.toArray());
@@ -47,10 +48,10 @@ function shadowStation(engine){
  return dt=>{if(on){t+=dt;tick(t);spark(t);}};
 }
 function laserStation(engine){
- const g=station(engine,{x:0,z:3.65,yaw:Math.PI,w:7.0,d:3.05,title:'Laserstrahlen'}),r=new THREE.Group();g.add(r);const a=V(-2.85,1.04,0),end=2.87,lamp=source(g,...a.toArray(),Y,{radius:.052,laser:true});
+ const g=station(engine,{x:0,z:3.65,yaw:Math.PI,w:7.0,d:3.05,title:'Laserstrahlen'}),r=new THREE.Group();g.add(r);const a=V(-2.85,1.04,0),end=2.87,red=0xff2626,lamp=source(g,...a.toArray(),red,{radius:.052,laser:true});
  g.add(box(.055,.86,1.55,M(0xf0eee9,{roughness:1}),end+.0275,1.04,0),box(.16,.035,1.58,M(0x64696b),end,H+.0175,0));const paths=[];
- for(let y=-1;y<=1;y++)for(let z=-1;z<=1;z++){const p=V(a.x+.05,a.y+y*.062,z*.062),q=V(end,p.y,p.z);paths.push({a:p,b:q});glow(r,p,q,Y,.0024,.93);}
- const tick=pulseArrows(r,paths,Y,{spacing:.68,speed:1.15,length:.11,r:.006}),spark=impacts(r,paths,1.15,.68,.11);let on=true,t=0;
+ for(let y=-1;y<=1;y++)for(let z=-1;z<=1;z++){const p=V(a.x+.05,a.y+y*.026,z*.026),q=V(end,p.y,p.z);paths.push({a:p,b:q});glow(r,p,q,red,.0017,.98);}
+ const tick=pulseArrows(r,paths,red,{spacing:.68,speed:1.15,length:.095,r:.0045}),spark=impacts(r,paths,1.15,.68,.095,true);let on=true,t=0;
  modelControls(engine,g,'Laserbündel','Ein Laser erzeugt ein sehr schmales, nahezu paralleles Lichtbündel. Hier sind neun einzelne dünne Strahlen als Modell eingezeichnet.\nDie kleinen hellen Punkte zeigen, wo die Strahlen am Schirm auftreffen.',{active:()=>on,toggle(){on=!on;r.visible=lamp.visible=on;}});
  return dt=>{if(on){t+=dt;tick(t);spark(t);}};
 }

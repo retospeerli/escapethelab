@@ -270,7 +270,7 @@
       // Startsequenz (wichtig für Pointer Lock und Audio nach einem Benutzerklick).
       const [{normalizeName, validateName, codeForLevel, levelFromCode},
              {LabEngine}, {levelModules,loadLevel}, {STAGE_ORDER,stageInfo,stageLabel,stageName,isModelStage,nextStage,LAST_STAGE,LAB_COUNT}] = await Promise.all([
-        import('./crypto.js?v=5.78'), import('./engine.js?v=5.78'), import('./levels.js?v=5.78'), import('./stages.js?v=5.78')
+        import('./crypto.js?v=5.79'), import('./engine.js?v=5.79'), import('./levels.js?v=5.79'), import('./stages.js?v=5.79')
       ]);
       let player = '', level = 0, activeCode = null, activeQuiz = null, fadeRevision = 0, pendingBlack=false, rewardCleanup=null;
       const blackout=$('blackout');
@@ -560,7 +560,7 @@
       $('go').addEventListener('click',()=>{const fromBlack=pendingBlack;pendingBlack=false;startLevel(fromBlack);});
       const restart=()=>{engine.stop();if(level===1)prepare(player,level);else startLevel();};
       $('reset').addEventListener('click',restart);
-      $('next').addEventListener('click', async () => { const next=nextStage(level);if (next!==null) { prepare(player,next,true);return; } try { const {launchReward}=await import('./reward.js?v=5.78');engine.stop();show('reward');rewardCleanup=launchReward($('rewardHost'),{onBack:()=>{rewardCleanup=null;showSuccess();}}); } catch(e){console.error(e);showSuccess();} });
+      $('next').addEventListener('click', async () => { const next=nextStage(level);if (next!==null) { prepare(player,next,true);return; } try { const {launchReward}=await import('./reward.js?v=5.79');engine.stop();show('reward');rewardCleanup=launchReward($('rewardHost'),{onBack:()=>{rewardCleanup=null;showSuccess();}}); } catch(e){console.error(e);showSuccess();} });
       document.querySelectorAll('.home').forEach(b => b.addEventListener('click', home));
       show('start');
     } catch (err) {

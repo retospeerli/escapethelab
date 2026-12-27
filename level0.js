@@ -4,8 +4,8 @@
 // und kein Levelwechsel hier. Das übernimmt index.html.
 // engine.completeLevel() entriegelt die Tür; der Spieler muss selbst hinauslaufen.
 // Für laufende Logik engine.setUpdate(fn), für eigene Listener und Ressourcen engine.setCleanup(fn).
-import {THREE, TABLE, box, glassMaterial} from './engine.js?v=5.78';
-import {installWallVideo} from './wall-video.js?v=5.78';
+import {THREE, TABLE, box, glassMaterial} from './engine.js?v=5.79';
+import {installWallVideo} from './wall-video.js?v=5.79';
 
 export const INSTRUCTIONS = "Erkunde das Optik-Museum und lerne die Steuerung Schritt für Schritt. Probiere jede Bewegung und jede Drehung in Ruhe aus. Betrachte die Exponate und Physiker-Büsten.";
 

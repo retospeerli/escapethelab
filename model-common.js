@@ -1,5 +1,5 @@
 // Begehbare Lehrmodelle. Darstellung bewusst nicht massstäblich.
-import {THREE,box,TABLE} from './engine.js?v=5.78';
+import {THREE,box,TABLE} from './engine.js?v=5.79';
 export {THREE};
 export const V=(x=0,y=0,z=0)=>new THREE.Vector3(x,y,z);
 export const TAU=2*Math.PI, clamp=(n,a,b)=>Math.max(a,Math.min(b,n)), mod=(n,d)=>((n%d)+d)%d;
@@ -218,16 +218,16 @@ export function source(root,x,y,z,color=0xffefb6,{radius=.06,laser=false}={}){
  if(laser){stand(root,x-.13,z,Math.max(.02,y-H-.11));const body=mesh(root,new THREE.CylinderGeometry(.067,.067,.30,24),M(0x444d52,{metalness:.68}),x-.16,y,z);body.rotation.z=Math.PI/2;const rim=mesh(root,new THREE.CylinderGeometry(.076,.076,.035,24),M(0x929b9d,{metalness:.7}),x-.015,y,z);rim.rotation.z=Math.PI/2;}
  return luminousSphere(root,radius,color,x,y,z);
 }
-export function exitControl(engine){
+export function exitControl(engine,{canExit=()=>true,lockedMessage=()=>'Beende zuerst den Versuch.'}={}){
  const p=new THREE.Group();p.position.set(2.02,1.39,-8.26);engine.add(p,{solid:false});
- const control=roundControl(engine,p,0,0,{symbol:'exit',color:0x20835d,y:0,r:.12,hint:'Tür öffnen · nächster Raum',action:()=>engine.completeLevel()});control.root.rotation.x=Math.PI/2;
+ const control=roundControl(engine,p,0,0,{symbol:'exit',color:0x20835d,y:0,r:.12,hint:'Tür öffnen · nächster Raum',action:()=>{if(canExit())engine.completeLevel();else modelInfo(engine,'Versuch noch nicht abgeschlossen',lockedMessage);}});control.root.rotation.x=Math.PI/2;
 }
-export function startRoom(engine,updates){
- engine.interactionReach=1.80;engine.setMainTableVisible(false);engine.camera.position.set(0,1.70,.10);engine.yaw=0;engine.pitch=-.15;engine.applyView();exitControl(engine);
+export function startRoom(engine,updates,{exit,cleanup}={}){
+ engine.interactionReach=1.80;engine.setMainTableVisible(false);engine.camera.position.set(0,1.70,.10);engine.yaw=0;engine.pitch=-.15;engine.applyView();exitControl(engine,exit);
  const restore=galleryRoom(engine);
  // Q/E funktionieren sowohl mit ausgewähltem Regler als auch direkt im Fadenkreuz.
  const onKey=e=>{if(!['KeyQ','KeyE'].includes(e.code)||!engine.locked||engine.dialogOpen||engine.state!=='playing')return;const aim=engine.pick();const obj=aim?.userData.modelAdjust?aim:engine.selected?.userData.modelAdjust&&engine.withinReach(engine.selected)?engine.selected:null;if(!obj)return;e.preventDefault();e.stopImmediatePropagation();if(!e.repeat||performance.now()-(obj.userData.lastAdjust||0)>75){obj.userData.lastAdjust=performance.now();engine.rotate(obj,e.code==='KeyQ'?'Q':'E');}};
  window.addEventListener('keydown',onKey,true);
- engine.setCleanup(()=>{window.removeEventListener('keydown',onKey,true);restore();engine.levelRoot.traverse(o=>{if(o.isInstancedMesh)o.dispose();});});
+ engine.setCleanup(()=>{window.removeEventListener('keydown',onKey,true);cleanup?.();restore();engine.levelRoot.traverse(o=>{if(o.isInstancedMesh)o.dispose();});});
  engine.setTask(null,'');let t=0;engine.setUpdate(dt=>{t+=dt;for(const f of updates)f(dt,t);});
 }
