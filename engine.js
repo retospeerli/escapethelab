@@ -191,13 +191,23 @@ export class LabAudio {
     osc.start(t); osc.stop(t+duration+.02);
     osc.onended=()=>{osc.disconnect();gain.disconnect();};
   }
+  switchClick(volume=.105) {
+    const c=this.ctx;if(!c||c.state!=='running')return;
+    // Kurzer mechanischer Kontakt mit Rückfederung, kein elektronischer Signalton.
+    const length=Math.round(c.sampleRate*.048),buffer=c.createBuffer(1,length,c.sampleRate),data=buffer.getChannelData(0);
+    for(let i=0;i<length;i++){const t=i/c.sampleRate;const a=Math.exp(-t*260),b=t>.019?Math.exp(-(t-.019)*390):0;
+      data[i]=(Math.random()*2-1)*(a*.72+b*.28)+Math.sin(t*2*Math.PI*610)*a*.36+Math.sin(t*2*Math.PI*1450)*b*.19;}
+    const src=c.createBufferSource(),high=c.createBiquadFilter(),low=c.createBiquadFilter(),gain=c.createGain();
+    src.buffer=buffer;high.type='highpass';high.frequency.value=340;low.type='lowpass';low.frequency.value=6500;gain.gain.value=volume;
+    src.connect(high);high.connect(low);low.connect(gain);gain.connect(c.destination);src.start();src.onended=()=>{src.disconnect();high.disconnect();low.disconnect();gain.disconnect();};
+  }
   play(name) {
     const t=(...args)=>this.tone(...args);
     switch(name) {
       case 'confirm': t(523,523,.10,.045,'triangle'); t(784,784,.16,.055,'triangle',.10); break;
       case 'error': t(330,260,.13,.025,'sine'); break;
-      case 'key': t(510,390,.045,.024,'square'); break;
-      case 'click': t(680,200,.065,.038,'triangle'); break;
+      case 'key': this.switchClick(.065); break;
+      case 'click': this.switchClick(); break;
       case 'drop': t(145,45,.14,.075,'triangle'); break;
       case 'unlock': t(115,48,.19,.075,'triangle'); [392,523,659].forEach((f,i)=>t(f,f,.2,.045,'triangle',.13+i*.13)); break;
     }
@@ -1304,11 +1314,12 @@ export function installGlobalRoomLighting(engine,number){
  if(number===3){const post=box(.22,.43,.12,mat(0x454f55),-2.14,1.24,-half+.10);post.castShadow=false;engine.add(post,{solid:false});}
  make(-2.14,1.36,-half+(number===3?.17:.14),0,true);
  // An der freien, zum Raum gerichteten Tischkante, unterhalb der Tischplatte.
- for(const b of engine.tableSurfaces()){
+ for(const b of (number>=8 ? engine.furniture.filter(b=>Math.abs(b.max.y-.58)<.01) : engine.tableSurfaces())){
+  const switchY=number>=8?b.max.y-.056:.744;
   const cx=(b.min.x+b.max.x)/2,cz=(b.min.z+b.max.z)/2,w=b.max.x-b.min.x,d=b.max.z-b.min.z;
   if(w<.48||d<.38)continue;const id=[cx,cz,w,d].map(n=>Math.round(n*100)).join(':');if(seen.has(id))continue;seen.add(id);
-  if(Math.abs(cx)>half-2&&Math.abs(cx)>Math.abs(cz)){const side=cx>0?-1:1;make((side<0?b.min.x:b.max.x)+side*.012,.744,cz+Math.min(.27,d*.25),side*Math.PI/2);}
-  else {const side=cz>half-2?-1:1;make(cx-Math.min(.33,w*.27),.744,(side<0?b.min.z:b.max.z)+side*.012,side<0?Math.PI:0);}
+  if(Math.abs(cx)>half-2&&Math.abs(cx)>Math.abs(cz)){const side=cx>0?-1:1;make((side<0?b.min.x:b.max.x)+side*.012,switchY,cz+Math.min(.27,d*.25),side*Math.PI/2);}
+  else {const side=(number>=8?cz>0:cz>half-2)?-1:1;make(cx-Math.min(.33,w*.27),switchY,(side<0?b.min.z:b.max.z)+side*.012,side<0?Math.PI:0);}
  }
  function update(){const on=control.bright!==false;if(on===lastBright)return;lastBright=on;for(const {orange,rocker,halo} of all){orange.color.setHex(on?0xbc6326:0xff9b37);orange.emissiveIntensity=on?0:1.35;rocker.rotation.x=on?-.095:.095;halo.visible=!on;}}
  const previous=engine.levelCleanup;engine.setCleanup(()=>{if(own){lights.forEach((l,i)=>l.intensity=original[i]);ceiling.emissiveIntensity=originalEmission;}previous?.();});

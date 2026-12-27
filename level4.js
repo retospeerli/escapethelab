@@ -1,7 +1,7 @@
 // Optik-Labor – Level 4: Additive RGB-Farbmischung.
 // Eigenständiges ES-Modul; der bestehende Level-Loader und Türübergang bleiben erhalten.
-import {THREE, TABLE, box, createShadowSpotLight, paintGraffiti} from './engine.js?v=5.77';
-import {installWallVideo} from './wall-video.js?v=5.77';
+import {THREE, TABLE, box, createShadowSpotLight, paintGraffiti} from './engine.js?v=5.78';
+import {installWallVideo} from './wall-video.js?v=5.78';
 
 export const INSTRUCTIONS = 'Löse die fünf Stationen: Regenbogenfarben, Farbfilter, Reflexion und Absorption, RGB-Farbmischung und Komplementärfarben. Lies die fünf Ziffern ab und öffne das Türterminal.';
 export const MEDIA = Object.freeze({videoSrc:'./assets/video4.mp4',videoTitle:'ADDITIVE RGB-FARBMISCHUNG',wikiPage:'lichtmodelle/das-wellenmodell/farben-mischen'});
@@ -321,7 +321,7 @@ function filterStation(engine,digit,onSolved,roomLight){
 export function reflectedRGB(reflectance,illumination){return reflectance.map((r,i)=>r*illumination[i]);}
 export function cubePermutation(pool,previous=null,random=Math.random){const a=shuffle(pool,random);if(previous&&a.every((v,i)=>v===previous[i]))[a[0],a[1]]=[a[1],a[0]];return a;}
 // Idealisiert: keine weissen Glanzreflexe auf absorbierenden Farbkanälen.
-function absorptionMaterial(){const m=experimentMaterial(0xffffff,{roughness:.75,metalness:.05,emissive:0x000000});m.onBeforeCompile=shader=>{shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>','outgoingLight *= diffuseColor.rgb;\n#include <opaque_fragment>');};m.customProgramCacheKey=()=>'lab4-absorption-mask-v1';return m;}
+function absorptionMaterial(){return new THREE.MeshLambertMaterial({color:0xffffff,emissive:0x000000});}
 function bevelCube(){const a=.116,b=.011,sh=new THREE.Shape();sh.moveTo(-a,-a);sh.lineTo(a,-a);sh.lineTo(a,a);sh.lineTo(-a,a);sh.closePath();const geom=new THREE.ExtrudeGeometry(sh,{depth:2*a,bevelEnabled:true,bevelSize:b,bevelThickness:b,bevelSegments:2,steps:1});geom.translate(0,0,-a);geom.computeVertexNormals();return geom;}
 function absorptionStation(engine,digit,onSolved,roomLight){
  const t=bench(engine,7.74,-4.75,3.4,1.20,-PI/2),g=new THREE.Group();t.add(g);roomLight.add(t,1.40,.43);
@@ -390,7 +390,7 @@ function rearStation(engine,roomLight){
  engine.register(lamp,{draggable:true,rotatable:true,interactive:true,compoundCollider:true,rotationStep:15,hoverHint:'UV-Taschenlampe · Rechtsklick: schalten',onRightClick(){on=!on;beam.setOn(on);lensMat.emissiveIntensity=on?.55:0;}});engine.trackSpotLight(beam.light,null);
  const items=[];const palette=[0xff0000,0x00ff00,0x0000ff,0xffff00,0x00ffff,0xff00ff,0xffffff,0x161616,0xe57a20,0x8541bc];
  const shapes=[()=>new THREE.SphereGeometry(.12,32,24),()=>new THREE.ConeGeometry(.13,.26,4),()=>new THREE.ConeGeometry(.13,.25,32),()=>new THREE.CylinderGeometry(.12,.12,.24,3),()=>new THREE.CylinderGeometry(.11,.11,.25,32)];
- palette.forEach((color,i)=>{const fluor=[0,0x65ff3f,0,0xffc338,0,0xff42cf,0x75ff28,0,0x5aff9c,0][i];const mat=experimentMaterial(color,{roughness:.75,metalness:.05,emissive:fluor,emissiveIntensity:0});mat.onBeforeCompile=shader=>{shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>','outgoingLight = (outgoingLight - totalEmissiveRadiance) * step(vec3(0.00001), diffuseColor.rgb) + totalEmissiveRadiance;\n#include <opaque_fragment>');};mat.customProgramCacheKey=()=>'lab4-rear-mask-v1';const geometry=shapes[i%shapes.length]();geometry.computeBoundingBox();const o=new THREE.Mesh(geometry,mat);o.position.copy(at(-1.85+(i%5)*.76,.8-geometry.boundingBox.min.y,-.49+Math.floor(i/5)*.35));o.castShadow=o.receiveShadow=true;engine.register(o,{draggable:true,rotatable:true,surface:'both',hoverHint:'Farbprobe'});items.push({o,mat,fluor,base:new THREE.Color(color)});});
+ palette.forEach((color,i)=>{const fluor=[0,0x65ff3f,0,0xffc338,0,0xff42cf,0x75ff28,0,0x5aff9c,0][i];const mat=experimentMaterial(color,{roughness:1,metalness:0,emissive:fluor,emissiveIntensity:0});mat.onBeforeCompile=shader=>{shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>','outgoingLight = (outgoingLight - totalEmissiveRadiance) * step(vec3(0.00001), diffuseColor.rgb) + totalEmissiveRadiance;\n#include <opaque_fragment>');};mat.customProgramCacheKey=()=>'lab4-rear-mask-v1';const geometry=shapes[i%shapes.length]();geometry.computeBoundingBox();const o=new THREE.Mesh(geometry,mat);o.position.copy(at(-1.85+(i%5)*.76,.8-geometry.boundingBox.min.y,-.49+Math.floor(i/5)*.35));o.castShadow=o.receiveShadow=true;engine.register(o,{draggable:true,rotatable:true,surface:'both',hoverHint:'Farbprobe'});items.push({o,mat,fluor,base:new THREE.Color(color)});});
  // UV-Tinte: keine sichtbare Fläche und kein Hover im normalen Licht. Fragmentgenaue Kegelmaske.
  const c=document.createElement('canvas');c.width=1536;c.height=384;const ctx=c.getContext('2d');ctx.clearRect(0,0,c.width,c.height);ctx.font='italic bold 170px \"Segoe Print\", \"Bradley Hand\", \"Comic Sans MS\", cursive';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillStyle='#fff';paintGraffiti(ctx,c.width,c.height,'für Olivia');
  const tex=texture(c),origin=V(),direction=V(0,0,1),uniforms={ink:{value:tex},lampOrigin:{value:origin},lampDirection:{value:direction},enabled:{value:0},blocked:{value:0}};
