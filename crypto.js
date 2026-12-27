@@ -7,7 +7,10 @@ export const LEVEL_WORDS = Object.freeze({
   4: 'BRECHUNG',
   5: 'PHOTONEN',
   6: 'LOCHKAMERA',
-  7: 'BIOPHOTON'
+  7: 'BIOPHOTON',
+  8: 'STRAHLEN',
+  9: 'WELLENFELD',
+  10: 'LICHTQUANT'
 });
 export const LEVEL_COUNT = 7;
 

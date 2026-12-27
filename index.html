@@ -139,9 +139,9 @@
 
   <section class="overlay" id="start" aria-labelledby="startTitle">
     <div class="panel start-panel">
-      <div class="tag">Forschungslabor · Tutorial + 7 Labore</div>
+      <div class="tag">Forschungslabor · Tutorial + 7 Labore + 3 Modellräume</div>
       <h1 id="startTitle">Das verrückte<br>Optik-Labor</h1>
-      <p class="muted">Lerne zuerst die Steuerung im Tutorial. Danach warten sieben Forschungslabore auf dich. Beobachte, experimentiere und entdecke die Gesetzmässigkeiten des Lichts in deinem eigenen Tempo.</p>
+      <p class="muted">Lerne zuerst die Steuerung im Tutorial. Danach warten sieben Forschungslabore und drei begehbare Modellräume auf dich. Beobachte, experimentiere und entdecke die Gesetzmässigkeiten des Lichts in deinem eigenen Tempo.</p>
       <div class="forms">
         <form id="newForm" novalidate>
           <h2>Neues Spiel starten</h2>
@@ -268,9 +268,9 @@
     try {
       // Alle Level-Module sind unabhängig. Vorladen erhält die synchrone
       // Startsequenz (wichtig für Pointer Lock und Audio nach einem Benutzerklick).
-      const [{normalizeName, validateName, codeForLevel, levelFromCode, LEVEL_COUNT},
-             {LabEngine}, {levelModules,loadLevel}] = await Promise.all([
-        import('./crypto.js?v=5.76'), import('./engine.js?v=5.76'), import('./levels.js?v=5.76')
+      const [{normalizeName, validateName, codeForLevel, levelFromCode},
+             {LabEngine}, {levelModules,loadLevel}, {STAGE_ORDER,stageInfo,stageLabel,stageName,isModelStage,nextStage,LAST_STAGE,LAB_COUNT}] = await Promise.all([
+        import('./crypto.js?v=5.77'), import('./engine.js?v=5.77'), import('./levels.js?v=5.77'), import('./stages.js?v=5.77')
       ]);
       let player = '', level = 0, activeCode = null, activeQuiz = null, fadeRevision = 0, pendingBlack=false, rewardCleanup=null;
       const blackout=$('blackout');
@@ -278,7 +278,7 @@
       const engine = new LabEngine($('viewport'), {
         onWin: showSuccess,
         onExit: () => { $('reset').hidden=true; $('adminQuick').hidden=true; blackout.classList.add('black'); },
-        onTask: (step,text) => { $('taskBanner').hidden=step===null||level===3; $('taskStep').textContent=step===null?'':step==='exit'?'AUSGANG':step==='lab'?`LABOR ${level} · FORSCHUNG`:`TUTORIAL · ${step} / ${levelModules[0].TUTORIAL_STEPS}`; $('taskText').textContent=text; },
+        onTask: (step,text) => { $('taskBanner').hidden=step===null||level===3; $('taskStep').textContent=step===null?'':step==='exit'?'AUSGANG':step==='lab'?isModelStage(level)?`MODELLRAUM ${stageLabel(level)}`:`LABOR ${stageLabel(level)} · FORSCHUNG`:`TUTORIAL · ${step} / ${levelModules[0].TUTORIAL_STEPS}`; $('taskText').textContent=text; },
         onQuiz: openQuiz,
         onResearch: openResearch,
         onCode: request => { activeCode=request; $('codeTitle').textContent=request.title; $('doorCode').value=''; $('doorError').textContent=''; $('doorLabel').textContent=request.label || (request.numeric?`${request.length}-stelliger Zahlencode`:'Buchstabencode'); $('doorCode').maxLength=request.numeric?request.length:24; $('doorCode').inputMode=request.numeric?'numeric':'text'; $('doorCode').classList.toggle('numeric',!!request.numeric); $('doorCode').classList.toggle('longPin',!!request.numeric&&request.length>6); $('numberPad').hidden=!request.numeric; show('codeDialog'); $('doorCode').focus(); }
@@ -297,7 +297,7 @@
       document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('eclipseInfo').hidden){e.preventDefault();closeEclipseInfo();}});
       // Lokaler Lehrerzugang: lediglich Spielkomfort, keine serverseitige Authentifizierung.
       const ADMIN_HASH='a562f76ead2ff36b21a4f26fa5d5a88fd8886cdfe7170c0a28de73adf38a3d0d';
-      const adminNames=['Tutorial','Lichtquellen & Helligkeit','Schatten & Strahlensätze','Planetarium','Additive RGB-Farbmischung','Geometrische Optik','Camera obscura','Bio- & Physiklabor'];
+      
       let adminReturn='start',adminRevision=0;
       function renderAdmin(){
         $('adminForm').hidden=adminAuthorized;
@@ -351,11 +351,11 @@
           $('adminError').textContent=error.message;$('adminPassword').focus();
         }finally{if(revision===adminRevision)$('adminUnlock').disabled=false;}
       });
-      for(let n=0;n<=LEVEL_COUNT;n++){
+      for(const n of STAGE_ORDER){
         if(typeof levelModules[n]?.buildLevel!=='function')continue;
         const button=document.createElement('button');button.type='button';
-        const number=document.createElement('strong');number.textContent='LEVEL '+n;
-        button.append(number,document.createTextNode(adminNames[n]||'Labor '+n));
+        const number=document.createElement('strong');number.textContent=n===0?'LEVEL 0':stageName(n).toUpperCase();
+        button.append(number,document.createTextNode(stageInfo(n).title));
         button.addEventListener('click',()=>{
           if(!adminAuthorized||$('adminDialog').hidden)return;
           adminReturn='start';adminRevision++;pendingBlack=false;clearFade();
@@ -472,11 +472,13 @@
       }
       function prepare(name, number, fromBlack=false) {
         pendingBlack=fromBlack; player = name; level = number;
-        $('instructionLevel').textContent = level===0?'Level 0 · Tutorial':`Labor ${level} von ${LEVEL_COUNT}`;
+        
         $('rideInstruction').hidden=number!==3;
-        $('reachValue').textContent=(number===0||number===2||number===3||number===4||number===5||number===6||number===7)?'1,80':'2,40';
+        $('reachValue').textContent=number===1?'2,40':'1,80';
         $('instructionIntro').textContent=levelModules[number].INSTRUCTIONS ?? 'Erkunde das Labor und überprüfe deine Beobachtungen durch eigene Versuche.';
-        $('instructionLevel').textContent=number===3?`Labor 3 von ${LEVEL_COUNT} · Planetarium`:number===4?`Labor 4 von ${LEVEL_COUNT} · Additive RGB-Farbmischung`:number===5?`Labor 5 von ${LEVEL_COUNT} · Geometrische Optik`:number===6?`Labor 6 von ${LEVEL_COUNT} · Camera obscura`:number===7?`Labor 7 von ${LEVEL_COUNT} · Bio- & Physiklabor`:$('instructionLevel').textContent;
+
+        $('instructionLevel').textContent=number===0?'Level 0 · Tutorial':isModelStage(number)?stageName(number)+' · '+stageInfo(number).title:stageName(number)+' von '+LAB_COUNT+' · '+stageInfo(number).title;
+        $('instructionTitle').textContent=isModelStage(number)?'Erkunde das Lichtmodell':'Dein Forschungsauftrag';
         show('instructions'); $('go').focus();
       }
       function startLevel(fromBlack=false) {
@@ -496,14 +498,14 @@
         } catch (err) { clearFade(); show('fatal'); $('fatalText').textContent = err.message; console.error(err); }
       }
       function showSuccess() {
-        const last = level === LEVEL_COUNT;
-        $('successTag').textContent = level===0?'Tutorial geschafft':`Labor ${level} von ${LEVEL_COUNT} geschafft`;
+        const last = level === LAST_STAGE, next=nextStage(level);
+        $('successTag').textContent = level===0?'Tutorial geschafft':stageName(level)+' geschafft';
         $('successTitle').textContent = last ? 'Du hast alle Labore geschafft!' : 'Du hast das Labor verlassen!';
-        $('successText').textContent = last ? 'Du hast alle sieben Forschungslabore erfolgreich erkundet.' : `Dein Zugangscode für Labor ${level + 1}:`;
+        $('successText').textContent = last ? 'Du hast alle sieben Forschungslabore erfolgreich abgeschlossen.' : `Dein Zugangscode für ${stageName(next)} · ${stageInfo(next).title}:`;
         $('codeBlock').hidden = last;
-        $('nextCode').textContent = last ? '' : codeForLevel(level + 1, player);
-        $('codeHint').textContent = last ? '' : `Notiere: Labor ${level + 1}, Code und Spielername ${player}.`;
-        $('next').hidden = false; $('next').textContent=last?'Bonusspiel starten':'Nächstes Labor betreten';
+        $('nextCode').textContent = last ? '' : codeForLevel(next, player);
+        $('codeHint').textContent = last ? '' : `Notiere: ${stageName(next)}, Code und Spielername ${player}.`;
+        $('next').hidden = false; $('next').textContent=last?'Bonusspiel starten':isModelStage(next)?'Modellraum betreten':'Nächstes Labor betreten';
         show('success');
         $('next').focus();
       }
@@ -557,7 +559,7 @@
       $('go').addEventListener('click',()=>{const fromBlack=pendingBlack;pendingBlack=false;startLevel(fromBlack);});
       const restart=()=>{engine.stop();if(level===1)prepare(player,level);else startLevel();};
       $('reset').addEventListener('click',restart);
-      $('next').addEventListener('click', async () => { if (level < LEVEL_COUNT) { prepare(player,level+1,true);return; } try { const {launchReward}=await import('./reward.js?v=5.76');engine.stop();show('reward');rewardCleanup=launchReward($('rewardHost'),{onBack:()=>{rewardCleanup=null;showSuccess();}}); } catch(e){console.error(e);showSuccess();} });
+      $('next').addEventListener('click', async () => { const next=nextStage(level);if (next!==null) { prepare(player,next,true);return; } try { const {launchReward}=await import('./reward.js?v=5.77');engine.stop();show('reward');rewardCleanup=launchReward($('rewardHost'),{onBack:()=>{rewardCleanup=null;showSuccess();}}); } catch(e){console.error(e);showSuccess();} });
       document.querySelectorAll('.home').forEach(b => b.addEventListener('click', home));
       show('start');
     } catch (err) {

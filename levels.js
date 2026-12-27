@@ -1,15 +1,18 @@
 // Zentrale Registrierung; weiterhin genau eine Quelldatei pro Level.
-import {THREE,TABLE,box,installRoomUV,installGlobalRoomLighting} from './engine.js?v=5.76';
-import * as level0 from './level0.js?v=5.76';
-import * as level1 from './level1.js?v=5.76';
-import * as level2 from './level2.js?v=5.76';
-import * as level3 from './level3.js?v=5.76';
-import * as level4 from './level4.js?v=5.76';
-import * as level5 from './level5.js?v=5.76';
-import * as level6 from './level6.js?v=5.76';
-import * as level7 from './level7.js?v=5.76';
-import {LEVEL_COUNT} from './crypto.js?v=5.76';
-export const levelModules=Object.freeze([level0,level1,level2,level3,level4,level5,level6,level7]);
+import {THREE,TABLE,box,installRoomUV,installGlobalRoomLighting} from './engine.js?v=5.77';
+import * as level0 from './level0.js?v=5.77';
+import * as level1 from './level1.js?v=5.77';
+import * as level2 from './level2.js?v=5.77';
+import * as level3 from './level3.js?v=5.77';
+import * as level4 from './level4.js?v=5.77';
+import * as level5 from './level5.js?v=5.77';
+import * as level6 from './level6.js?v=5.77';
+import * as level7 from './level7.js?v=5.77';
+import * as rays from './level-rays.js?v=5.77';
+import * as waves from './level-waves.js?v=5.77';
+import * as quanta from './level-quanta.js?v=5.77';
+import {LAB_COUNT,stageLabel,stageInfo,isModelStage} from './stages.js?v=5.77';
+export const levelModules=Object.freeze([level0,level1,level2,level3,level4,level5,level6,level7,rays,waves,quanta]);
 // Einheitlicher Recherche-PC für die bisher noch nicht ausgestatteten Labore.
 // Level 3 und 4 behalten ihre vorhandenen Arbeitsplätze und Einstiegsseiten.
 export function installResearchComputer(engine,{page='startseite',onOpened=()=>{},x=-4.90,z=7.63,yaw=Math.PI}={}){
@@ -47,10 +50,13 @@ export function installResearchComputer(engine,{page='startseite',onOpened=()=>{
 export function loadLevel(number,engine){
  if(!Number.isInteger(number)||typeof levelModules[number]?.buildLevel!=='function')throw new Error(`Unbekanntes Level: ${number}`);
  engine.clearLevel();engine.setLevelNumber(number);
- if(number>0)engine.sign.draw(`LABOR ${number} / ${LEVEL_COUNT}`);
+ if(number>0){
+  engine.sign.draw(isModelStage(number)?`MODELLRAUM ${stageLabel(number)}`:`LABOR ${stageLabel(number)} / ${LAB_COUNT}`);
+  engine.roomStatus.draw(isModelStage(number)?stageInfo(number).title.toUpperCase():`LABOR ${stageLabel(number).padStart(2,'0')}`);
+ }
  const researchState={opened:false};
  levelModules[number].buildLevel(engine,researchState);
  if([0,1,2,5,6,7].includes(number))installResearchComputer(engine,{...(number===1?{x:-7.89,z:4.4,yaw:Math.PI/2}:number===5?{x:-7.89,z:-5.5,yaw:Math.PI/2}:number===6?{x:7.75,z:-7.50,yaw:-Math.PI/2}:number===7?{x:5.45,z:-7.85,yaw:0}:{x:number===0?-6.55:-4.90}),onOpened:()=>{researchState.opened=true;}});
- engine.sharedUV=[5,7].includes(number)?null:installRoomUV(engine,number===6?5:number);
+ engine.sharedUV=([5,7].includes(number)||isModelStage(number))?null:installRoomUV(engine,number===6?5:number);
  if(number===7)level7.installLevel7Lighting(engine);else installGlobalRoomLighting(engine,number);
 }

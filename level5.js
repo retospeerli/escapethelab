@@ -1,6 +1,6 @@
 // Labor 5 – Geometrische Optik. Alle Strahlen benutzen dieselbe 3D-Strahlverfolgung.
-import {THREE,TABLE,box,glassMaterial,createShadowSpotLight,createLabFlashlight} from './engine.js?v=5.76';
-import {installWallVideo} from './wall-video.js?v=5.76';
+import {THREE,TABLE,box,glassMaterial,createShadowSpotLight,createLabFlashlight} from './engine.js?v=5.77';
+import {installWallVideo} from './wall-video.js?v=5.77';
 export const INSTRUCTIONS='Bestimme die Brennweite der passenden Sammellinse und den Einfallswinkel am Sensor. Lies beide Messwerte ab und trage sie auf den Schildern ein. Leite die drei Farblaser mit Spiegeln um die Trennwände zu ihren Sensoren. Untersuche die Brechung von Luft zu Wasser mit dem oberen Laser und erzeuge mit dem unteren Laser eine Totalreflexion. Die drei zweistelligen Ergebnisse bilden den Türcode. Laser mit Rechtsklick schalten, Spiegel und Winkellaser mit Q/E verstellen.';
 const V=(x=0,y=0,z=0)=>new THREE.Vector3(x,y,z), Y=V(0,1,0), Z=V(0,0,1), X=V(1,0,0);
 const M=(color,extra={})=>new THREE.MeshStandardMaterial({color,roughness:.66,...extra});
@@ -581,7 +581,7 @@ function addPropTables(engine){
  prop('Optischer Block',4.45,-4.35,g=>g.add(box(.23,.23,.20,colors[1],0,.115,0)));
 }
 
-function terminal(engine,stations,water){const g=new THREE.Group();g.name='Türterminal';g.position.set(1.99,1.66,-8.16);g.add(box(.56,.75,.20,M(0x293a43)));const label=plate('PIN · 6 Ziffern',.47,.14);label.position.set(0,.23,.106);g.add(label);for(let i=0;i<12;i++){const x=(i%3-1)*.14,y=.06-Math.floor(i/3)*.125;g.add(box(.11,.09,.025,M(0x6d8087),x,y,.113));const p=plate(['1','2','3','4','5','6','7','8','9','C','0','OK'][i],.09,.07);p.position.set(x,y,.13);g.add(p);}engine.register(g,{interactive:true,hoverHint:'Sechsstelligen Türcode eingeben',onClick(){if(!water.solved){engine.setTask('lab','Erzeuge zuerst mit dem unteren Laser eine Totalreflexion an der Wasseroberfläche.');return;}engine.requestCode({title:'Türcode · Labor 5',numeric:true,length:6,source:g,check:value=>water.solved&&stations.every(s=>s.solved)&&value===stations.map(s=>s.code).join('')});}});}
+function terminal(engine,stations,water){const g=new THREE.Group();g.name='Türterminal';g.position.set(1.99,1.66,-8.16);g.add(box(.56,.75,.20,M(0x293a43)));const label=plate('PIN · 6 Ziffern',.47,.14);label.position.set(0,.23,.106);g.add(label);for(let i=0;i<12;i++){const x=(i%3-1)*.14,y=.06-Math.floor(i/3)*.125;g.add(box(.11,.09,.025,M(0x6d8087),x,y,.113));const p=plate(['1','2','3','4','5','6','7','8','9','C','0','OK'][i],.09,.07);p.position.set(x,y,.13);g.add(p);}engine.register(g,{interactive:true,hoverHint:'Sechsstelligen Türcode eingeben',onClick(){if(!water.solved){engine.setTask('lab','Erzeuge zuerst mit dem unteren Laser eine Totalreflexion an der Wasseroberfläche.');return;}engine.requestCode({title:'Türcode · Labor 4',numeric:true,length:6,source:g,check:value=>water.solved&&stations.every(s=>s.solved)&&value===stations.map(s=>s.code).join('')});}});}
 export function buildLevel(engine){
  engine.interactionReach=1.80;engine.setMainTableVisible(false);const world=createLaserWorld(engine),roomLight=installRoomLight(engine);engine.level5MirrorEnv=mirrorEnvironment();engine.level5MirrorEnv.mapping=THREE.EquirectangularReflectionMapping;addPropTables(engine);
  const lens=buildLensStation(engine,world),angle=buildAngleStation(engine,world),multi=buildMultiStation(engine,world),stations=[lens,angle,multi],water=buildWaterStation(engine,world);

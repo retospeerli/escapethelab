@@ -1,7 +1,7 @@
 // Optik-Labor – Level 4: Additive RGB-Farbmischung.
 // Eigenständiges ES-Modul; der bestehende Level-Loader und Türübergang bleiben erhalten.
-import {THREE, TABLE, box, createShadowSpotLight, paintGraffiti} from './engine.js?v=5.76';
-import {installWallVideo} from './wall-video.js?v=5.76';
+import {THREE, TABLE, box, createShadowSpotLight, paintGraffiti} from './engine.js?v=5.77';
+import {installWallVideo} from './wall-video.js?v=5.77';
 
 export const INSTRUCTIONS = 'Löse die fünf Stationen: Regenbogenfarben, Farbfilter, Reflexion und Absorption, RGB-Farbmischung und Komplementärfarben. Lies die fünf Ziffern ab und öffne das Türterminal.';
 export const MEDIA = Object.freeze({videoSrc:'./assets/video4.mp4',videoTitle:'ADDITIVE RGB-FARBMISCHUNG',wikiPage:'lichtmodelle/das-wellenmodell/farben-mischen'});
@@ -188,7 +188,7 @@ export function buildLevel(engine){
  experiments=installExperiments(engine,{digits,onSolved:mark,roomLight});engine.setUpdate(dt=>experiments.update(dt));
  const terminal=new THREE.Group();terminal.name='Tür-Keypad';terminal.position.set(1.99,1.66,-8.16);terminal.add(box(.65,.78,.18,M(0x263740)));face(terminal,.55,.12,'PIN · •••••',0,.29,.092,{bg:'#0b2523',fg:'#8be2b9'});
  for(let i=0;i<12;i++){const x=(i%3-1)*.165,y=.10-Math.floor(i/3)*.14;terminal.add(box(.13,.108,.036,M(0x697c83),x,y,.10));face(terminal,.11,.087,['1','2','3','4','5','6','7','8','9','C','0','OK'][i],x,y,.121);}
- engine.register(terminal,{interactive:true,hoverHint:'Tür-Keypad',onClick(){engine.requestCode({title:'Tür-Keypad · Labor 4',numeric:true,length:5,source:terminal,check:value=>done.every(Boolean)&&value===digits.join('')});}});
+ engine.register(terminal,{interactive:true,hoverHint:'Tür-Keypad',onClick(){engine.requestCode({title:'Tür-Keypad · Labor 5',numeric:true,length:5,source:terminal,check:value=>done.every(Boolean)&&value===digits.join('')});}});
  installResearchComputer(engine,roomLight);
  installWallVideo(engine,{videoSrc:MEDIA.videoSrc,videoTitle:MEDIA.videoTitle,compact:true,clickToPower:true,nativeFallback:true});
  roomLight.addWall();
