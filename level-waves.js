@@ -1,6 +1,6 @@
 // Modellraum 4A – stationäre Feldvektoren, spektrale Welle und matte RGB-Reflexion.
-import {THREE,V,M,L,TAU,clamp,mod,PALETTE,mesh,glow,line,dynamicLine,waveCurve,pulseArrows,luminousSphere,station,stand,source,startRoom,modelControls,roundControl,slider,dial,H} from './model-common.js?v=5.79';
-import {box} from './engine.js?v=5.79';
+import {THREE,V,M,L,TAU,clamp,mod,PALETTE,mesh,glow,line,dynamicLine,waveCurve,pulseArrows,luminousSphere,station,stand,source,startRoom,modelControls,roundControl,slider,dial,H} from './model-common.js?v=5.80';
+import {box} from './engine.js?v=5.80';
 export const INSTRUCTIONS='Erkunde elektromagnetische Wellen, Farbreflexion, Doppelspalt und Dispersion. Die blauen Info-Tasten erklären die Modelle.';
 const C=PALETTE;
 // Wellenlänge in nm; sichtbares Spektrum und sanfte Falschfarben ausserhalb davon.
@@ -246,19 +246,23 @@ function prismStation(engine){
  const ns=[1.60,1.612,1.624,1.638,1.653,1.666,1.68];
  const rays=ns.map(n=>prismRay(tri,origin,dir,n,screenX));
  const to3=p=>V(p.x,sy,p.y+shift);
- const entry=to3(rays[0][1]);glow(lightRoot,to3(origin),entry,0xffffff,.0035,1);
- const paths=[{a:to3(origin),b:entry}];const pulse=[pulseArrows(lightRoot,paths,0xffffff,{spacing:.64,speed:.78,length:.105})];
+ const entry=to3(rays[0][1]),wavelengths=[650,610,580,530,495,450,410],parts=[];
+ // Superposition before the prism; all waves propagate in the same narrow beam.
+ // The wave period shortens in glass by n, while temporal frequency is unchanged.
+ glow(lightRoot,to3(origin),entry,0xffffff,.0021,.44);
  rays.forEach((r,i)=>{
-  const p=r.map(to3);
-  glow(lightRoot,p[1],p[2],spectrum[i],.0024,.75);
-  glow(lightRoot,p[2],p[3],spectrum[i],.0028,1);
-  pulse.push(pulseArrows(lightRoot,[{a:p[1],b:p[2]},{a:p[2],b:p[3]}],spectrum[i],{spacing:1.1,speed:.58,length:.095,r:.006}));
+  const p=r.map(to3);let opticalLength=0;
+  for(let j=0;j<3;j++){
+   const a=p[j],d=p[j+1].clone().sub(a),len=d.length(),index=j===1?ns[i]:1;
+   parts.push({a,d,len,opticalLength,index,wl:wavelengths[i]*.00025,curve:waveCurve(lightRoot,Math.max(48,Math.ceil(len/.008)),spectrum[i],.0018),phase:i*.37});
+   opticalLength+=len*index;
+  }
   luminousSphere(lightRoot,.012,spectrum[i],p[3].x-.041,p[3].y,p[3].z);
  });
  const zMean=rays.reduce((s,r)=>s+r[3].y+shift,0)/rays.length;
  g.add(box(.035,.86,1.04,M(0xe8f0f0),screenX+.022,sy,zMean));stand(g,screenX,zMean,.38);
- let on=true,t=0;modelControls(engine,g,'Dispersion am Glasprisma','Weisses Licht wird beim Eintritt und Austritt an den Glasflächen gebrochen. Die Brechzahl des Glases hängt von der Wellenlänge ab: Violettes Licht wird stärker abgelenkt als rotes. So entsteht das Spektrum. Die Dispersion ist in diesem Modell vergrössert, damit die Strahlen gut erkennbar sind.',{active:()=>on,toggle(){on=!on;lightRoot.visible=on;}});
- return dt=>{if(on){t+=dt;pulse.forEach(f=>f(t));}};
+ let on=true,t=0;modelControls(engine,g,'Dispersion am Glasprisma','Weisses Licht wird beim Eintritt und Austritt an den Glasflächen gebrochen. Die Brechzahl des Glases hängt von der Wellenlänge ab: Violettes Licht wird stärker abgelenkt als rotes. So entsteht das Spektrum. Die feinen Wellen zeigen unterschiedliche Wellenlängen: Rot ist langwellig, Violett kurzwellig. Im Glas verkürzt sich jede Wellenlänge um den Faktor der Brechzahl; die Frequenz bleibt gleich. Die Wellenlängen und die Dispersion sind zur Anschauung stark vergrössert.',{active:()=>on,toggle(){on=!on;lightRoot.visible=on;}});
+ return dt=>{if(!on)return;t+=dt;for(const p of parts)p.curve.update(f=>p.a.clone().addScaledVector(p.d,f).add(V(0,.014*Math.sin(TAU*((p.opticalLength+p.len*f*p.index-t*.90)/p.wl)+p.phase),0)));};
 }
 
 export function buildLevel(engine){startRoom(engine,[emStation(engine),colorStation(engine),interferenceStation(engine),prismStation(engine)]);}

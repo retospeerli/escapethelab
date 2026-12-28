@@ -1,5 +1,5 @@
 // Freiwillige Belohnung nach Labor 7. Ego-Perspektive im 3D-Raum, Photonen auf einer Ebene.
-import {THREE} from './engine.js?v=5.79';
+import {THREE} from './engine.js?v=5.80';
 export const PHOTON_GAME=Object.freeze({seconds:30,y:1.24,spawnZ:-9.8,catchZ:4.3,maxX:4.85,catchHalfWidth:.94,eyeHeight:1.70,eyeBehind:1.35});
 const C=PHOTON_GAME,colors=[0xff5f9c,0x4adfff,0x81ffab,0xffce63,0xbb98ff];
 const limit=(v,min,max)=>Math.max(min,Math.min(max,v));
@@ -102,7 +102,7 @@ export function launchReward(host,{onBack=()=>{}}={}){
    box(.05,.045,2.28,white,sign*6.08,4.16,z+1.37);
    box(.05,.055,.40,amber,sign*6.08,2.13,z+.44);
   }
-  box(1.03,6.55,.25,panel,sign*5.79,3.23,-10.58);
+  box(1.03,6.55,.25,panel,sign*5.80,3.23,-10.58);
   box(.26,5.51,.20,trim,sign*5.30,2.70,-10.36);
   box(.065,4.96,.07,cyan,sign*5.15,2.66,-10.20);
   box(.12,.035,18.8,cyan,sign*5.28,.022,-1.1);

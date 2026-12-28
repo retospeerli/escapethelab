@@ -1,12 +1,15 @@
 // Modellraum 6A – feine Lichtquanten, Energie und äusserer Photoeffekt.
-import {THREE,V,M,L,TAU,mod,clamp,mesh,glow,dynamicLine,waveCurve,station,source,stand,startRoom,modelControls,roundControl,slider,panel,dial,H} from './model-common.js?v=5.79';
-import {box} from './engine.js?v=5.79';
+import {THREE,V,M,L,TAU,mod,clamp,mesh,glow,dynamicLine,waveCurve,station,source,stand,startRoom,modelControls,roundControl,slider,panel,dial,H} from './model-common.js?v=5.80';
+import {box} from './engine.js?v=5.80';
 export const INSTRUCTIONS='Beobachte die Lichtquanten und den Stromkreis der Solarzelle. Erhitze am Ofen das Eisen bis zur Weissglut, klappe Plancks Gedankenfilter vor den Strahl und betrachte die Lichtquanten. Dann kannst du den Raum verlassen.';
+// Enlarged wavelength differences for the symbolic packets. Real energies
+// and the threshold below still use the actual wavelength in nanometres.
+export const photonCycles=nm=>clamp(1.45*Math.pow(650/nm,3),.30,9.0);
 export const LIGHTS=Object.freeze([
- {name:'Rot',symbol:'R',nm:650,color:0xff3f35,cycles:2.6},
- {name:'Grün',symbol:'G',nm:530,color:0x39ef6a,cycles:650/530*2.6},
- {name:'Blau',symbol:'B',nm:450,color:0x4687ff,cycles:650/450*2.6},
- {name:'UV (Falschfarbe)',symbol:'UV',nm:365,color:0xab64ff,cycles:650/365*2.6}
+ {name:'Rot',symbol:'R',nm:650,color:0xff3f35,cycles:photonCycles(650)},
+ {name:'Grün',symbol:'G',nm:530,color:0x39ef6a,cycles:photonCycles(530)},
+ {name:'Blau',symbol:'B',nm:450,color:0x4687ff,cycles:photonCycles(450)},
+ {name:'UV (Falschfarbe)',symbol:'UV',nm:365,color:0xab64ff,cycles:photonCycles(365)}
 ]);
 const HC=1239.841984,WORK=2.55;
 export const photonEnergy=nm=>HC/nm;
@@ -29,14 +32,14 @@ function photon(root,light,r=.092){
  void main(){float rim=pow(1.0-abs(dot(normalize(n),normalize(view))),2.8);float ripple=sin(17.0*p.x+7.0*p.y+3.0*sin(10.0*p.z+time*4.0)+time*5.0)*sin(14.0*p.z-9.0*p.y-time*3.4);float caustic=pow(max(0.0,ripple),5.0);float spec=pow(max(0.0,dot(normalize(n),normalize(vec3(-0.45,0.8,0.7)))),26.0);vec3 rgb=mix(tint,vec3(0.91,0.98,1.0),clamp(caustic*.29+spec*.32,0.0,1.0));gl_FragColor=vec4(rgb,0.13+rim*.62+caustic*.13+spec*.16);}`});
  const shell=mesh(group,baseGeometry.clone(),shellMat);shell.scale.setScalar(r);shell.raycast=()=>{};shell.renderOrder=3;
  const halo=new THREE.Sprite(new THREE.SpriteMaterial({map:haloMap(),color:light.color,opacity:.65,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,toneMapped:false}));halo.scale.setScalar(r*3.1);halo.raycast=()=>{};group.add(halo);
- const core=waveCurve(group,64,light.color,.0018),inner=waveCurve(group,64,light.color,.0036),white=waveCurve(group,64,light.color,.0006);
+ const core=waveCurve(group,120,light.color,.00135),inner=waveCurve(group,120,light.color,.00245),white=waveCurve(group,120,light.color,.00045);
  inner.obj.material.transparent=true;inner.obj.material.opacity=.22;inner.obj.material.depthWrite=false;inner.obj.material.blending=THREE.AdditiveBlending;
  // The visible frequency changes with the wavelength, not the speed of the packet.
  function update(t){
   shellMat.uniforms.time.value=t;
-  const phase=t*TAU*3.2*650/light.nm;
-  const fn=f=>{const x=(f-.5)*1.70*r,env=Math.pow(Math.max(0,Math.sin(Math.PI*f)),.46),angle=TAU*light.cycles*f-phase,amp=r*.47*env*(.90+.10*Math.sin(phase*.7+f*12));return V(x,amp*Math.sin(angle),amp*.22*Math.cos(angle));};
-  core.update(fn);inner.update(fn);white.update(fn);halo.material.opacity=.52+.12*Math.sin(phase*.33);
+  const phase=t*TAU*2.3*light.cycles/1.45;
+  const fn=f=>{const x=(f-.5)*1.70*r,env=Math.pow(Math.max(0,Math.sin(Math.PI*f)),.46),angle=TAU*light.cycles*f-phase,amp=r*.19*env*(.93+.07*Math.sin(phase*.7+f*12));return V(x,amp*Math.sin(angle),amp*.12*Math.cos(angle));};
+  core.update(fn);inner.update(fn);white.update(fn);halo.material.opacity=.35+.08*Math.sin(phase*.33);
  }
  function setLight(next){light=next;c.setHex(light.color);halo.material.color.setHex(light.color);core.obj.material.color.setHex(light.color);inner.obj.material.color.setHex(light.color);white.obj.material.color.copy(c).lerp(new THREE.Color(0xffffff),.23);}
  setLight(light);return {group,update,setLight};
@@ -66,7 +69,7 @@ function photonGallery(engine,g){
   const packets=Array.from({length:4},()=>photon(r,light,.062));
   updates.push(t=>packets.forEach((p,j)=>{const f=mod(t*.48+j*1.74/packets.length,1.74)/1.74;p.group.position.copy(a).lerp(b,f);p.update(t+j*.17);}));
  }
- let run=true,t=0;modelControls(engine,g,'Lichtquanten',()=>LIGHTS.map(l=>l.name+' · '+l.nm+' nm · '+ev(photonEnergy(l.nm))).join('\n')+'\nDie leuchtenden Kugeln sind Symbolbilder für Lichtquanten. Je kürzer die Wellenlänge, desto grösser die Energie E = h · c / λ. Sie bewegen sich im Vakuum gleich schnell. UV ist unsichtbar und wird hier violett dargestellt.',{x:-3.75,z:1.48,active:()=>run,toggle(){run=!run;r.visible=run;}});
+ let run=true,t=0;modelControls(engine,g,'Lichtquanten',()=>LIGHTS.map(l=>l.name+' · '+l.nm+' nm · '+ev(photonEnergy(l.nm))).join('\n')+'\nDie leuchtenden Kugeln sind Symbolbilder für Lichtquanten. Je kürzer die Wellenlänge, desto grösser die Energie E = h · c / λ. Sie bewegen sich im Vakuum gleich schnell. Die Wellenlängenunterschiede innerhalb der winzigen Kugeln sind zur besseren Unterscheidung überzeichnet. UV ist unsichtbar und wird hier violett dargestellt.',{x:-3.75,z:1.48,active:()=>run,toggle(){run=!run;r.visible=run;}});
  return dt=>{if(run){t+=dt;updates.forEach(f=>f(t));}};
 }
 function cable(root,points,color,r=.021){
@@ -77,12 +80,16 @@ function terminal(root,p,color){
  mesh(root,new THREE.CylinderGeometry(.058,.064,.036,24),M(color,{roughness:.45}),p.x,p.y-.016,p.z);
  mesh(root,new THREE.CylinderGeometry(.033,.033,.04,22),M(0xc2a767,{metalness:.84,roughness:.4}),p.x,p.y+.016,p.z);
 }
-function solarResponse(nm){return nm===365?.37:nm===450?.75:nm===530?.88:.92;}
+// Idealisiertes Photoeffekt-Schwellenmodell mit Austrittsarbeit 2.55 eV.
+export function solarResponse(nm){return Math.pow(clamp(electronEnergy(nm)/electronEnergy(365),0,1),1.5);}
 export function loadedSolarVoltage(signal,closed){return closed?6*clamp(signal,0,1)/(clamp(signal,0,1)+.20):0;}
-function solarCircuit(engine,g){
+function solarCircuit(engine,g,plateY){
  const red=0xcc292e,blue=0x185ec9,base=M(0x343b40,{roughness:.68}),metal=M(0x929b9d,{metalness:.73,roughness:.46});
- const y=H+.115,positive=V(2.03,H+.18,.43),negative=V(2.03,H+.18,-.61);
+ const y=H+.115,positive=V(1.82,H+.18,.43),negative=V(1.82,H+.18,-.61);
  terminal(g,positive,red);terminal(g,negative,blue);
+ // The terminal bases actually overlap the edge of the panel. Both cable
+ // end points are inside the metal terminal, not detached in the air.
+ for(const p of [positive,negative])g.add(box(.18,.016,.14,M(0xb4babc,{metalness:.8,roughness:.35}),p.x-.045,plateY+.014,p.z));
  const switchRoot=new THREE.Group();switchRoot.position.set(2.68,H+.015,.84);g.add(switchRoot);
  switchRoot.add(box(.47,.105,.32,base,0,.052,0));
  const sIn=V(2.47,y,.84),sOut=V(2.89,y,.84);terminal(g,sIn,red);terminal(g,sOut,red);
@@ -102,8 +109,11 @@ function solarCircuit(engine,g){
  const body=mesh(g,new THREE.LatheGeometry(glassProfile,48),new THREE.MeshPhysicalMaterial({color:0xfff6db,roughness:.13,metalness:0,transparent:true,opacity:.22,depthWrite:false,side:THREE.DoubleSide,clearcoat:1}),lx,H+.38,lz);body.raycast=()=>{};
  const filamentMat=M(0x695545,{emissive:0xffbb64,emissiveIntensity:0,roughness:.46});
  const fp=[];for(let i=0;i<126;i++){const f=i/125,a=f*TAU*10;fp.push(V(lx-.112+f*.224,H+.657+.017*Math.sin(a),lz+.017*Math.cos(a)));}
- const filament=mesh(g,new THREE.TubeGeometry(new THREE.CatmullRomCurve3(fp),125,.006,8,false),filamentMat);
- for(const s of [-1,1])glow(g,V(lx+s*.11,H+.42,lz),V(lx+s*.11,H+.657,lz),0x888e91,.009);
+ const filamentCurve=new THREE.CatmullRomCurve3(fp);
+ const filament=mesh(g,new THREE.TubeGeometry(filamentCurve,125,.006,8,false),filamentMat);
+ const leadIn=new THREE.CatmullRomCurve3([B,V(lx-.12,H+.23,lz-.13),V(lx-.112,H+.43,lz),fp[0].clone()]);
+ const leadOut=new THREE.CatmullRomCurve3([fp[fp.length-1].clone(),V(lx+.112,H+.43,lz),V(lx+.10,H+.23,lz+.13),A]);
+ for(const c of [leadIn,leadOut])mesh(g,new THREE.TubeGeometry(c,32,.009,8,false),metal);
  const halo=new THREE.Sprite(new THREE.SpriteMaterial({map:haloMap(),color:0xffc46d,opacity:0,depthWrite:false,transparent:true,blending:THREE.AdditiveBlending,toneMapped:false}));halo.position.set(lx,H+.67,lz);halo.scale.setScalar(.80);g.add(halo);halo.raycast=()=>{};
  const lampLight=new THREE.PointLight(0xffc480,0,.83,2);lampLight.position.set(lx,H+.66,lz);g.add(lampLight);
  // Parallel voltmeter across the lamp: positive after switch; return directly to negative.
@@ -131,14 +141,17 @@ function solarCircuit(engine,g){
   body.material.opacity=.20+heat*.10;draw(volts);return {volts,closed};
  }
  // Electron direction (negative terminal -> through lamp -> switch -> positive).
- const acrossLamp=new THREE.CatmullRomCurve3([B,V(lx-.14,H+.32,lz-.12),V(lx-.10,H+.66,lz),V(lx+.10,H+.66,lz),V(lx+.17,H+.29,lz+.12),A]);
  const acrossSwitch=new THREE.LineCurve3(sOut,sIn);
- const throughCell=new THREE.CatmullRomCurve3([positive,V(1.83,H+.24,.42),V(1.79,H+.24,-.40),negative]);
- const segments=[{c:blueMain,rev:true},{c:acrossLamp},{c:redMain,rev:true},{c:acrossSwitch},{c:intro,rev:true},{c:throughCell}];
+ // Internal movement is deliberately drawn on the ACTIVE surface of the panel;
+ // it is not a metallic short between the two terminals.
+ const top=plateY+.012+.031;
+ const panelPoints=[positive,V(1.73,top,.43),V(-2.15,top,.43),V(-2.15,top,-.61),V(1.73,top,-.61),negative];
+ const panelPath=new THREE.CurvePath();for(let i=1;i<panelPoints.length;i++)panelPath.add(new THREE.LineCurve3(panelPoints[i-1],panelPoints[i]));
+ const segments=[{c:blueMain,rev:true},{c:leadIn},{c:filamentCurve},{c:leadOut},{c:redMain,rev:true},{c:acrossSwitch},{c:intro,rev:true},{c:panelPath}];
  const lengths=segments.map(s=>s.c.getLength()),total=lengths.reduce((a,b)=>a+b,0);
- function carrierPath(f){let d=mod(f,1)*total;for(let i=0;i<segments.length;i++){if(d<lengths[i]||i===segments.length-1){const {c,rev}=segments[i],u=clamp(d/lengths[i],0,1),P=c.getPointAt(rev?1-u:u);P.y+=.036;return P;}d-=lengths[i];}return positive.clone();}
+ function carrierPath(f){let d=mod(f,1)*total;for(let i=0;i<segments.length;i++){if(d<lengths[i]||i===segments.length-1){const {c,rev}=segments[i],u=clamp(d/lengths[i],0,1);return c.getPointAt(rev?1-u:u);}d-=lengths[i];}return positive.clone();}
+ return {update,carrierPath,get closed(){return closed;},negative,positive};
 
- return {update,carrierPath,get closed(){return closed;},negative};
 }
 function photoeffect(engine){
  const g=station(engine,{x:0,z:3.95,yaw:Math.PI,w:11.7,d:3.95,title:'Solarzelle und elektrischer Strom'}),r=new THREE.Group();g.add(r);
@@ -157,20 +170,26 @@ function photoeffect(engine){
   const o=mesh(electronRoot,new THREE.SphereGeometry(radius,18,12),em);o.raycast=()=>{};
   const halo=new THREE.Sprite(new THREE.SpriteMaterial({map:haloT,color:0x279aff,transparent:true,opacity:.64,depthWrite:false,blending:THREE.AdditiveBlending}));halo.scale.setScalar(radius*4);electronRoot.add(halo);o.visible=halo.visible=false;return {o,halo,age:100,start:V(),dir:V()};
  }
- const electrons=Array.from({length:18},()=>electron(.037)),carriers=Array.from({length:18},()=>electron(.031)),circuit=solarCircuit(engine,g);
- let mode=2,intensity=.46,on=true,t=0,carry=.3,seq=0,ei=0,signal=0,generationFlux=0,travel=0,responseCarry=0;
+ const electrons=Array.from({length:18},()=>electron(.037)),carriers=Array.from({length:18},()=>electron(.031)),circuit=solarCircuit(engine,g,plateY);
+ let mode=2,intensity=.46,on=true,t=0,carry=.3,seq=0,ei=0,signal=0,travel=0,responseCarry=0,arrived=0;
  const keys=[];
  LIGHTS.forEach((light,i)=>{keys.push(roundControl(engine,g,-1.23+i*.19,1.44,{symbol:light.symbol,color:light.color,active:()=>mode===i,hint:light.name+' · '+light.nm+' nm',r:.065,action(){mode=i;reset();keys.forEach(k=>k.refresh());}}));});
  label(g,'Lichtfarbe',-.945,1.17,.83,.14);
  dial(engine,g,-.05,1.44,{value:intensity,step:.055,hint:'Lichtintensität · Photonen pro Sekunde',change:v=>intensity=v});
  label(g,'Lichtintensität (Helligkeit)',.00,1.04,1.44,.14);
- modelControls(engine,g,'Solarzelle',()=>{const l=LIGHTS[mode];return l.name+' · '+l.nm+' nm · Photonenergie '+ev(photonEnergy(l.nm))+'\nIn der Solarzelle geben absorbierte Photonen im Halbleiter Energie an Elektronen ab. So entstehen bewegliche Ladungsträger. Bei geschlossenem Kippschalter fliesst Strom durch die Glühlampe. Das Voltmeter ist parallel zur Lampe angeschlossen.\nVerändere Lichtfarbe und Lichtintensität (Q/E). Bei gleicher Lichtfarbe erhöhen mehr Photonen den Strom und in diesem Modell die Spannung unter Last. Die Glühlampe ist nur Verbraucher; ihr Licht wirkt nicht auf die Solarzelle zurück. Die Spannungsberechnung ist ein vereinfachtes Modell einer Solarzelle mit Last.';},{x:.77,z:1.44,active:()=>on,toggle(){on=!on;reset();}});
- function reset(){carry=.3;seq=0;responseCarry=0;generationFlux=0;for(const s of packets)for(const p of s.pool){p.age=100;p.group.visible=false;}for(const e of electrons){e.age=100;e.o.visible=e.halo.visible=false;}lens.material.color.setHex(on?LIGHTS[mode].color:0x34393b);r.visible=on;}
+ modelControls(engine,g,'Solarzelle',()=>{const l=LIGHTS[mode];return l.name+' · '+l.nm+' nm · Photonenergie '+ev(photonEnergy(l.nm))+'\nDieses Modell zeigt den Photoeffekt mit einer Energieschwelle von 2,55 eV. Rote und grüne Photonen haben einzeln zu wenig Energie – auch bei maximaler Helligkeit. Blau löst wenige Elektronen aus, UV deutlich mehr. Bei geschlossenem Kippschalter fliessen die Ladungsträger über die angeschlossenen Kabel durch die Glühlampe. Das Voltmeter ist parallel zur Lampe angeschlossen.\nVerändere Lichtfarbe und Lichtintensität (Q/E). Oberhalb der Schwelle erhöht eine grössere Photonenzahl die Leistung. Die Glühlampe wirkt nicht auf die Zelle zurück. Achtung: Eine gewöhnliche Silizium-Solarzelle reagiert auch auf Rot und Grün. Hier stellen wir bewusst ein Material mit höherer Energieschwelle dar.';},{x:.77,z:1.44,active:()=>on,toggle(){on=!on;reset();}});
+ function reset(){carry=.3;seq=0;responseCarry=Math.max(0,1-solarResponse(LIGHTS[mode].nm));arrived=0;signal=0;for(const s of packets)for(const p of s.pool){p.age=100;p.group.visible=false;}for(const e of [...electrons,...carriers]){e.age=100;e.o.visible=e.halo.visible=false;}circuit.update(1,0);lens.material.color.setHex(on?LIGHTS[mode].color:0x34393b);r.visible=on;}
  function path(lane){const a=src.clone().add(V(0,0,lane*.10)),b=target.clone().add(V(lane*.35,0,lane*.20));return {a,b};}
  function liberate(pos,lane){
-  responseCarry+=solarResponse(LIGHTS[mode].nm);
-  if(responseCarry<1)return;responseCarry-=1;generationFlux+=1/(5.4*1.4);
-  const e=electrons[ei++%electrons.length];e.age=0;e.start.copy(pos).add(V(0,.045,0));e.dir.copy(V(1.8,0,-.25).sub(e.start)).normalize();
+  const response=solarResponse(LIGHTS[mode].nm);if(response===0)return;
+  responseCarry+=response;
+  if(responseCarry<1-1e-8)return;responseCarry=Math.max(0,responseCarry-1);arrived=t;
+  const e=electrons[ei++%electrons.length];e.age=0;
+  const top=plateY+.012+.037;
+  // Begin exactly at the struck panel cell, then follow its surface towards
+  // the negative terminal. No airborne or downward-moving free electrons.
+  const A=V(pos.x,top,pos.z),B=V(1.71,top,pos.z),C=V(1.71,top,circuit.negative.z),D=circuit.negative.clone();
+  const path=new THREE.CurvePath();for(const [a,b] of [[A,B],[B,C],[C,D]])if(a.distanceTo(b)>.001)path.add(new THREE.LineCurve3(a,b));e.path=path;e.duration=path.getLength()/2.5;
  }
  function update(dt){
   t+=dt;const rate=on?intensity*5.4:0,duration=2.10,set=packets[mode];
@@ -178,9 +197,11 @@ function photoeffect(engine){
    carry+=dt*rate;while(carry>=1){carry--;const p=set.pool.find(p=>p.age>=duration);if(p){p.age=0;p.lane=seq++%5-2;birth(engine,g,LIGHTS[mode]);}}
    for(const p of set.pool){if(p.age>=duration){p.group.visible=false;continue;}const {a,b}=path(p.lane);p.age+=dt;if(p.age>=duration){liberate(b,p.lane);p.group.visible=false;continue;}p.group.visible=true;p.group.position.copy(a).lerp(b,p.age/duration);p.group.quaternion.setFromUnitVectors(V(1,0,0),b.clone().sub(a).normalize());p.update(t+p.lane*.1);}
   }
-  generationFlux*=Math.exp(-dt/1.4);const expected=on?clamp(generationFlux,0,1):0;signal+=(expected-signal)*Math.min(1,dt*3.8);
+  const response=solarResponse(LIGHTS[mode].nm);
+  const expected=on&&arrived>0?intensity*response:0;
+  if(response===0||!on)signal=0;else signal+=(expected-signal)*Math.min(1,dt*3.8);
   const state=circuit.update(dt,signal);travel+=dt*(.12+signal*.42);
-  for(const e of electrons){e.age+=dt;const pos=e.start.clone().addScaledVector(e.dir,.85*e.age),active=on&&e.age<1.1;e.o.visible=e.halo.visible=active;if(active){e.o.position.copy(pos);e.halo.position.copy(pos);e.o.rotation.y=t*1.2;}}
+  for(const e of electrons){e.age+=dt;const active=on&&response>0&&e.path&&e.age<e.duration;e.o.visible=e.halo.visible=!!active;if(active){const pos=e.path.getPointAt(clamp(e.age/e.duration,0,1));e.o.position.copy(pos);e.halo.position.copy(pos);e.o.rotation.y=t*1.2;}}
   const count=state.closed?Math.round(signal*carriers.length):0;
   carriers.forEach((e,i)=>{const visible=i<count;e.o.visible=e.halo.visible=visible;if(visible){const p=circuit.carrierPath(travel+i/Math.max(1,count));e.o.position.copy(p);e.halo.position.copy(p);}});
  }
@@ -195,9 +216,9 @@ export function ironHeatColor(deg){
 }
 const spectralStops=[[400,0x9e63f8],[440,0x5878ff],[490,0x30b7ff],[520,0x50ed67],[570,0xf6ef44],[600,0xffa82e],[650,0xff4534],[780,0x9d2119]];
 function thermalPhoton(nm){
- if(nm>=780)return {nm,color:0xab2c1e,cycles:clamp(650/nm*2.6,.13,5.0),name:'IR (Falschfarbe)'};
+ if(nm>=780)return {nm,color:0xab2c1e,cycles:photonCycles(nm),name:'IR (Falschfarbe)'};
  let i=0;while(i<spectralStops.length-2&&nm>spectralStops[i+1][0])i++;
- return {nm,color:new THREE.Color(spectralStops[i][1]).lerp(new THREE.Color(spectralStops[i+1][1]),clamp((nm-spectralStops[i][0])/(spectralStops[i+1][0]-spectralStops[i][0]),0,1)).getHex(),cycles:650/nm*2.6};
+ return {nm,color:new THREE.Color(spectralStops[i][1]).lerp(new THREE.Color(spectralStops[i+1][1]),clamp((nm-spectralStops[i][0])/(spectralStops[i+1][0]-spectralStops[i][0]),0,1)).getHex(),cycles:photonCycles(nm)};
 }
 // Planck photon number distribution dN/dlambda ~ lambda^-4 / (exp(hc/lambda kT)-1).
 export function planckPhotonWavelength(deg,u,visible=false){
@@ -208,15 +229,21 @@ export function planckPhotonWavelength(deg,u,visible=false){
 function furnaceSound(engine,g){
  let next=0,buffer=null,context=null;
  return (dt,deg,on)=>{
-  next-=dt;if(next>0||!on||deg<250)return;
-  const pos=g.localToWorld(V(.01,1.10,-.12));const distance=pos.distanceTo(engine.camera.position);if(distance>5)return;
-  next=.17;const f=clamp((deg-250)/1250,0,1),vol=(1-distance/5)*(.017+.018*f);
+  next-=dt;if(next>0||!on)return;
+  const pos=g.localToWorld(V(.01,1.10,-.12)),distance=pos.distanceTo(engine.camera.position);if(distance>6)return;
   const c=engine.audio.ctx;if(!c||c.state!=='running')return;
-  // Short overlapping envelopes: stops automatically when the model is paused,
-  // the player opens a dialog or leaves. No background music.
-  if(context!==c){context=c;buffer=c.createBuffer(1,Math.round(c.sampleRate*.5),c.sampleRate);const data=buffer.getChannelData(0);let previous=0;for(let i=0;i<data.length;i++){previous=.38*previous+.62*(Math.random()*2-1);data[i]=previous;}}
-  const now=c.currentTime,src=c.createBufferSource(),filter=c.createBiquadFilter(),gain=c.createGain();src.buffer=buffer;filter.type='bandpass';filter.frequency.value=160+f*1900;filter.Q.value=.56+f*.48;gain.gain.setValueAtTime(0,now);gain.gain.linearRampToValueAtTime(vol,now+.045);gain.gain.linearRampToValueAtTime(vol*.7,now+.15);gain.gain.linearRampToValueAtTime(0,now+.24);src.connect(filter);filter.connect(gain);gain.connect(c.destination);src.start(now,Math.random()*.19,.25);src.onended=()=>{src.disconnect();filter.disconnect();gain.disconnect();};
-  engine.audio.tone(55+f*390,56+f*400,.21,vol*.18,'sine');
+  next=.19;const f=clamp((deg-20)/1480,0,1),vol=(1-distance/6)**.75*(.088+.048*f);
+  // Audible, close-miked fauching burner: two bands of raw air/turbulence
+  // noise and a quiet low rumble. Overlapping envelopes form continuous sound.
+  if(context!==c){context=c;buffer=c.createBuffer(1,Math.ceil(c.sampleRate*1.3),c.sampleRate);const data=buffer.getChannelData(0);let prev=0;for(let i=0;i<data.length;i++){const n=Math.random()*2-1;prev=.78*prev+.22*n;data[i]=.64*n+.36*prev;}}
+  const now=c.currentTime,src=c.createBufferSource(),breath=c.createBiquadFilter(),roar=c.createBiquadFilter(),g1=c.createGain(),g2=c.createGain(),gain=c.createGain();
+  src.buffer=buffer;breath.type='bandpass';breath.frequency.value=550+f*2300;breath.Q.value=.63;
+  roar.type='lowpass';roar.frequency.value=230+f*410;roar.Q.value=.70;
+  g1.gain.value=.90+f*.25;g2.gain.value=.95-f*.36;
+  const peak=vol*(.85+Math.random()*.30);gain.gain.setValueAtTime(0,now);gain.gain.linearRampToValueAtTime(peak,now+.09);gain.gain.linearRampToValueAtTime(peak*.78,now+.22);gain.gain.linearRampToValueAtTime(0,now+.39);
+  src.connect(breath);src.connect(roar);breath.connect(g1);roar.connect(g2);g1.connect(gain);g2.connect(gain);gain.connect(c.destination);
+  src.start(now,Math.random()*.8,.40);src.onended=()=>{for(const n of [src,breath,roar,g1,g2,gain])n.disconnect();};
+  engine.audio.tone(52+f*240,54+f*250,.32,vol*.085,'sine');
  };
 }
 function furnace(engine,g,onSolved){
@@ -284,7 +311,7 @@ function furnace(engine,g,onSolved){
   insideLight.color.copy(c);insideLight.intensity=lum*4.2;
   beam.visible=lum>.0006;for(let i=0;i<beamMats.length;i++){beamMats[i].color.copy(c);beamMats[i].opacity=lum*(.046+i*.006);}
   hinge.rotation.x+=((filterOn?0:Math.PI/2)-hinge.rotation.x)*Math.min(1,dt*7);
-  sound(dt,degree,active||degree>250);
+  sound(dt,degree,(active&&targetDeg>20)||degree>250);
   const filterVisible=filterOn&&hinge.rotation.x<.09;
   const cam=g.worldToLocal(engine.camera.position.clone()),forward=engine.camera.getWorldDirection(V()),dir=forward.applyQuaternion(g.getWorldQuaternion(new THREE.Quaternion()).invert()).normalize();
   // View-dependent x-ray model: particles are seen only if the observer's

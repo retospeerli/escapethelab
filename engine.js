@@ -578,7 +578,7 @@ export class LabEngine {
   }
 
   mainTableBounds() {const {x,z}=this.mainTableHalf;return new THREE.Box3(v(-x,0,-z),v(x,TABLE.y,z));}
-  tableSurfaces() {return [...(this.mainTable.visible?[this.mainTableBounds()]:[]),...this.furniture.filter(b=>Math.abs(b.max.y-TABLE.y)<.01)];}
+  tableSurfaces() {return [...(this.mainTable.visible?[this.mainTableBounds()]:[]),...this.furniture.filter(b=>Math.abs(b.max.y-(this.modelTableHeight??TABLE.y))<.01)];}
   addFurniture(object, bounds) {
     this.add(object,{solid:false});this.furniture.push(bounds.clone());
     this.furnitureParts.push(...this.meshBounds(object));return object;
@@ -957,14 +957,15 @@ export class LabEngine {
   aimedSurface(o) {
     const ray=this.ray.ray;
     if(ray.direction.y>=-.045)return null;
-    for(const y of [TABLE.y,0]){
-      if(y===0&&o.surface==='table'||y===TABLE.y&&o.surface==='floor')continue;
+    const tableY=this.modelTableHeight??TABLE.y;
+    for(const y of [tableY,0]){
+      if(y===0&&o.surface==='table'||y===tableY&&o.surface==='floor')continue;
       const t=(y-ray.origin.y)/ray.direction.y;
       if(t<.45||t>this.interactionReach)continue;
       const p=ray.at(t,v());
       if(Math.abs(p.x)>this.roomHalf-.2||Math.abs(p.z)>this.roomHalf-.2)continue;
       const table=this.tableSurfaces().some(b=>p.x>=b.min.x&&p.x<=b.max.x&&p.z>=b.min.z&&p.z<=b.max.z);
-      if((y===TABLE.y&&table)||(y===0&&!table))return p;
+      if((y===tableY&&table)||(y===0&&!table))return p;
     }
     return null;
   }
@@ -1024,11 +1025,12 @@ export class LabEngine {
   placement(obj,o,x,z,preferTable=false) {
     const b=this.bounds(obj),size=b.getSize(v()),rx=size.x/2,rz=size.z/2;
     x=clamp(x,-this.roomHalf+.15+rx,this.roomHalf-.15-rx);z=clamp(z,-this.roomHalf+.15+rz,this.roomHalf-.15-rz);
+    const tableY=this.modelTableHeight??TABLE.y;
     const surfaces=this.tableSurfaces();
     const extra=surfaces.find(b=>x>=b.min.x&&x<=b.max.x&&z>=b.min.z&&z<=b.max.z);
     const table=o.surface==='table'||(o.surface!=='floor'&&(preferTable||!!extra));
-    if(table){const limits=extra||surfaces.reduce((a,b)=>a.distanceToPoint(v(x,TABLE.y,z))<=b.distanceToPoint(v(x,TABLE.y,z))?a:b);const mx=Math.min(rx,(limits.max.x-limits.min.x)/2),mz=Math.min(rz,(limits.max.z-limits.min.z)/2);x=clamp(x,limits.min.x+mx,limits.max.x-mx);z=clamp(z,limits.min.z+mz,limits.max.z-mz);}
-    return {x,z,y:table?TABLE.y:0};
+    if(table){const limits=extra||surfaces.reduce((a,b)=>a.distanceToPoint(v(x,tableY,z))<=b.distanceToPoint(v(x,tableY,z))?a:b);const mx=Math.min(rx,(limits.max.x-limits.min.x)/2),mz=Math.min(rz,(limits.max.z-limits.min.z)/2);x=clamp(x,limits.min.x+mx,limits.max.x-mx);z=clamp(z,limits.min.z+mz,limits.max.z-mz);}
+    return {x,z,y:table?tableY:0};
   }
   moveHeld(final=false) {
     const obj=this.held;if(!obj||this.isRotating(obj))return;
@@ -1046,14 +1048,14 @@ export class LabEngine {
         const z=support?clamp(surface.z,support.min.z+r,support.max.z-r):surface.z;
         desired.set(x+anchor.x,surface.y+size.y/2+o.lift,z+anchor.z);
       }else{
-        const p=this.placement(obj,o,surface.x,surface.z,surface.y===TABLE.y);
+        const p=this.placement(obj,o,surface.x,surface.z,surface.y===(this.modelTableHeight??TABLE.y));
         desired.set(p.x,p.y+size.y/2+o.lift,p.z);
       }
     } else {
       desired.x=clamp(desired.x,-this.roomHalf+.15+size.x/2,this.roomHalf-.15-size.x/2);
       desired.z=clamp(desired.z,-this.roomHalf+.15+size.z/2,this.roomHalf-.15-size.z/2);
       const aboveTable=this.tableSurfaces().some(b=>desired.x>b.min.x-size.x/2&&desired.x<b.max.x+size.x/2&&desired.z>b.min.z-size.z/2&&desired.z<b.max.z+size.z/2);
-      desired.y=clamp(desired.y,(aboveTable?TABLE.y:0)+size.y/2+o.lift,CEILING-.15-size.y/2);
+      desired.y=clamp(desired.y,(aboveTable?(this.modelTableHeight??TABLE.y):0)+size.y/2+o.lift,CEILING-.15-size.y/2);
     }
     // Optionaler, level-spezifischer Stellplatz: nie durch Hindernisse teleportieren.
     const snap=o.snapPlacement?.(obj,this,this.ray.ray);
@@ -1095,7 +1097,7 @@ export class LabEngine {
       if(!this.falling.has(obj)){
         const b=this.bounds(obj);
         if(Math.abs(b.min.y)<CONTACT_EPS)continue;
-        if(Math.abs(b.min.y-TABLE.y)<CONTACT_EPS&&this.collisionBoxes(obj).some(part=>
+        if(Math.abs(b.min.y-(this.modelTableHeight??TABLE.y))<CONTACT_EPS&&this.collisionBoxes(obj).some(part=>
           this.tableSurfaces().some(t=>Math.abs(part.min.y-t.max.y)<CONTACT_EPS&&part.max.x>t.min.x&&part.min.x<t.max.x&&part.max.z>t.min.z&&part.min.z<t.max.z)))continue;
       }
       const f=this.falling.get(obj)||{velocity:0,o};
