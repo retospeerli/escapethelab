@@ -1,6 +1,6 @@
 // Level 6 – Begehbare Camera obscura. Alle Distanzen in Metern.
-import {THREE,box,EYE} from './engine.js?v=5.81';
-import {installWallVideo} from './wall-video.js?v=5.81';
+import {THREE,box,EYE} from './engine.js?v=5.82';
+import {installWallVideo} from './wall-video.js?v=5.82';
 export const INSTRUCTIONS='Erkunde die Camera obscura und beantworte ihr Quiz. Lade die Lochkamera, mische je 2 Liter der drei Fotobäder (Mengen in cl), belichte, entwickle und trockne dein Negativ. Stelle im hellen Labor ein Positiv her, hänge beide Bilder nebeneinander und löse das Abschlussquiz.';
 export const CAMERA6=Object.freeze({x:3.70,y:1.85,objectZ:-8.36,holeZ:-3.65,imageZ:1.05,width:4.05,height:2.70,halfWidth:2.35,roomHeight:3.70,aperture:.035});
 export const photoURL=n=>`./assets/camera6_${n}.jpg`;
@@ -116,7 +116,7 @@ export function buildLevel(engine){
  }
  const obscuraQuiz=quizSign(engine,root,V(left+.085,1.19,-2.92),'Camera obscura',CAMERA_QUIZ,{vertical:true,yaw:Math.PI/2});
  const lights=[engine.ambientLight,engine.mainLight,engine.fillLight],saved=lights.map(l=>l.intensity),ceiling=engine.ceilingLightMaterial.emissiveIntensity;let dim=false,bright=true;
- const lab=buildPhotoLab(engine,()=>obscuraQuiz.solved,inside);
+ let raysSeen=false;const lab=buildPhotoLab(engine,()=>obscuraQuiz.solved&&raysSeen,inside);
  loadNext(1);
  const videos=[
   // Aussen an der Rückwand der begehbaren Camera obscura.
@@ -134,7 +134,7 @@ export function buildLevel(engine){
   const target=open?1:0;if(!open&&travel>.001&&nearDoor())open=true;
   const goal=open?1:target;travel=THREE.MathUtils.clamp(travel+Math.sign(goal-travel)*Math.min(Math.abs(goal-travel),dt*1.7),0,1);syncDoor();
   const closed=travel<.001&&!open;
-  obscuraQuiz.update(dt);const finishing=lab.update(dt);
+  if(raysOn&&inside())raysSeen=true;obscuraQuiz.update(dt);const finishing=lab.update(dt);
   setDim(!finishing&&(inside()&&closed||lab.darkInside()));
   screenMat.color.setScalar(translucent?.82:closed?.66:.36);
   if(textures.length){slideTime+=dt;if(slideTime>=9)setPhoto(photo+1);}
@@ -236,7 +236,7 @@ function buildPhotoLab(engine,obscuraSolved=()=>true,obscuraInside=()=>false){
   const f=new THREE.Mesh(new THREE.PlaneGeometry(.56,.165),new THREE.MeshBasicMaterial({map:t,toneMapped:false}));f.position.z=.037;g.add(f);
   engine.register(g,{interactive:true,solid:false,onClick:action,hoverHint:text});controls.set(g,action);return g;
  }
- let doorOpen=false,travel=0,whiteOn=true,redOn=false,finishing=false;
+ let doorOpen=false,travel=0,whiteOn=false,redOn=false,finishing=false;
  const door=new THREE.Group();door.position.set(doorX,0,S+.105);door.name='Dunkelkammertür';root.add(door);
  door.add(box(doorW,2.36,.075,dark,0,1.18,0));for(const side of [-1,1])door.add(box(.23,.075,.095,steel,.50,1.10,side*.085));
  const doorBounds=new THREE.Box3();engine.furniture.push(doorBounds);engine.furnitureParts.push(doorBounds);

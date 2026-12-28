@@ -1,5 +1,5 @@
 // Begehbare Lehrmodelle. Darstellung bewusst nicht massstäblich.
-import {THREE,box,TABLE} from './engine.js?v=5.81';
+import {THREE,box,TABLE} from './engine.js?v=5.82';
 export {THREE};
 export const V=(x=0,y=0,z=0)=>new THREE.Vector3(x,y,z);
 export const TAU=2*Math.PI, clamp=(n,a,b)=>Math.max(a,Math.min(b,n)), mod=(n,d)=>((n%d)+d)%d;
@@ -170,7 +170,9 @@ export function roundControl(engine,root,x,z,{symbol='power',color=0xc91420,acti
  const cap=mesh(g,new THREE.CylinderGeometry(r,r*.98,.026,40),M(color,{roughness:.42,emissive:color,emissiveIntensity:.12}),0,.031,0);
  const face=mesh(g,new THREE.CircleGeometry(r*.76,40),new THREE.MeshBasicMaterial({map:iconTexture(symbol),transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-1}),0,.045,0);face.rotation.x=-Math.PI/2;
  function refresh(){const on=!!active();cap.material.emissiveIntensity=on?.26:0;cap.position.y=on?.029:.035;face.position.y=cap.position.y+.014;}
- engine.register(g,{solid:false,interactive:true,hoverHint:hint,onClick(){action();refresh();}});refresh();return {root:g,refresh};
+ engine.register(g,{solid:false,interactive:true,hoverHint:hint,onClick(){action();refresh();}});refresh();
+ if(symbol==='i'){g.userData.rayIgnore=g.userData.laserIgnore=true;g.userData.infoPulse=t=>{cap.material.emissiveIntensity=.42+.65*(.5+.5*Math.sin(t*3.4));};}
+ return {root:g,refresh};
 }
 export function modelInfo(engine,title,body){
  if(engine.dialogOpen||engine.state!=='playing')return;
@@ -185,7 +187,8 @@ export function modelInfo(engine,title,body){
 }
 export function modelControls(engine,g,title,body,{active=()=>true,toggle,x=0,z=g.userData.stationDepth/2-.20}){
  const on=roundControl(engine,g,x-.12,z,{hint:title+' · ein/aus',active,action:toggle});
- const info=roundControl(engine,g,x+.12,z,{symbol:'i',color:0x1566b8,hint:'Information · '+title,active:()=>true,action:()=>modelInfo(engine,title,body)});
+ const model=engine.levelNumber===8?'Strahlenmodell':engine.levelNumber===9?'Wellenmodell':engine.levelNumber===10?'Quantenmodell':null;
+ const info=roundControl(engine,g,x+.12,z,{symbol:'i',color:0x1566b8,hint:'Information · '+title,active:()=>true,action:()=>modelInfo(engine,(model?model+' · ':'')+title,body)});
  return {on,info};
 }
 function registerAdjust(engine,g,hint,adjust){
@@ -230,4 +233,22 @@ export function startRoom(engine,updates,{exit,cleanup}={}){
  window.addEventListener('keydown',onKey,true);
  engine.setCleanup(()=>{window.removeEventListener('keydown',onKey,true);cleanup?.();restore();engine.levelRoot.traverse(o=>{if(o.isInstancedMesh)o.dispose();});});
  engine.setTask(null,'');let t=0;engine.setUpdate(dt=>{t+=dt;for(const f of updates)f(dt,t);});
+}
+
+// Progress is earned from observed model effects, never from simply opening an info dialog.
+export function experimentProgress(engine,labels){
+ const done=new Set();let last='';
+ const missing=()=>Object.keys(labels).filter(key=>!done.has(key));
+ const ready=()=>missing().length===0;
+ function sync(){const pending=missing(),key=pending.join('|');if(key===last)return;last=key;engine.roomStatus.draw((done.size)+' / '+Object.keys(labels).length+' VERSUCHE');engine.setTask('lab',ready()?'Alle Versuche durchgeführt. Du kannst die Tür öffnen.':'Noch offen: '+pending.map(k=>labels[k]).join(' · '));}
+ return {mark(key){if(!(key in labels)||done.has(key))return;done.add(key);engine.audio.play('confirm');sync();},ready,sync,lockedMessage:()=> 'Führe zuerst diese Versuche durch:\n'+missing().map(k=>labels[k]).join('\n')};
+}
+export function variationTracker(initial,delta=.075){
+ let previous=initial,up=0,down=0;
+ return {change(value,enabled){if(enabled){up+=Math.max(0,value-previous);down+=Math.max(0,previous-value);}previous=value;},get done(){return up>=delta-1e-8&&down>=delta-1e-8;}};
+}
+export function installInfoButton(engine,x,y,z,title,body,{yaw=0,vertical=false,parent=null}={}){
+ const g=new THREE.Group();g.position.set(x,y,z);g.rotation.order='YXZ';g.rotation.y=yaw;if(vertical)g.rotation.x=Math.PI/2;g.userData.rayIgnore=g.userData.laserIgnore=true;
+ if(parent)parent.add(g);else engine.add(g,{solid:false});
+ return roundControl(engine,g,0,0,{y:0,symbol:'i',r:.080,color:0x1566b8,hint:'Information · '+title,action:()=>modelInfo(engine,title,body)});
 }

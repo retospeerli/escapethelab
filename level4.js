@@ -1,7 +1,7 @@
 // Optik-Labor – Level 4: Additive RGB-Farbmischung.
 // Eigenständiges ES-Modul; der bestehende Level-Loader und Türübergang bleiben erhalten.
-import {THREE, TABLE, box, createShadowSpotLight, paintGraffiti} from './engine.js?v=5.81';
-import {installWallVideo} from './wall-video.js?v=5.81';
+import {THREE, TABLE, box, createShadowSpotLight, paintGraffiti} from './engine.js?v=5.82';
+import {installWallVideo} from './wall-video.js?v=5.82';
 
 export const INSTRUCTIONS = 'Löse die fünf Stationen: Regenbogenfarben, Farbfilter, Reflexion und Absorption, RGB-Farbmischung und Komplementärfarben. Lies die fünf Ziffern ab und öffne das Türterminal.';
 export const MEDIA = Object.freeze({videoSrc:'./assets/video4.mp4',videoTitle:'ADDITIVE RGB-FARBMISCHUNG',wikiPage:'lichtmodelle/das-wellenmodell/farben-mischen'});
@@ -78,7 +78,7 @@ function beamMesh(origin,target,color){
  const mesh=new THREE.Mesh(geom,material);mesh.renderOrder=5;mesh.raycast=()=>{};mesh.visible=false;return mesh;
 }
 function buildProjector(engine,projection,roomLight){
- const state=[0,0,0],root=new THREE.Group();root.name='RGB-Projektor';root.position.set(RGB_X,0,RGB_Z);
+ const state=[0,0,0],used=new Set();let raised=false,lowered=false;const root=new THREE.Group();root.name='RGB-Projektor';root.position.set(RGB_X,0,RGB_Z);
  const shell=M(0x35414b,{metalness:.28,roughness:.48}),trim=M(0x19232c,{metalness:.35}),metal=M(0x79838d,{metalness:.6,roughness:.38});
  root.add(box(1.16,.44,.81,shell,0,1.04,-.065));
  root.add(box(1.12,.40,.025,trim,0,1.04,.353));
@@ -104,7 +104,7 @@ function buildProjector(engine,projection,roomLight){
   for(let j=0;j<3;j++){const a=(5-2*j)*PI/6;face(root,.043,.044,j,x+.121*Math.cos(a),1.04+.121*Math.sin(a),.37,{size:.78});}
   face(root,.22,.045,CHANNELS[i],x,.905,.37,{fg:HEX[i],size:.72});
   // Separate interaktive Wurzel: der Gehäusekörper fängt den Klick nicht ab.
-  engine.register(dial,{solid:false,interactive:true,hoverHint:`${CHANNELS[i]} einstellen`,onClick(){state[i]=nextStage(state[i]);sync();}});
+  engine.register(dial,{solid:false,interactive:true,hoverHint:`${CHANNELS[i]} einstellen`,onClick(){const previous=state[i];state[i]=nextStage(state[i]);used.add(i);if(state[i]>previous)raised=true;if(state[i]<previous)lowered=true;sync();}});
  }
  function sync(){
   for(let i=0;i<3;i++){
@@ -116,7 +116,7 @@ function buildProjector(engine,projection,roomLight){
   }
   projection.draw(state);
  }
- roomLight.subscribe(sync);sync();
+ roomLight.subscribe(sync);sync();return {get explored(){return used.size===3&&raised&&lowered;}};
 }
 function buildCodeBoard(engine,targets,digit,onSolved){
  const board=new THREE.Group();board.position.set(RGB_X+2.87,1.60,SCREEN_Z);board.name='Code-Tafel';
@@ -181,14 +181,14 @@ export function buildLevel(engine){
  // Wandnaher RGB-Tisch, seitlich freie Bedienung der Code-Tafel.
  const rgbTable=bench(engine,RGB_X,-6.65,2.8,3.26,0);roomLight.add(rgbTable,1.15,1.44);
  const wall=new THREE.Group();wall.add(box(W+.12,H+.12,.04,M(0xf2f2f2,{roughness:1,metalness:0}),RGB_X,SCREEN_Y,SCREEN_Z-.024));engine.add(wall,{solid:false});
- const projection=buildProjection(engine,roomLight);buildProjector(engine,projection,roomLight);
+ const projection=buildProjection(engine,roomLight);const projector=buildProjector(engine,projection,roomLight);
  const digits=Array.from({length:5},()=>String(Math.floor(Math.random()*10))),done=Array(5).fill(false);
  const mark=i=>{done[i]=true;};
  buildCodeBoard(engine,chooseTargets(),digits[3],()=>{mark(3);engine.audio.play('confirm');});
  experiments=installExperiments(engine,{digits,onSolved:mark,roomLight});engine.setUpdate(dt=>experiments.update(dt));
  const terminal=new THREE.Group();terminal.name='Tür-Keypad';terminal.position.set(1.99,1.66,-8.16);terminal.add(box(.65,.78,.18,M(0x263740)));face(terminal,.55,.12,'PIN · •••••',0,.29,.092,{bg:'#0b2523',fg:'#8be2b9'});
  for(let i=0;i<12;i++){const x=(i%3-1)*.165,y=.10-Math.floor(i/3)*.14;terminal.add(box(.13,.108,.036,M(0x697c83),x,y,.10));face(terminal,.11,.087,['1','2','3','4','5','6','7','8','9','C','0','OK'][i],x,y,.121);}
- engine.register(terminal,{interactive:true,hoverHint:'Tür-Keypad',onClick(){engine.requestCode({title:'Tür-Keypad · Labor 5',numeric:true,length:5,source:terminal,check:value=>done.every(Boolean)&&value===digits.join('')});}});
+ engine.register(terminal,{interactive:true,hoverHint:'Tür-Keypad',onClick(){if(!projector.explored){engine.showInteractionNotice('Verändere beim RGB-Projektor alle drei Farbkanäle und erhöhe sowie senke die Helligkeit.');return;}engine.requestCode({title:'Tür-Keypad · Labor 5',numeric:true,length:5,source:terminal,check:value=>projector.explored&&done.every(Boolean)&&value===digits.join('')});}});
  installResearchComputer(engine,roomLight);
  installWallVideo(engine,{videoSrc:MEDIA.videoSrc,videoTitle:MEDIA.videoTitle,compact:true,clickToPower:true,nativeFallback:true});
  roomLight.addWall();
@@ -246,7 +246,7 @@ function prismStation(engine,prism,digit,onSolved,roomLight){
  const lens=box(.045,.105,.105,basic(0xffffff),-1.249,y,.05);g.add(box(.34,.32,.29,experimentMaterial(0x3d4850),-1.43,1.00,.05),lens);
  const pad=box(.58,.055,.64,experimentMaterial(0x34444c),0,.8275,-.02);g.add(pad);
  const hint=panel(.55,.18,(c,W,H)=>{c.fillStyle='#24343d';c.fillRect(0,0,W,H);text(c,'Finde das Prisma',W/2,H*.31,H*.25,'#fff','center');text(c,'im Labor',W/2,H*.72,H*.25,'#fff','center');});hint.rotation.x=-PI/2;hint.position.set(0,.857,-.02);g.add(hint);
- let mounted=false,on=true,filter='Kein Filter',done=false,installedFilter=null;
+ let mounted=false,on=false,filter='Kein Filter',done=false,installedFilter=null;
  const wavelengths=Array.from({length:61},(_,i)=>400+5*i),paths=wavelengths.map(w=>enlargedRay(w).map(([x,z])=>[x,-z])),zs=paths.map(p=>p[5][1]),minZ=Math.min(...zs),maxZ=Math.max(...zs),midZ=(minZ+maxZ)/2,span=maxZ-minZ;
  const screenWidth=span*2,screen=box(.035,.54,screenWidth,experimentMaterial(0xe3e5e4,{roughness:1}),SM+.02,1.12,midZ);g.add(screen,box(.12,.05,screenWidth+.04,experimentMaterial(0x43515a),SM+.02,.825,midZ));
  const lz=paths[30][3][1];const magnifier=new THREE.Mesh(new THREE.BoxGeometry(.026,.28,.19),new THREE.MeshPhysicalMaterial({color:0xb9dfe9,transparent:true,opacity:.22,roughness:.1,depthWrite:false}));magnifier.position.set(LM,y,lz);g.add(magnifier,box(.12,.055,.24,experimentMaterial(0x34444c),LM,.8275,lz));
@@ -326,7 +326,7 @@ function bevelCube(){const a=.116,b=.011,sh=new THREE.Shape();sh.moveTo(-a,-a);s
 function absorptionStation(engine,digit,onSolved,roomLight){
  const t=bench(engine,7.74,-4.75,3.4,1.20,-PI/2),g=new THREE.Group();t.add(g);roomLight.add(t,1.40,.43);
  const backdrop=experimentMaterial(0x14191e);g.add(box(3.26,.66,.05,backdrop,0,1.13,-.48),box(.045,.66,.96,backdrop,-1.64,1.13,0),box(.045,.66,.96,backdrop,1.64,1.13,0));
- const palette=[...shuffle([0,1,2,3,4,5]).slice(0,5),6,7];let order=cubePermutation(palette),state=[1,0,0],answers=Array(7).fill(null),reveal=0,done=false,revealTimer=null;
+ const palette=[...shuffle([0,1,2,3,4,5]).slice(0,5),6,7];let order=cubePermutation(palette),state=[0,0,0],answers=Array(7).fill(null),reveal=0,done=false,revealTimer=null;
  const objects=[],fields=[],specimens=new THREE.Group();g.add(specimens);const geo=bevelCube();
  for(let i=0;i<7;i++){const x=(i-3)*.43,material=absorptionMaterial(),obj=new THREE.Mesh(geo,material);obj.position.set(x,.945,-.15);obj.castShadow=obj.receiveShadow=true;specimens.add(obj,box(.29,.018,.28,experimentMaterial(0x68727a),x,.809,-.15));objects.push(material);
   const row=[];for(let j=0;j<8;j++){const field=new THREE.Group();field.position.set(x+(j%4-1.5)*.086,.80,.075+Math.floor(j/4)*.087);field.name=`Würfel ${i+1}: ${samples[j][0]}`;const edge=basic(0x52616a);field.add(box(.082,.012,.082,edge,0,.006,0),box(.067,.004,.067,basic(samples[j][1]),0,.014,0));specimens.add(field);row.push(edge);engine.register(field,{solid:false,interactive:true,hoverHint:field.name,onClick(){if(done||reveal||roomLight.bright)return;answers[i]=j;drawFields();}});}fields.push(row);
@@ -341,10 +341,10 @@ function absorptionStation(engine,digit,onSolved,roomLight){
  const cw=3.15,cd=.74,cy=1.18,cz=-.10,fold=x=>.013*Math.sin(x*42)+.006*Math.sin(x*81);
  clothPanel(cw,cd,(x,y)=>[x,cy+.012*Math.cos(x*5)+fold(x)*.36,cz+y]);
  for(const sign of [-1,1]){clothPanel(cw,.37,(x,y)=>[x,.995+y,cz+sign*(cd/2+fold(x))]);clothPanel(cd,.37,(x,y)=>[sign*(cw/2+fold(x)),.995+y,cz+x]);}
- const keys=[];function sync(){const bright=roomLight.bright;cloth.visible=bright;specimens.visible=!bright;lights.forEach(l=>{l.color.setRGB(...state);l.intensity=bright?0:4.2;});objects.forEach((material,i)=>{const c=new THREE.Color(samples[order[i]][1]);material.color.setRGB(...reflectedRGB([c.r,c.g,c.b],state));});lens.material.color.setRGB(...(bright?[0,0,0]:state));keys.forEach((m,i)=>m.color.setHex(state[i]&&!reveal&&!done?0xffffff:0x54616a));drawFields();}
- CHANNELS.forEach((name,i)=>{const btn=new THREE.Group();btn.position.set(-.65+i*.16,.80,.43);btn.name=name+'licht';const edge=basic(0x54616a);btn.add(box(.135,.012,.115,edge,0,.006,0),box(.112,.004,.092,basic(channels[i]),0,.014,0));t.add(btn);keys.push(edge);engine.register(btn,{solid:false,interactive:true,hoverHint:btn.name,onClick(){if(roomLight.bright){engine.showInteractionNotice('Schalte das Raumlicht aus.');return;}if(!done&&!reveal){state=[0,0,0];state[i]=1;sync();}}});});
+ const keys=[],seenColors=new Set();function sync(){const bright=roomLight.bright;cloth.visible=bright;specimens.visible=!bright;lights.forEach(l=>{l.color.setRGB(...state);l.intensity=bright||!state.some(Boolean)?0:4.2;});objects.forEach((material,i)=>{const c=new THREE.Color(samples[order[i]][1]);material.color.setRGB(...reflectedRGB([c.r,c.g,c.b],state));});lens.material.color.setRGB(...(bright?[0,0,0]:state));keys.forEach((m,i)=>m.color.setHex(state[i]&&!reveal&&!done?0xffffff:0x54616a));drawFields();}
+ CHANNELS.forEach((name,i)=>{const btn=new THREE.Group();btn.position.set(-.65+i*.16,.80,.43);btn.name=name+'licht';const edge=basic(0x54616a);btn.add(box(.135,.012,.115,edge,0,.006,0),box(.112,.004,.092,basic(channels[i]),0,.014,0));t.add(btn);keys.push(edge);engine.register(btn,{solid:false,interactive:true,hoverHint:btn.name,onClick(){if(roomLight.bright){engine.showInteractionNotice('Schalte das Raumlicht aus.');return;}if(!done&&!reveal){state=[0,0,0];state[i]=1;seenColors.add(i);sync();}}});});
  const task=board(engine,8.34,2.15,-4.75,-PI/2,3.0,.26,(c,W,H)=>{c.fillStyle='#192730';c.fillRect(0,0,W,H);text(c,'3 · Welche Farben haben die Würfel?',W/2,H/2,H*.49,'#fff','center');});const showDigit=digitDisplay(task,1.34,0,.035,digit);
- key(engine,t,.66,.43,'Antworten prüfen',()=>{if(done||reveal)return;if(roomLight.bright){engine.showInteractionNotice('Schalte das Raumlicht aus.');return;}if(answers.some(a=>a===null)){engine.showInteractionNotice('Wähle für jeden Würfel eine Farbe.');return;}const correct=answers.every((a,i)=>a===order[i]);state=[1,1,1];if(correct){done=true;showDigit();sync();engine.audio.play('confirm');onSolved();}else{reveal=performance.now()+2500;sync();revealTimer=setTimeout(resetRound,2500);engine.audio.play('error');}},{w:.62,d:.12});
+ key(engine,t,.66,.43,'Antworten prüfen',()=>{if(done||reveal)return;if(roomLight.bright){engine.showInteractionNotice('Schalte das Raumlicht aus.');return;}if(seenColors.size<3){engine.showInteractionNotice('Beleuchte die Körper zuerst nacheinander mit rotem, grünem und blauem Licht.');return;}if(answers.some(a=>a===null)){engine.showInteractionNotice('Wähle für jeden Würfel eine Farbe.');return;}const correct=answers.every((a,i)=>a===order[i]);state=[1,1,1];if(correct){done=true;showDigit();sync();engine.audio.play('confirm');onSolved();}else{reveal=performance.now()+2500;sync();revealTimer=setTimeout(resetRound,2500);engine.audio.play('error');}},{w:.62,d:.12});
  function resetRound(){if(!reveal)return;clearTimeout(revealTimer);revealTimer=null;reveal=0;order=cubePermutation(palette,order);answers.fill(null);state=[1,0,0];sync();}
  roomLight.subscribe(sync);
  return {update(dt){if(reveal>0&&performance.now()>=reveal)resetRound();},dispose(){clearTimeout(revealTimer);revealTimer=null;reveal=0;}};

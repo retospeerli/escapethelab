@@ -1,6 +1,6 @@
 // Labor 7 – Biolumineszenz, Fluoreszenz, Photosynthese, Phosphoreszenz.
-import {THREE,TABLE,box,createFloorMaterial} from './engine.js?v=5.81';
-import {installWallVideo} from './wall-video.js?v=5.81';
+import {THREE,TABLE,box,createFloorMaterial} from './engine.js?v=5.82';
+import {installWallVideo} from './wall-video.js?v=5.82';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {clone as cloneSkinned} from 'three/addons/utils/SkeletonUtils.js';
 export const INSTRUCTIONS='Untersuche die 16 Aquarien und Terrarien bei hellem und ausgeschaltetem Raumlicht. Verwende die UV- und RGB-Taschenlampen. Hefte die vier Schilder an die passenden Glasbehälter. Danach sind die Quizze zum Pflanzenlicht und zur Phosphoreszenz freigeschaltet. Notiere die beiden zweistelligen Zahlen in der Reihenfolge A – B.';
@@ -244,9 +244,9 @@ function plantLab(engine,rgb,room,updates,part,assets,bio){
  const x=-2.65,z=-2.75,table=desk(engine,x,z,2.70,1.40),hood=M(0x141b20);
  table.add(box(2.64,1.30,.05,hood,0,1.45,-.66),box(.045,1.30,1.30,hood,-1.30,1.45,0),box(.045,1.30,1.30,hood,1.30,1.45,0),box(2.64,.08,1.33,hood,0,2.10,0));
  titleSign(table,part.letter+'  ·  PFLANZENLICHT',2.28,.22,0,2.10,.695);
- const strip=M(0x4b173d,{emissive:0xff00ff,emissiveIntensity:1.4});table.add(box(2.14,.04,.24,strip,0,2.035,-.12));
- const grow=new THREE.SpotLight(0xff00ff,8,1.8,PI/3,.40,1.5);grow.position.set(0,1.98,-.1);grow.target.position.set(0,.94,-.13);table.add(grow,grow.target);
- const uniforms={l7Green:{value:0},l7Origin:{value:V()},l7Direction:{value:V(0,0,1)}};
+ let growOn=false;const strip=M(0x4b173d,{emissive:0xff00ff,emissiveIntensity:0});table.add(box(2.14,.04,.24,strip,0,2.035,-.12));
+ const grow=new THREE.SpotLight(0xff00ff,0,1.8,PI/3,.40,1.5);grow.position.set(0,1.98,-.1);grow.target.position.set(0,.94,-.13);table.add(grow,grow.target);
+ const uniforms={l7On:{value:0},l7Green:{value:0},l7Origin:{value:V()},l7Direction:{value:V(0,0,1)}};
  function spectrumMaterial(old){
   const m=old.isMeshStandardMaterial?old.clone():M(0xffffff,{map:old.map||null,side:old.side});
   if(m.transparent||m.alphaTest){m.transparent=false;m.alphaTest=.28;m.depthWrite=true;}
@@ -256,12 +256,12 @@ function plantLab(engine,rgb,room,updates,part,assets,bio){
   m.onBeforeCompile=shader=>{
    Object.assign(shader.uniforms,uniforms);
    shader.vertexShader='varying vec3 l7PlantWorld;\n'+shader.vertexShader.replace('#include <project_vertex>','#include <project_vertex>\nl7PlantWorld=(modelMatrix*vec4(transformed,1.0)).xyz;');
-   shader.fragmentShader='varying vec3 l7PlantWorld; uniform float l7Green; uniform vec3 l7Origin,l7Direction;\n'+shader.fragmentShader.replace('#include <opaque_fragment>',`
+   shader.fragmentShader='varying vec3 l7PlantWorld; uniform float l7Green,l7On; uniform vec3 l7Origin,l7Direction;\n'+shader.fragmentShader.replace('#include <opaque_fragment>',`
     vec3 l7delta=l7PlantWorld-l7Origin;
     float l7distance=length(l7delta);
     float l7cone=smoothstep(0.9009,0.9459,dot(l7delta/max(l7distance,0.0001),l7Direction))*clamp((6.0-l7distance)/2.0,0.0,1.0)*l7Green;
     float l7shade=0.50+0.50*max(0.0,dot(normalize(normal),normalize(vec3(-0.35,0.8,0.5))));
-    outgoingLight=diffuseColor.rgb*vec3(0.15,0.018+1.36*l7cone,0.20)*l7shade;
+    if(l7On>.5)outgoingLight=diffuseColor.rgb*vec3(0.15,0.018+1.36*l7cone,0.20)*l7shade;
     #include <opaque_fragment>`);
   };
   m.customProgramCacheKey=()=> 'level7-plant-spectral-v1';return m;
@@ -279,10 +279,11 @@ function plantLab(engine,rgb,room,updates,part,assets,bio){
   points.push(g);
  }
  const panel=new THREE.Group();panel.position.set(x,0,z);engine.add(panel,{solid:false});const show=display(panel,.91,.52,.52,'Code '+part.letter,2);show('--');let solved=false,greenSeen=false,plantButton;
+ flatButton(engine,panel,'Pflanzenlicht',.0,.48,.52,.14,()=>{growOn=!growOn;grow.intensity=growOn?8:0;strip.emissiveIntensity=growOn?1.4:0;uniforms.l7On.value=growOn?1:0;});
  updates.push(()=>{
   const origin=rgb.root.getWorldPosition(V()),local=table.worldToLocal(origin.clone()),forward=Z.clone().applyQuaternion(rgb.root.getWorldQuaternion(new THREE.Quaternion()));
   const access=local.z>-.61&&(local.z>.66||Math.abs(local.x)<1.30);
-  uniforms.l7Origin.value.copy(origin);uniforms.l7Direction.value.copy(forward);uniforms.l7Green.value=rgb.mode===2&&access?1:0;
+  uniforms.l7Origin.value.copy(origin);uniforms.l7Direction.value.copy(forward);uniforms.l7Green.value=growOn&&rgb.mode===2&&access?1:0;
   if(uniforms.l7Green.value)for(const g of points)for(const y of [.30,.52,.74])if(rgb.cone(g.localToWorld(V(0,y,0)))>.18)greenSeen=true;
  });
  const options=[{id:'red',label:'Rot'},{id:'green',label:'Grün'},{id:'blue',label:'Blau'}];
@@ -296,7 +297,7 @@ function plantLab(engine,rgb,room,updates,part,assets,bio){
   if(!bio.solved){engine.showInteractionNotice('Ordne zuerst die vier Schilder bei den Aquarien und Terrarien richtig zu.');return;}
   engine.requestQuiz({title:part.letter+' · Pflanzenlicht',description:'Untersuche die Pflanzen unter Magenta-Licht mit der RGB-Taschenlampe.',source:plantButton,items,
    completed:solved?{ok:true,station:part.letter,digit:part.number,message:'Richtig!'}:null,
-   check:a=>{if(!bio.solved)return {ok:false,message:'Zuerst die Schilder richtig zuordnen.'};if(!greenSeen)return {ok:false,message:'Beobachte zuerst die Blätter mit grünem Licht der RGB-Taschenlampe.'};
+   check:a=>{if(!bio.solved)return {ok:false,message:'Zuerst die Schilder richtig zuordnen.'};if(!greenSeen)return {ok:false,message:'Schalte zuerst die Pflanzenlampe ein und beleuchte die Blätter zusätzlich mit grünem Licht der RGB-Taschenlampe.'};
     if(a[0]!=='green'||a[1]!=='correct'||a[2]!=='green')return {ok:false,message:'Noch nicht alle Antworten richtig. Überprüfe deine Beobachtungen.'};
     solved=true;show(part.number);return {ok:true,station:part.letter,digit:part.number,message:'Richtig! Rot, Grün und Blau ergeben bei geeigneter Intensität weisses RGB-Licht.'};}});
  },()=>solved,()=>bio.solved);
@@ -318,13 +319,13 @@ function phosphorLab(engine,room,updates,part,bio){
   const bulb=M(colors[i],{emissive:colors[i],emissiveIntensity:0});
   rig.add(box(.23,.065,.18,M(0x353d43),xx,1.173,-.32),box(.19,.014,.14,bulb,xx,1.133,-.32));
   const light=new THREE.SpotLight(colors[i],0,.53,PI/5,.13,1.5);light.position.set(xx,1.126,-.32);light.target.position.set(xx,.873,-.28);rig.add(light,light.target);
-  const cell={kind,slab,light,bulb,on:false,q:0};cells.push(cell);
+  const cell={kind,slab,light,bulb,on:false,q:0,exposure:0,afterSeen:false};cells.push(cell);
   const indicator=M(0x525c60,{emissive:0x000000,emissiveIntensity:0}),dot=cyl(.025,.025,.012,indicator,16);
   dot.position.set(xx+.205,.835,.194);rig.add(dot);
   flatButton(engine,rig,names[i],xx,.115,.49,.17,()=>{
    cell.on=!cell.on;
    // Jeder echte Einschaltvorgang zählt. Keine Mindestzeit oder versteckte Ausschaltbedingung.
-   if(cell.on){seen.add(kind);indicator.color.setHex(0x5ccf7b);indicator.emissive.setHex(0x5ccf7b);indicator.emissiveIntensity=.75;}
+   if(cell.on){indicator.color.setHex(0x5ccf7b);indicator.emissive.setHex(0x5ccf7b);indicator.emissiveIntensity=.75;}
    cell.light.intensity=cell.on?3.2:0;cell.bulb.emissiveIntensity=cell.on?1.1:0;
   },0x455457);
  }
@@ -343,6 +344,7 @@ function phosphorLab(engine,room,updates,part,bio){
   if(!bio.solved){engine.showInteractionNotice('Ordne zuerst die vier Schilder bei den Aquarien und Terrarien richtig zu.');return;}
   const missing=kinds.filter(k=>!seen.has(k));
   if(missing.length){engine.showInteractionNotice('Noch nicht getestet: '+missing.map(k=>names[kinds.indexOf(k)]).join(', ')+'.');return;}
+  if(!cells.some(c=>c.afterSeen)){engine.showInteractionNotice('Schalte eine geladene blaue oder UV-Platte aus und beobachte das Nachleuchten.');return;}
   engine.requestQuiz({title:part.letter+' · Phosphoreszenz',description:'Vier Platten aus Glow-in-the-Dark-Material. Beobachte die Reaktion beim Bestrahlen und nach dem Ausschalten.',source:quiz,items,
    completed:solved?{ok:true,station:part.letter,digit:part.number,message:'Richtig!'}:null,
    check:a=>{if(!bio.solved||seen.size!==4)return {ok:false,message:'Teste alle vier Lichtquellen und löse zuerst die Zuordnung.'};
@@ -350,7 +352,7 @@ function phosphorLab(engine,room,updates,part,bio){
     solved=true;show(part.number);return {ok:true,station:part.letter,digit:part.number,message:'Richtig! UV und Blau besitzen energiereichere Lichtquanten als Rot. Das Material gibt gespeicherte Energie verzögert als Licht ab.'};}});
  },()=>solved,()=>bio.solved);
  titleSign(rig,'GLOW-IN-THE-DARK-MATERIAL',1.66,.105,0,1.255,-.565);
- updates.push(dt=>{for(const cell of cells){const p=PHOSPHOR[cell.kind];if(cell.on)cell.q=phosphorStep(cell.q,cell.kind,dt);else cell.q=p.decay?cell.q*Math.exp(-dt/p.decay):0;cell.slab.emissiveIntensity=cell.q*(room.bright?.36:2.4);}});
+ updates.push(dt=>{for(const cell of cells){const p=PHOSPHOR[cell.kind];if(cell.on){cell.q=phosphorStep(cell.q,cell.kind,dt);cell.exposure+=dt;if(cell.exposure>=.4)seen.add(cell.kind);}else {if((cell.kind==='blue'||cell.kind==='uv')&&cell.q>.04)cell.afterSeen=true;cell.q=p.decay?cell.q*Math.exp(-dt/p.decay):0;}cell.slab.emissiveIntensity=cell.q*(room.bright?.36:2.4);}});
  return {near:V(x,0,z),get solved(){return solved;}};
 }
 function bioTerminal(engine,chosen,tanks,updates){
@@ -455,7 +457,7 @@ function bioTerminal(engine,chosen,tanks,updates){
  });
  return {near:V(0,0,5.05),get solved(){return solved;}};
 }
-function exitTerminal(engine,stations,code){
+function exitTerminal(engine,stations,code,observations){
  const g=new THREE.Group();g.position.set(2.0,1.52,-8.24);g.add(box(.57,.57,.14,M(0x33444d)));
  const p=plaque('PIN · 4 ZIFFERN · A B',.48,.13);p.position.set(0,.18,.075);g.add(p);
  const keymat=M(0x72838a);
@@ -465,6 +467,7 @@ function exitTerminal(engine,stations,code){
  }
  engine.register(g,{interactive:true,hoverHint:'Türcode · A (2 Ziffern) – B (2 Ziffern)',onClick(){
   if(!stations.every(s=>s.solved)){engine.showInteractionNotice('Ordne die Schilder richtig zu und löse beide Quizstationen.');return;}
+  const missing=observations();if(missing){engine.showInteractionNotice(missing);return;}
   engine.requestCode({title:'Türcode · Labor 7',label:'4-stelliger Zahlencode · zuerst A, dann B',numeric:true,length:4,source:g,check:v=>stations.every(s=>s.solved)&&v===code.pin});
  }});
 }
@@ -499,7 +502,7 @@ export function buildLevel(engine){
  if(!engine.floorMaterials.has('linoleum'))engine.floorMaterials.set('linoleum',createFloorMaterial('linoleum'));engine.museumFloor.material=engine.floorMaterials.get('linoleum');
  const room=dimmer(engine),chosen=chooseSpecimens(),groups=chosen.groups,code=chooseCode(),
  updates=[],tanks=[];
- let alive=true,time=0;
+ let alive=true,time=0;const observedBio=new Set();let uvObserved=false;
  desk(engine,0,.05,2.0,1.20);
  const rgb=flashlight(engine,-.44,.12),uv=flashlight(engine,.44,.12,true);
  const assets={jellies:[],scorpions:[],models:new Map()},jellyGround=groundTexture(true),woodGround=groundTexture(false),sand=groundTexture(true),bark=barkTexture(),tankBacks=[];
@@ -540,7 +543,7 @@ export function buildLevel(engine){
    const p=t.point(V(0,1.03,.08)),strength=uv.cone(p),blocked=strength>.015&&isBlocked(uv.root.getWorldPosition(V()),p);
    const glowing=t.id===chosen.scorpion&&uv.mode!==0&&strength>.015&&!blocked;
    // Fluoreszenz endet sofort ohne UV: kein Ladungs- oder Abklingzustand.
-   spot.visible=true;for(const m of mats)m.emissiveIntensity=glowing?1.25*strength:0;
+   if(glowing)uvObserved=true;spot.visible=true;for(const m of mats)m.emissiveIntensity=glowing?1.25*strength:0;
   });
  }
  const otherKinds=['ladybird','grasshopper','butterfly'];
@@ -558,7 +561,12 @@ export function buildLevel(engine){
  titleSign(walls,'FLUORESZENZ',2.65,.26,8.39,2.43,-4.145,-PI/2);
  titleSign(walls,'BIOLUMINESZENZ',2.80,.26,8.39,2.43,2.535,-PI/2);
  const bio=bioTerminal(engine,chosen,tanks,updates),plant=plantLab(engine,rgb,room,updates,code.plant,assets,bio),
- physics=phosphorLab(engine,room,updates,code.physics,bio),stations=[bio,plant,physics];exitTerminal(engine,stations,code);
+ physics=phosphorLab(engine,room,updates,code.physics,bio),stations=[bio,plant,physics];exitTerminal(engine,stations,code,()=>{
+ const missing=['jelly','fungi','fireflies'].filter(k=>!observedBio.has(k)).map(k=>({jelly:'Quallen',fungi:'Pilze',fireflies:'Glühwürmchen'})[k]);
+ if(missing.length)return 'Schalte das Raumlicht aus und betrachte noch die leuchtenden '+missing.join(', ')+'.';
+ if(!uvObserved)return 'Beleuchte den fluoreszierenden Skorpion mit der UV-Taschenlampe.';
+ return null;
+ });
  // Zwei unabhängige Leinwände links und rechts des Ausgangs.
  // Oberhalb des Recherche-PCs und ausserhalb des Tür-/Schalterbereichs.
  const videos=[[-4.05,'video7a.mp4','VIDEO 7A'],[4.05,'video7b.mp4','VIDEO 7B']].map(([wallX,file,title])=>installWallVideo(engine,{
@@ -573,6 +581,15 @@ export function buildLevel(engine){
  for(const [name,callbacks] of assets.models)load(MODELS+name,callbacks);
  const hints=[['Hefte die vier Schilder an die passenden Behälter.',bio.near],['Pflanzenlabor: Ergänze Magenta mit der RGB-Taschenlampe.',plant.near],['Phosphoreszenz: Belichte jede Platte getrennt und beobachte das Nachleuchten.',physics.near],['Ausrüstung: Taschenlampen aufnehmen, Rechtsklick schaltet.',V(0,0,.05)],['Raumlicht ausschalten und die leuchtenden Organismen beobachten.',V(0,0,6.2)]];
  let last='';
- engine.setUpdate(dt=>{time+=dt;engine.scene.updateMatrixWorld(true);for(const f of updates)f(dt,time,room.bright);if(engine.doorOpen||engine.state!=='playing')return;const p=engine.camera.position;let hint='',best=2.8;for(const [s,v] of hints){const d=Math.hypot(p.x-v.x,p.z-v.z);if(d<best){best=d;hint=s;}}if(last!==hint){last=hint;engine.setTask(hint?'lab':null,hint);}});
+ engine.setUpdate(dt=>{time+=dt;engine.scene.updateMatrixWorld(true);for(const f of updates)f(dt,time,room.bright);
+ if(!room.bright){
+  for(const key of ['jelly','fungi','fireflies']){
+   if(observedBio.has(key))continue;
+   const tank=tanks.find(t=>t.id===chosen[key]);if(!tank)continue;
+   const target=tank.point(V(0,1.20,tank.d/2+.03)),delta=target.clone().sub(engine.camera.position);
+   if(delta.length()<3.1&&delta.normalize().dot(engine.camera.getWorldDirection(V()))>.70)observedBio.add(key);
+  }
+ }
+ if(engine.doorOpen||engine.state!=='playing')return;const p=engine.camera.position;let hint='',best=2.8;for(const [s,v] of hints){const d=Math.hypot(p.x-v.x,p.z-v.z);if(d<best){best=d;hint=s;}}if(last!==hint){last=hint;engine.setTask(hint?'lab':null,hint);}});
  engine.setCleanup(()=>{alive=false;media.dispose();room.dispose();});
 }

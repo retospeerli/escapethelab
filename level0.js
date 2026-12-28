@@ -4,8 +4,8 @@
 // und kein Levelwechsel hier. Das übernimmt index.html.
 // engine.completeLevel() entriegelt die Tür; der Spieler muss selbst hinauslaufen.
 // Für laufende Logik engine.setUpdate(fn), für eigene Listener und Ressourcen engine.setCleanup(fn).
-import {THREE, TABLE, box, glassMaterial} from './engine.js?v=5.81';
-import {installWallVideo} from './wall-video.js?v=5.81';
+import {THREE, TABLE, box, glassMaterial} from './engine.js?v=5.82';
+import {installWallVideo} from './wall-video.js?v=5.82';
 
 export const INSTRUCTIONS = "Erkunde das Optik-Museum und lerne die Steuerung Schritt für Schritt. Probiere jede Bewegung und jede Drehung in Ruhe aus. Betrachte die Exponate und Physiker-Büsten.";
 
@@ -248,7 +248,7 @@ export function buildLevel(engine,researchState={opened:false}) {
   lamp.add(box(.075,.075,.43,steel,0,.83,-.08));
   cylinder(.11,.25,.24,shade,0,.74,-.29);
   const bulb=new THREE.Mesh(new THREE.SphereGeometry(.09,20,12),bulbMat);bulb.position.set(0,.60,-.29);lamp.add(bulb);
-  const light=new THREE.SpotLight(0xffe0a8,0,6,Math.PI/4,.4,1.5);light.position.copy(bulb.position);light.target.position.set(-.4,0,-.2);lamp.add(light,light.target);
+  const light=new THREE.SpotLight(0xffe0a8,0,6,Math.PI/4,.4,1.5);light.castShadow=true;light.shadow.mapSize.set(1024,1024);light.shadow.bias=-.0001;light.position.copy(bulb.position);light.target.position.set(-.4,0,-.2);lamp.add(light,light.target);
   const switchMat=material(0xb52d30,{emissive:0x9a1616,emissiveIntensity:.5});
   const sw=box(.18,.11,.18,switchMat,0,.165,-.14);sw.name='Lampenschalter';lamp.add(sw);
   function setLamp(on){lampOn=on;light.intensity=on?28:0;bulbMat.emissiveIntensity=on?3:0;switchMat.color.setHex(on?0x26c86a:0xb52d30);switchMat.emissive.setHex(on?0x20a75a:0x9a1616);}

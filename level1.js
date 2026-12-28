@@ -1,8 +1,8 @@
 // LABOR 1 – DAS 3D-SCHATTENSPIEL
 // Eigenständiges Modul für V5.7. Keine Codebilder: alle Schatten entstehen
 // durch tatsächliche, perspektivisch konstruierte 3D-Körper und SpotLights.
-import {THREE,TABLE,REACH,box,glassMaterial} from './engine.js?v=5.81';
-import {installWallVideo} from './wall-video.js?v=5.81';
+import {THREE,TABLE,REACH,box,glassMaterial} from './engine.js?v=5.82';
+import {installWallVideo} from './wall-video.js?v=5.82';
 
 export const INSTRUCTIONS = "Suche die Lampen für Station A und B im Raum und stelle sie auf die markierten Plätze. Richte Lampenkopf und Skulptur mit Q/E/R/F so aus, dass die Schattenziffern erscheinen. Station A liefert die ersten zwei Ziffern, Station B die nächsten zwei. Station C ist ein Materialtest ohne Code. Am Fettfleck-Fotometer E suchst du eine Taschenlampe und das Fettfleckpapier, setzt beides auf A und B, schaltest die Referenzlampe C ein und verschiebst das Papier mit Q/E auf der Schiene, bis der Fleck verschwindet. Danach kürzt du das Verhältnis A : C und erhältst die letzten zwei Ziffern. Die Beamer an der Wand zeigen ergänzende Videos.";
 const V=(x=0,y=0,z=0)=>new THREE.Vector3(x,y,z);
@@ -221,7 +221,7 @@ function bottles(engine,x,y,z,n=4){const g=new THREE.Group();g.position.set(x,y,
 function testTubes(engine,x,z){const g=new THREE.Group();g.position.set(x,.8,z);const wood=M(0x93693e);g.add(box(.23,.06,.60,wood,0,.03,0),box(.23,.045,.60,wood,0,.24,0),box(.04,.24,.04,wood,-.09,.12,-.26),box(.04,.24,.04,wood,.09,.12,.26));for(let i=0;i<4;i++){const dz=(i-1.5)*.13,col=[0xd14b51,0x43b9da,0x63c969,0xffbe50][i];const tube=new THREE.Mesh(new THREE.CylinderGeometry(.043,.043,.37,24,1,true),glassMaterial({color:0xe1f0f5,transmission:.85,thickness:.025}));tube.position.set(0,.24,dz);tube.castShadow=false;g.add(tube);const liquid=cylinder(.034,.034,.18,M(col,{emissive:col,emissiveIntensity:.18}),0,.16,dz);g.add(liquid,sphere(.034,M(col),V(0,.07,dz)));}engine.register(g,{draggable:true,rotatable:true});}
 function oscilloscope(engine,x,z){const g=new THREE.Group();g.position.set(x,.8,z);const m=M(0x66736b);g.add(box(.48,.38,.34,m,0,.19,0),box(.04,.25,.31,M(0x17282a),.25,.22,0));const c=document.createElement('canvas');c.width=320;c.height=200;const ctx=c.getContext('2d'),tex=new THREE.CanvasTexture(c);tex.colorSpace=THREE.SRGBColorSpace;const face=new THREE.Mesh(new THREE.PlaneGeometry(.26,.20),new THREE.MeshBasicMaterial({map:tex}));face.rotation.y=Math.PI/2;face.position.set(.272,.23,0);g.add(face);let on=true;engine.register(g,{draggable:true,rotatable:true,interactive:true,onRightClick(){on=!on;}});let phase=0;return dt=>{if(on)phase+=dt*5;ctx.fillStyle='#081e14';ctx.fillRect(0,0,320,200);if(!on){tex.needsUpdate=true;return;}ctx.strokeStyle='#204d32';ctx.lineWidth=1;for(let x=0;x<=320;x+=32){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,200);ctx.stroke();}for(let y=0;y<=200;y+=25){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(320,y);ctx.stroke();}ctx.strokeStyle='#74ff9b';ctx.lineWidth=3;ctx.beginPath();for(let x=0;x<320;x++){const y=100+53*Math.sin(x*.045+phase);x?ctx.lineTo(x,y):ctx.moveTo(x,y);}ctx.stroke();tex.needsUpdate=true;};}
 function fan(engine,x,z){const g=new THREE.Group();g.position.set(x,.8,z);g.rotation.y=-Math.PI/2;const metal=M(0x455762,{metalness:.6});g.add(cylinder(.20,.23,.08,metal,0,.04,0),rod(V(0,.08,0),V(0,.38,0),.04,metal));const hub=new THREE.Group();hub.position.set(0,.40,.035);g.add(hub);const rim=new THREE.Mesh(new THREE.TorusGeometry(.23,.018,10,40),metal);rim.position.set(0,.40,.04);g.add(rim);for(let i=0;i<5;i++){const blade=new THREE.Group();blade.rotation.z=i*Math.PI*2/5;blade.add(box(.075,.16,.025,M(0xa2b4b7),.03,.11,0));hub.add(blade);}hub.add(sphere(.06,metal,V()));let on=false;engine.register(g,{draggable:true,rotatable:true,interactive:true,onRightClick(){on=!on;}});return dt=>{if(on)hub.rotation.z+=dt*17;};}
-function terminal(engine,code,photometer){const g=new THREE.Group();g.name='Zahlen-Keypad';g.position.set(1.99,1.66,-8.16);const metal=M(0x23323d,{metalness:.5});g.add(box(.56,.75,.22,metal));const display=panel('PIN  • • • • • •',.45,.14,'#071b1c','#91f5cb');display.position.set(0,.24,.116);g.add(display);for(let i=0;i<12;i++){const x=(i%3-1)*.14,y=.07-Math.floor(i/3)*.127;g.add(box(.105,.09,.035,M(0x72838a),x,y,.126));const label=panel(['1','2','3','4','5','6','7','8','9','C','0','OK'][i],.09,.075,'#52656b','#ffffff');label.position.set(x,y,.146);g.add(label);}engine.register(g,{interactive:true,onClick(){engine.requestCode({title:'Zahlen-Keypad · Labor 1',numeric:true,length:6,source:g,check:value=>photometer.solved&&/^\d{6}$/.test(value)&&value===code+photometer.code});}});}
+function terminal(engine,code,photometer,shadowSeen){const g=new THREE.Group();g.name='Zahlen-Keypad';g.position.set(1.99,1.66,-8.16);const metal=M(0x23323d,{metalness:.5});g.add(box(.56,.75,.22,metal));const display=panel('PIN  • • • • • •',.45,.14,'#071b1c','#91f5cb');display.position.set(0,.24,.116);g.add(display);for(let i=0;i<12;i++){const x=(i%3-1)*.14,y=.07-Math.floor(i/3)*.127;g.add(box(.105,.09,.035,M(0x72838a),x,y,.126));const label=panel(['1','2','3','4','5','6','7','8','9','C','0','OK'][i],.09,.075,'#52656b','#ffffff');label.position.set(x,y,.146);g.add(label);}engine.register(g,{interactive:true,onClick(){if(!shadowSeen.every(Boolean)){engine.showInteractionNotice('Erzeuge zuerst an den drei Schattentischen A, B und C Licht und Schatten.');return;}engine.requestCode({title:'Zahlen-Keypad · Labor 1',numeric:true,length:6,source:g,check:value=>shadowSeen.every(Boolean)&&photometer.solved&&/^\d{6}$/.test(value)&&value===code+photometer.code});}});}
 function prop(engine,kind,x,z,variant=0){
  if(kind==='Taschenlampe')return createFlashlight(engine,x,z,variant);
  const g=new THREE.Group();g.name=kind;g.position.set(x,.8,z);const metal=M(0x465862,{metalness:.65}),dark=M(0x28333b),colors=[0xcc5350,0x54aab4,0xe2b449,0x609f75],col=colors[variant%4];
@@ -372,20 +372,20 @@ export function buildLevel(engine){
  for(const [name,t] of Object.entries(LAYOUT)){const g=table(engine,t.x,t.z,t.w,t.d,true);g.name='Tisch '+name;}
  const {A,B,C,E,M1,M2,M3,M4,M5}=LAYOUT;
  const aS=at(A,0,.72,1.45),aB=at(A,0,-.76,1.45),aFace=aB.clone().add(V(0,0,.0225));
- screen(engine,aB,1.92,.94);
- [-.57,.57].forEach((u,i)=>sculpture(engine,{source:aS,board:aFace,right:X,digits:[{digit:code[i],u,w:.39,h:.68}],centerU:u,t:.54,initial:i?-90:90,tilt:i?90:-90,name:`Skulptur ${i+1}`}));
+ const aScreen=screen(engine,aB,1.92,.94);
+ const aObjects=[-.57,.57].map((u,i)=>sculpture(engine,{source:aS,board:aFace,right:X,digits:[{digit:code[i],u,w:.39,h:.68}],centerU:u,t:.54,initial:i?-90:90,tilt:i?90:-90,name:`Skulptur ${i+1}`}));
  const offset=(source,t,x,z)=>at(t,x,z,source.y).sub(source);
  // Lampen starten auf zentralen Materialtischen, nicht auf ihren Zielringen.
- lamp(engine,aS,aFace,-30,'Lampe A',36,46,X,offset(aS,M1,-1.10,-.18),true,30);
+ const aLamp=lamp(engine,aS,aFace,-30,'Lampe A',36,46,X,offset(aS,M1,-1.10,-.18),true,30);
  const bS=at(B,.72,0,1.45),bB=at(B,-.76,0,1.45),bR=V(0,0,-1),bFace=bB.clone().add(V(.0225,0,0));
- screen(engine,bB,1.54,.94,Math.PI/2);
- sculpture(engine,{source:bS,board:bFace,right:bR,digits:[{digit:code[2],u:-.33,w:.35,h:.68},{digit:code[3],u:.33,w:.35,h:.68}],t:.54,initial:90,tilt:90,name:'Metallskulptur B'});
- lamp(engine,bS,bFace,30,'Lampe B',36,43,X,offset(bS,M2,-1.10,-.18),true,-30);
+ const bScreen=screen(engine,bB,1.54,.94,Math.PI/2);
+ const bObject=sculpture(engine,{source:bS,board:bFace,right:bR,digits:[{digit:code[2],u:-.33,w:.35,h:.68},{digit:code[3],u:.33,w:.35,h:.68}],t:.54,initial:90,tilt:90,name:'Metallskulptur B'});
+ const bLamp=lamp(engine,bS,bFace,30,'Lampe B',36,43,X,offset(bS,M2,-1.10,-.18),true,-30);
  const cS=at(C,-.72,0,1.45),cB=at(C,.76,0,1.45),cFace=cB.clone().add(V(-.0225,0,0));
- screen(engine,cB,1.20,.94,-Math.PI/2);
+ const cScreen=screen(engine,cB,1.20,.94,-Math.PI/2);
  const ring=[];for(let i=0;i<24;i++){const a=i*Math.PI/12;ring.push(rect(.29*Math.cos(a),.29*Math.sin(a),.10,.075,a+Math.PI/2));}ring.push(rect(0,0,.74,.08,Math.PI/4));
- sculpture(engine,{source:cS,board:cFace,right:Z,polys:ring,t:.54,initial:0,name:'Zahnrad-Warnskulptur',rotatable:false});
- lamp(engine,cS,cFace,-30,'Lampe C',36,40,Z,offset(cS,M1,.05,-.18));
+ const cObject=sculpture(engine,{source:cS,board:cFace,right:Z,polys:ring,t:.54,initial:0,name:'Zahnrad-Warnskulptur',rotatable:false});
+ const cLamp=lamp(engine,cS,cFace,-30,'Lampe C',36,40,Z,offset(cS,M1,.05,-.18));
  // Alle Geräte erhalten lokale Tischplätze. 2 Reihen, mit Abstand zu den Kanten.
  lamp(engine,at(M2,.1,-.18,1.45),at(M2,.1,.6,1.45),30,'Lampe D',30,36,X,V(),false);
  const put=(t,kind,x,z,variant=0)=>{const q=at(t,x,z);return prop(engine,kind,q.x,q.z,variant);};
@@ -404,7 +404,21 @@ export function buildLevel(engine){
  // Alle drei Player gemeinsam beim Ausgang anhalten.
  const players=[mediaE,mediaA,mediaB];
  const media={powerOff(){players.forEach(p=>p.powerOff());},dispose(){players.forEach(p=>p.dispose());}};engine.wallMedia=media;
- terminal(engine,code,photometer);
+ const shadowSeen=[false,false,false],checks=[[aLamp,aScreen,aObjects],[bLamp,bScreen,[bObject]],[cLamp,cScreen,[cObject]]],shadowRay=new THREE.Raycaster();
+ function observeShadow(fixture,screen,objects){
+  if(!fixture.light.visible||fixture.light.intensity<=0)return false;
+  fixture.update();screen.updateWorldMatrix(true,false);objects.forEach(o=>o.updateWorldMatrix(true,true));
+  const origin=fixture.light.position.clone(),axis=fixture.light.target.position.clone().sub(origin).normalize(),cos=Math.cos(fixture.light.angle),{width,height}=screen.geometry.parameters;
+  let lit=false,blocked=false;
+  for(let x=0;x<17;x++)for(let y=0;y<11;y++){
+   const point=screen.localToWorld(V(width*(x/16-.5),height*(y/10-.5),.023)),delta=point.clone().sub(origin),length=delta.length(),direction=delta.normalize();
+   if(axis.dot(direction)<cos||length>fixture.light.distance)continue;
+   shadowRay.set(origin,direction);shadowRay.near=.035;shadowRay.far=length-.035;
+   if(shadowRay.intersectObjects(objects,true).some(h=>h.object.castShadow))blocked=true;else lit=true;
+   if(lit&&blocked)return true;
+  }return false;
+ }
+ let nextShadowCheck=0;terminal(engine,code,photometer,shadowSeen);
  const tips=approachInstructions(engine,[
   {table:A,title:'Station A · Schattenrätsel',lines:['Suche die Lampe A und stelle ihren Fuss in den Ring.','Rechtsklick: Licht einschalten.','Q/E drehen, R/F kippen: Lampe und beide Skulpturen ausrichten.','Notiere die beiden sichtbaren Schattenziffern (1–2).']},
   {table:B,title:'Station B · Schattenrätsel',lines:['Suche die Lampe B und stelle sie in den Ring.','Schalte die Lampe ein und richte sie mit Q/E und R/F aus.','Drehe und kippe die Skulptur. Notiere Ziffern 3–4.']},
@@ -412,5 +426,5 @@ export function buildLevel(engine){
   {table:E,title:'Station E · Fettfleck-Fotometer',lines:['Taschenlampe auf A setzen. Beide Lampen A und C per Rechtsklick einschalten.','Fettfleckpapier zwischen den Filtern suchen und auf B setzen.','Papier anklicken: Q ← Richtung C, E → Richtung A (von vorn). Das Papier rastet an den berechneten Punkten ein. Beide Abstände werden angezeigt.','Betrachte beide Papierseiten selbst. Wenn der Fleck verschwindet, «Brüche kürzen» drücken.','Lies das gekürzte Verhältnis am Digitaldisplay ab (Ziffern 5–6).']}
  ]);
  engine.setCleanup(()=>{tips.dispose();photometer.dispose();media.dispose();if(engine.wallMedia===media)engine.wallMedia=null;engine.ambientLight.intensity=previous.ambient;engine.mainLight.intensity=previous.main;engine.mainLight.castShadow=previous.mainShadow;engine.fillLight.intensity=previous.fill;engine.tableTop.material.color.copy(previous.top);});
- engine.setUpdate(dt=>{trace(dt);spin(dt);photometer.update();});
+ engine.setUpdate(dt=>{trace(dt);spin(dt);photometer.update();nextShadowCheck-=dt;if(nextShadowCheck<=0){nextShadowCheck=.20;checks.forEach((a,i)=>{if(!shadowSeen[i]&&observeShadow(...a))shadowSeen[i]=true;});}});
 }

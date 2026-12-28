@@ -1,7 +1,7 @@
 // Optik-Labor V5.10 – Level 2: Bauklötzestadt / Zentralprojektion.
 // Unabhängiges ES-Modul. Alle Masse in Metern; Y ist oben.
-import {THREE, TABLE, box, glassMaterial, createShadowSpotLight, createLabFlashlight} from './engine.js?v=5.81';
-import {installWallVideo} from './wall-video.js?v=5.81';
+import {THREE, TABLE, box, glassMaterial, createShadowSpotLight, createLabFlashlight} from './engine.js?v=5.82';
+import {installWallVideo} from './wall-video.js?v=5.82';
 
 export const INSTRUCTIONS = 'Untersuche zuerst Kernschatten und Halbschatten: Suche zwei kleine Lampen, einen Quader und sechs Beschriftungsschilder. Baue den Versuch an der Wand auf, schalte die Lampen mit Rechtsklick ein und ordne die Schilder den freien Aufnahmen zu. Erst danach öffnet sich die nächste Aufgabe.';
 // Lokale Videodatei (wie in Labor 1). Einfach durch eigene MP4 ersetzen.
@@ -222,6 +222,20 @@ function buildTestStation(engine,x,z,title){
  let on=false;function toggle(){on=!on;beam.setOn(on);bulb.emissiveIntensity=on?3:0;}
  engine.register(base,{interactive:true,rotatable:true,rotationTarget:head,rotationStep:15,fixedPivot:true,compoundCollider:true,onClick:toggle,onRightClick:toggle});
  engine.trackSpotLight(beam.light,null);
+ const ray=new THREE.Raycaster();let observed=false;
+ return {get observed(){return observed;},observe(bodies){
+  if(observed||!on||!bodies.length)return;
+  const origin=beam.light.getWorldPosition(V()),axis=beam.light.target.getWorldPosition(V()).sub(origin).normalize();
+  const meshes=bodies.map(b=>b.mesh);for(const m of meshes)m.updateWorldMatrix(true,false);
+  let blocked=false,lit=false;
+  for(let iy=0;iy<15;iy++)for(let ix=0;ix<19;ix++){
+   const point=V(cx+1.20*(ix/18-.5),1.312+1.0*(iy/14-.5),z-.48);
+   const d=point.sub(origin),length=d.length();d.normalize();if(d.dot(axis)<Math.cos(beam.light.angle))continue;
+   ray.set(origin,d);ray.near=.025;ray.far=length-.025;
+   if(ray.intersectObjects(meshes,false).length)blocked=true;else lit=true;
+   if(blocked&&lit){observed=true;engine.audio.play('confirm');return;}
+  }
+ }};
 }
 function microscope(engine,x,z){
  const g=new THREE.Group();g.name='Mikroskop';g.position.set(x,.8,z);const metal=M(0xc8d0cc),dark=M(0x283941);
@@ -240,11 +254,11 @@ function oscilloscope(engine,x,z){
  engine.register(g,{draggable:true,rotatable:true,interactive:true,onRightClick(){on=!on;}});
  return dt=>{if(on)phase+=dt*4;ctx.fillStyle='#09291b';ctx.fillRect(0,0,320,180);if(on){ctx.strokeStyle='#28593d';ctx.lineWidth=1;for(let i=0;i<320;i+=32){ctx.beginPath();ctx.moveTo(i,0);ctx.lineTo(i,180);ctx.stroke();}for(let j=0;j<180;j+=30){ctx.beginPath();ctx.moveTo(0,j);ctx.lineTo(320,j);ctx.stroke();}ctx.strokeStyle='#89f8a7';ctx.lineWidth=3;ctx.beginPath();for(let i=0;i<320;i++){const y=90+48*Math.sin(i*.045+phase);i?ctx.lineTo(i,y):ctx.moveTo(i,y);}ctx.stroke();}tex.needsUpdate=true;};
 }
-function terminal(engine,verify){
+function terminal(engine,verify,ready=()=>null){
  const g=new THREE.Group();g.name='9-stelliges Zahlen-Keypad';g.position.set(1.99,1.66,-8.16);const metal=M(0x263740,{metalness:.45});g.add(box(.65,.78,.18,metal));
  const display=textMesh('PIN · •••••••••',.55,.12,{bg:'#0b2523',fg:'#8be2b9'});display.position.set(0,.29,.092);g.add(display);
  for(let i=0;i<12;i++){const x=(i%3-1)*.165,y=.10-Math.floor(i/3)*.14;g.add(box(.13,.108,.036,M(0x697c83),x,y,.10));const m=textMesh(['1','2','3','4','5','6','7','8','9','C','0','OK'][i],.11,.087);m.position.set(x,y,.12);g.add(m);}
- engine.register(g,{interactive:true,onClick(){engine.requestCode({title:'Zahlen-Keypad · Labor 2',numeric:true,length:9,source:g,check:verify});}});
+ engine.register(g,{interactive:true,onClick(){const missing=ready();if(missing){engine.showInteractionNotice(missing);return;}engine.requestCode({title:'Zahlen-Keypad · Labor 2',numeric:true,length:9,source:g,check:verify});}});
 }
 function chart(engine,path,position,yaw,kind){
  // Sofort lesbare Lehrtafel als Fallback. Die eigene PNG-Datei kann später
@@ -270,7 +284,7 @@ function buildShadowCity(engine){
  // Schmale Seitentische mit 2 x 6 Körpern. Von beiden Längsseiten erreichbar.
  table(engine,-4.7,-1.55,3.25,1.06,true);table(engine,4.7,-1.55,3.25,1.06,false);
  sign(engine,'B · KÖRPERWERKBANK',1.7,.13,-4.7,.72,-1.01);sign(engine,'C · KÖRPERSAMMLUNG',1.7,.13,4.7,.72,-1.01);
- buildTestStation(engine,-4.7,1.35,'B · SCHATTENPRÜFSTAND');buildTestStation(engine,4.7,1.35,'C · SCHATTENPRÜFSTAND');
+ const tests=[buildTestStation(engine,-4.7,1.35,'B · SCHATTENPRÜFSTAND'),buildTestStation(engine,4.7,1.35,'C · SCHATTENPRÜFSTAND')];
  // Zwei Taschenlampen, bequem von der Vorderseite der Prüftische erreichbar.
  createLabFlashlight(engine,-4.54,1.71,PI/2);createLabFlashlight(engine,4.86,1.71,PI/2);
  microscope(engine,-3.78,1.12);testTubes(engine,-3.78,1.65);const trace=oscilloscope(engine,5.40,1.12);testTubes(engine,5.43,1.65);
@@ -290,7 +304,7 @@ function buildShadowCity(engine){
  function unlock(){if(unlocked)return;unlocked=true;screen.setTargets(targets);order.forEach((spec,i)=>{const side=i<13?-1:1,k=i%13,x=side*4.7+(k%7-3)*.43,z=-1.55+(Math.floor(k/7)-.5)*.48;bodies.push(makeBody(engine,spec,digits[spec.id],x,z,(Math.floor(Math.random()*4))*PI/2,snapPlacement));});}
  const removeChart1=chart(engine,MEDIA.chart1,V(-8.34,2.0,-4.5),PI/2,1),removeChart2=chart(engine,MEDIA.chart2,V(8.34,2.0,-4.5),-PI/2,2);
  installWallVideo(engine,{videoSrc:MEDIA.videoSrc,videoTitle:MEDIA.videoTitle});
- let solved=false,lastCheck=0;const acceptedCodes=new Set();
+ let solved=false,lastCheck=0,mainObserved=false;const acceptedCodes=new Set();
  function evaluate(){
   const assigned=[];let good=0;
   for(let i=0;i<SLOTS.length;i++){
@@ -304,6 +318,7 @@ function buildShadowCity(engine){
    // Die Slots melden nur Belegung, nicht ob die jeweilige Lösung richtig ist.
    slot.ringMat.color.setHex(b?0x668f9a:0xa0c6cd);
   }
+  if(main.isOn()&&good>0)mainObserved=true;
   const ready=main.isOn()&&good===9&&new Set(assigned).size===9;
   if(ready&&!solved)engine.audio.play('confirm');solved=ready;
   screen.frameMat.color.setHex(ready?0x48bf87:0x617b83);screen.frameMat.emissive.setHex(ready?0x329765:0x142229);screen.frameMat.emissiveIntensity=ready?1.4:.25;
@@ -313,8 +328,8 @@ function buildShadowCity(engine){
  // Ziel-/Slot-Reihenfolge. Kein Schatten-, Licht- oder Positions-Veto bei
  // der Eingabe: der korrekte abgelesene Code muss zuverlässig öffnen.
  const expectedCode=targetIds.map(id=>String(digits[id])).join('');
- acceptedCodes.add(expectedCode);terminal(engine,value=>{if(!unlocked||typeof value!=='string'||!/^\d{9}$/.test(value))return false;evaluate();return acceptedCodes.has(value);});
- const update=dt=>{trace(dt);if(!unlocked)return;lastCheck+=dt;if(lastCheck>=.24){lastCheck=0;evaluate();}};
+ acceptedCodes.add(expectedCode);terminal(engine,value=>{if(!unlocked||typeof value!=='string'||!/^\d{9}$/.test(value))return false;evaluate();return mainObserved&&tests.every(t=>t.observed)&&acceptedCodes.has(value);},()=>!unlocked?'Löse zuerst die Kern- und Halbschatten-Aufgabe.':!tests.every(t=>t.observed)?'Erzeuge mit einem Körper und der Prüflampe an beiden Schattenprüfständen B und C einen sichtbaren Schatten.':!mainObserved?'Erzeuge am Haupttisch einen passenden Schatten mit der Projektionslampe.':null);
+ const update=dt=>{trace(dt);if(!unlocked)return;lastCheck+=dt;if(lastCheck>=.24){lastCheck=0;evaluate();tests.forEach(t=>t.observe(bodies));}};
  const dispose=()=>{engine.wallMedia?.dispose();removeChart1();removeChart2();engine.ambientLight.intensity=previous.ambient;engine.mainLight.intensity=previous.main;engine.mainLight.castShadow=previous.mainShadow;engine.fillLight.intensity=previous.fill;engine.tableTop.material.color.copy(previous.top);};
  return {unlock,update,dispose};
 }
@@ -433,7 +448,7 @@ export function buildLevel(engine){
  const city=buildShadowCity(engine);
  const first=installShadowSpace(engine,()=>{
   city.unlock();
-  engine.setTask('lab','Aufgabe 2 · Baue die Schattenstadt nach. Schalte die Projektionslampe ein, stelle neun passende Körper auf die nummerierten Plätze und lies den neunstelligen Türcode ab.');
+  engine.setTask('lab','Aufgabe 2 · Baue die Schattenstadt nach. Erprobe Körper an beiden Schattenprüfständen. Schalte die Projektionslampe ein, stelle neun passende Körper auf die nummerierten Plätze und lies den neunstelligen Türcode ab.');
  });
  engine.setUpdate(dt=>{first.update();city.update(dt);});engine.setCleanup(()=>city.dispose());
 }

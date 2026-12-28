@@ -1,8 +1,8 @@
 // Modellraum 3A – bewegliche optische Körper, echte Strahlverfolgung.
-import {THREE,V,M,L,TAU,mod,mesh,luminousSphere,station,stand,source,startRoom,modelControls,dial,H} from './model-common.js?v=5.81';
-import {box} from './engine.js?v=5.81';
-import {lamp as level1Lamp} from './level1.js?v=5.81';
-import {createMirrorLighting} from './model-reflection.js?v=5.81';
+import {THREE,V,M,L,TAU,mod,mesh,luminousSphere,station,stand,source,startRoom,modelControls,dial,experimentProgress,H} from './model-common.js?v=5.82';
+import {box} from './engine.js?v=5.82';
+import {lamp as level1Lamp} from './level1.js?v=5.82';
+import {createMirrorLighting} from './model-reflection.js?v=5.82';
 export const INSTRUCTIONS='Erkunde Lichtausbreitung, Randstrahlen und Laserbündel. Nimm Spiegel und Hindernisse auf, verschiebe sie und beobachte die Lichtwege. Q/E dreht den Spiegel. Mit dem blauen i erfährst du mehr.';
 const Y=0xffd53c,RED=0xff2626,UP=V(0,1,0),Z=V(0,0,1),EPS=.002;
 function spotTexture(halo=false,red=false){
@@ -49,7 +49,7 @@ function rayBatch(root,color,{r=.0017,spacing=.78,speed=1.06,arrowR=.005,alpha=.
  return {set,update};
 }
 function movable(engine,station,name,x,z,build,yaw=0){
- const g=new THREE.Group();g.name=name;g.position.set(x,H,z);g.rotation.y=yaw;station.add(g);build(g);g.traverse(o=>{if(o.isMesh){o.castShadow=true;o.receiveShadow=true;}});
+ const g=new THREE.Group();g.name=name;g.position.set(x,H,z);g.rotation.y=yaw;station.add(g);build(g);g.traverse(o=>{if(o.isMesh){o.castShadow=true;o.receiveShadow=true;o.userData.rayExperimentBody=true;}});
  engine.register(g,{draggable:true,rotatable:true,rotationStep:5,rotationKeys:['Q','E'],compoundCollider:true,surface:'both',lift:.13,hoverHint:name+' · aufnehmen / ablegen · Q/E drehen'});
  return g;
 }
@@ -80,7 +80,7 @@ function bulbStation(engine){
  const light=new THREE.PointLight(0xffed8a,25,26,1);light.position.copy(a);light.castShadow=true;light.shadow.mapSize.set(1024,1024);light.shadow.camera.near=.10;light.shadow.camera.far=26;light.shadow.bias=-.0007;g.add(light);
  mirror(engine,g,-1.33,.46,.6);object(engine,g,'Kugel · undurchsichtig',1.62,.38,'sphere',.63);object(engine,g,'Quader · undurchsichtig',-1.43,-.46,'cube',.45);
  let density=.44;dial(engine,g,-.70,.62,{value:density,step:.09,hint:'Strahlendichte · Q/E',change:v=>density=v});
- let on=true;modelControls(engine,g,'Lichtausbreitung','Eine Lichtquelle strahlt in viele Richtungen. Licht breitet sich geradlinig aus, bis es auf ein Hindernis trifft. Ein Planspiegel reflektiert den Strahl mit Einfallswinkel = Ausfallswinkel; ein undurchsichtiger Körper absorbiert bzw. streut Licht und erzeugt einen Schatten. Die Pfeile sind stark verlangsamte Modellstrahlen. Am Drehknopf änderst du die Strahlendichte, nicht die physikalische Helligkeit.',{active:()=>on,toggle(){on=!on;bulb.visible=light.visible=on;}});
+ let on=false;bulb.visible=light.visible=false;modelControls(engine,g,'Lichtausbreitung','Eine Lichtquelle strahlt in viele Richtungen. Licht breitet sich geradlinig aus, bis es auf ein Hindernis trifft. Ein Planspiegel reflektiert den Strahl mit Einfallswinkel = Ausfallswinkel; ein undurchsichtiger Körper absorbiert bzw. streut Licht und erzeugt einen Schatten. Die Pfeile sind stark verlangsamte Modellstrahlen. Am Drehknopf änderst du die Strahlendichte, nicht die physikalische Helligkeit.',{active:()=>on,toggle(){on=!on;bulb.visible=light.visible=on;}});
  return {g,color:Y,on:()=>on,origin:a,options:{spacing:1.35,alpha:.47,r:.0014},rays(){const n=Math.round(24+156*density);return Array.from({length:n},(_,i)=>{const v=1-2*(i+.5)/n,phi=i*Math.PI*(3-Math.sqrt(5)),k=Math.sqrt(1-v*v),dir=V(k*Math.cos(phi),v,k*Math.sin(phi));return {a:a.clone().addScaledVector(dir,.10),d:dir};});}};
 }
 function shadowStation(engine){
@@ -90,7 +90,7 @@ function shadowStation(engine){
  const fixture=level1Lamp(engine,A,B,0,'Gerichtete Labortischlampe',46,18,UP,V(),false,0);
  const opts=engine.objects.get(fixture.base);opts.draggable=false;opts.rotatable=false;opts.hoverHint='Lampe · ein/aus';
  fixture.light.color.setHex(0xffed8a);fixture.light.decay=1;fixture.light.distance=26;fixture.light.shadow.camera.far=26;fixture.light.shadow.mapSize.set(1024,1024);fixture.light.penumbra=.035;
- fixture.update();const originalToggle=opts.onRightClick;originalToggle();let on=true,controls;opts.onRightClick=opts.onClick=()=>{on=!on;originalToggle();controls?.on.refresh();};
+ fixture.update();const originalToggle=opts.onRightClick;let on=false,controls;opts.onRightClick=opts.onClick=()=>{on=!on;originalToggle();controls?.on.refresh();};
  const blocker=movable(engine,g,'Quader · Schattenkörper',-.13,0,m=>{m.add(box(.065,.035,.32,M(0x65696b),0,.0175,0),box(.04,.23,.043,M(0x61676b),0,.145,0),box(.075,.41,.64,M(0xc4c2b9,{roughness:1}),0,.52,0));});
  object(engine,g,'Zylinder · Schattenkörper',-.82,-.46,'cylinder',.42);mirror(engine,g,.85,.44,0);
  receiver(engine,g,sx,a.y,0,1.50,.97,'Schatten-Auffangschirm');
@@ -115,12 +115,13 @@ function laserStation(engine){
  const g=station(engine,{x:0,z:3.65,yaw:Math.PI,w:7,d:1.67,title:'Laserstrahlen'}),a=V(-2.85,1.04,0),lamp=source(g,...a.toArray(),RED,{radius:.052,laser:true});
  receiver(engine,g,2.87,1.04,0,1.47,.86,'Laser-Auffangschirm');
  mirror(engine,g,-.85,.43,Math.PI/4);mirror(engine,g,.80,.43,-Math.PI/4);object(engine,g,'Absorbierende Blende',.20,-.46,'wall',.52);object(engine,g,'Quader · Hindernis',1.90,.46,'cube',.40);object(engine,g,'Zylinder · Hindernis',-1.95,-.46,'cylinder',.39);
- let on=true;modelControls(engine,g,'Laserbündel','Neun enge rote Laserstrahlen zeigen ein nahezu paralleles Lichtbündel. Stelle Spiegel oder Körper in den Lichtweg und drehe die Spiegel mit Q/E. Die Strahlen werden an der tatsächlichen Oberfläche reflektiert oder gestoppt; ein heller Lichtfleck markiert den Auftreffpunkt. Auch weitere Spiegel und Hindernisse in anderen Bereichen können den Strahl treffen.',{active:()=>on,toggle(){on=!on;lamp.visible=on;}});
+ let on=false;lamp.visible=false;modelControls(engine,g,'Laserbündel','Neun enge rote Laserstrahlen zeigen ein nahezu paralleles Lichtbündel. Stelle Spiegel oder Körper in den Lichtweg und drehe die Spiegel mit Q/E. Die Strahlen werden an der tatsächlichen Oberfläche reflektiert oder gestoppt; ein heller Lichtfleck markiert den Auftreffpunkt. Auch weitere Spiegel und Hindernisse in anderen Bereichen können den Strahl treffen.',{active:()=>on,toggle(){on=!on;lamp.visible=on;}});
  return {g,color:RED,on:()=>on,options:{spacing:.68,speed:1.15,r:.0017,arrowR:.0045,alpha:.98},rays(){const paths=[];for(let y=-1;y<=1;y++)for(let z=-1;z<=1;z++)paths.push({a:V(a.x+.06,a.y+y*.026,z*.026),d:V(1,0,0)});return paths;}};
 }
 export function buildLevel(engine){
  engine.modelTableHeight=H;
  const cv=document.createElement('canvas');cv.width=512;cv.height=256;const cc=cv.getContext('2d'),sky=cc.createLinearGradient(0,0,0,256);sky.addColorStop(0,'#bdc4c9');sky.addColorStop(.35,'#ecedf0');sky.addColorStop(.53,'#8b949b');sky.addColorStop(1,'#4c4f4e');cc.fillStyle=sky;cc.fillRect(0,0,512,256);cc.fillStyle='#ffffff';for(const x of [36,196,356])cc.fillRect(x,40,72,19);const env=new THREE.CanvasTexture(cv);env.colorSpace=THREE.SRGBColorSpace;env.mapping=THREE.EquirectangularReflectionMapping;engine.modelMirrorEnv=env;
+ const progress=experimentProgress(engine,{bulb:"Lichtausbreitung und Schattenkörper",shadow:"Randstrahlen und Schatten",laser:"Laser mit einem Spiegel umlenken"});
  const models=[bulbStation(engine),shadowStation(engine),laserStation(engine)],root=new THREE.Group();root.name='Dynamische Strahlen und Auftreffpunkte';root.userData.rayIgnore=true;engine.add(root,{solid:false});
  const ray=new THREE.Raycaster(),batches=models.map(m=>rayBatch(root,m.color,m.options));let countdown=0,t=0,reflection;
  function update(dt){
@@ -133,10 +134,16 @@ export function buildLevel(engine){
     const segments=[];if(m.on()){const q=m.g.getWorldQuaternion(new THREE.Quaternion());for(const {a,d} of m.rays())segments.push(...traceRay(ray,colliders,m.g.localToWorld(a),d.applyQuaternion(q)));}
     if(i<2&&m.on())for(const {origin,direction} of reflection.boundaryRays(i))segments.push(...traceRay(ray,colliders,origin,direction,30,8));
     batches[i].set(segments);
+    if(m.on()){
+     // Opaque body receives light and interrupts at least one optical path.
+     const blocked=segments.some(p=>p.object?.userData.rayExperimentBody&&!p.object.userData.rayMirror);
+     if(i<2&&blocked)progress.mark(i===0?'bulb':'shadow');
+     if(i===2&&segments.some(p=>p.bounce>0&&p.a.distanceTo(p.b)>.04))progress.mark('laser');
+    }
    });
   }
   batches.forEach(b=>b.update(t));
  }
- startRoom(engine,[update],{cleanup(){reflection?.dispose();delete engine.modelTableHeight;delete engine.modelMirrorEnv;env.dispose();}});
- reflection=createMirrorLighting(engine);
+ startRoom(engine,[update],{exit:{canExit:progress.ready,lockedMessage:progress.lockedMessage},cleanup(){reflection?.dispose();delete engine.modelTableHeight;delete engine.modelMirrorEnv;env.dispose();}});
+ reflection=createMirrorLighting(engine);progress.sync();
 }

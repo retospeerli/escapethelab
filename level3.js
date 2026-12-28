@@ -1,6 +1,6 @@
 // Level 3 – Sonne, Erde und Mond. Eigenständiges Modul für V5.20.
-import {THREE,TABLE,EYE,box,glassMaterial,createRoomDimmer,createFloorMaterial,createMuseumWallMaterial} from './engine.js?v=5.81';
-import {installWallVideo} from './wall-video.js?v=5.81';
+import {THREE,TABLE,EYE,box,glassMaterial,createRoomDimmer,createFloorMaterial,createMuseumWallMaterial} from './engine.js?v=5.82';
+import {installWallVideo} from './wall-video.js?v=5.82';
 export const INSTRUCTIONS='Erkunde das Planetarium. Beginne am beleuchteten Wandmonitor neben der Modellsteuerung. Lege die Jahreszeiten- und Monatskacheln in die Bodenfelder. Sortiere die Mondmodelle auf dem Wandtablar durch Aufnehmen und Tauschen; prüfe die Reihe am Knopf. Untersuche das grosse Himmelsmodell, den Finsternis-Experimentiertisch an der Westwand und den Mitfahr-Modus. Löse die Forschungsaufträge in deinem Tempo; die gesammelten vier Ziffern öffnen die Tür.';
 export const MEDIA=Object.freeze({videoSrc:'./assets/video3.mp4',videoTitle:'Sonnenstand Jahreszeiten: 04 Animation Erdbahn',sky:'./textures/milkyway.jpg',constellations:'./textures/constellations.jpg',earth:'./textures/earth_day.jpg',clouds:'./textures/earth_clouds.jpg',moon:'./textures/moon.jpg',moonBoard:'./assets/mondphasen.jpg'});
 const PI=Math.PI,TAU=2*PI, RAD=PI/180;
@@ -121,7 +121,7 @@ function installResearchComputer(engine){
  engine.register(pc,{interactive:true,solid:true,compoundCollider:true,
   hoverHint:'Licht- und Optik-Wiki öffnen',onClick(){engine.requestResearch(pc);}});
 }
-function keypad(engine,verify){const g=orientGroup(V(1.99,1.66,-5.16-WALL_SHIFT),0);g.name='Türterminal · 4-stelliger Code';g.add(box(.65,.78,.18,M(0x263740)));attachText(g,textPanel(.55,.12,'PIN · ••••','#0b2523','#8be2b9'),0,.29,.092);for(let i=0;i<12;i++){const x=(i%3-1)*.165,y=.10-Math.floor(i/3)*.14;g.add(box(.13,.108,.036,M(0x697c83),x,y,.10));attachText(g,textPanel(.11,.087,['1','2','3','4','5','6','7','8','9','C','0','OK'][i]),x,y,.121);}engine.register(g,{interactive:true,onClick(){engine.requestCode({title:'Türterminal · Labor 3',numeric:true,length:4,source:g,check:verify});}});}
+function keypad(engine,verify,ready=()=>true){const g=orientGroup(V(1.99,1.66,-5.16-WALL_SHIFT),0);g.name='Türterminal · 4-stelliger Code';g.add(box(.65,.78,.18,M(0x263740)));attachText(g,textPanel(.55,.12,'PIN · ••••','#0b2523','#8be2b9'),0,.29,.092);for(let i=0;i<12;i++){const x=(i%3-1)*.165,y=.10-Math.floor(i/3)*.14;g.add(box(.13,.108,.036,M(0x697c83),x,y,.10));attachText(g,textPanel(.11,.087,['1','2','3','4','5','6','7','8','9','C','0','OK'][i]),x,y,.121);}engine.register(g,{interactive:true,onClick(){if(!ready()){engine.showInteractionNotice('Schalte die kleine Sonne ein und beobachte je einen Durchlauf der Sonnen- und Mondfinsternis.');return;}engine.requestCode({title:'Türterminal · Labor 3',numeric:true,length:4,source:g,check:verify});}});}
 function addDecor(engine,x,z,yaw,earthMap,kind){const g=orientGroup(V(x,TABLE.y,z),yaw);const metal=M(0x32454c),white=M(0xd8dedb);if(kind===0){g.add(box(.25,.05,.23,metal,0,.025,0),box(.055,.28,.07,white,-.07,.17,0),box(.15,.045,.18,metal,.04,.13,0));const tube=cylinder(.045,.18,white);tube.rotation.z=-.55;tube.position.set(.04,.30,0);g.add(tube);const eyepiece=cylinder(.05,.055,metal);eyepiece.rotation.z=-.55;eyepiece.position.set(-.005,.395,0);g.add(eyepiece);}else if(kind===1){g.add(box(.28,.04,.26,metal,0,.02,0));const globe=sphere(.145,M(0xffffff,{map:earthMap}));globe.position.y=.23;g.add(globe);const stand=cylinder(.018,.12,metal);stand.position.y=.09;g.add(stand);const ring=new THREE.Mesh(new THREE.TorusGeometry(.17,.012,12,64),metal);ring.rotation.z=.41;ring.position.y=.23;g.add(ring);}else{const c=makePanel(.36,.24,(ctx,w,h)=>{ctx.fillStyle='#122233';ctx.fillRect(0,0,w,h);ctx.fillStyle='#e6e9c9';for(let i=0;i<55;i++){const a=(i*379)%w,b=(i*127)%h;ctx.beginPath();ctx.arc(a,b,2+i%4,0,TAU);ctx.fill();}ctx.strokeStyle='#769cae';ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(w*.2,h*.25);ctx.lineTo(w*.5,h*.42);ctx.lineTo(w*.7,h*.2);ctx.stroke();});c.mesh.rotation.x=-PI/2;c.mesh.position.y=.012;g.add(c.mesh);g.add(box(.38,.018,.26,M(0x465f6d),0,.009,0));}engine.add(g,{solid:true});}
 // Sofort sichtbare Canvas-Textur; lokale Originalbilder ersetzen sie asynchron.
 // Die vorhandenen V5.11-Texturen sind zweite Rückfallebene, nicht NASA-Fotos.
@@ -586,7 +586,7 @@ function installEclipseStation(engine,maps){
  }
  stand(marker,P.sunRadius);const earthStand=stand(E,P.earthRadius,.23,.014);
  const {sun:smallSun,halo:smallHalo}=createSun(P.sunRadius);smallSun.position.copy(marker);root.add(smallSun);
- const lamp=new THREE.PointLight(0xffffff,1.5,5.3,1);lamp.position.copy(marker);lamp.castShadow=false;lamp.shadow.mapSize.set(2048,2048);lamp.shadow.camera.near=.025;lamp.shadow.camera.far=5.3;lamp.shadow.camera.updateProjectionMatrix();lamp.shadow.bias=-.00008;root.add(lamp);
+ const lamp=new THREE.PointLight(0xffffff,0,5.3,1);lamp.visible=false;smallSun.material.color.setHex(0x544d39);smallHalo.visible=false;lamp.position.copy(marker);lamp.castShadow=false;lamp.shadow.mapSize.set(2048,2048);lamp.shadow.camera.near=.025;lamp.shadow.camera.far=5.3;lamp.shadow.camera.updateProjectionMatrix();lamp.shadow.bias=-.00008;root.add(lamp);
  const smallEarth=new THREE.Group(),tilt=new THREE.Group(),spin=new THREE.Group();smallEarth.position.copy(E);smallEarth.add(tilt);tilt.rotation.z=-MODEL.tilt;tilt.add(spin);root.add(smallEarth);
  const em=astronomyMaterial(maps.earth,{sun:earthSun,blocker:earthBlocker,sunRadius:P.sunKm/P.earthKm,blockerRadius:P.moonKm/P.earthKm,finite:true,physicalSurface:true,earth:true});
  const earthBall=sphere(P.earthRadius,em);earthBall.castShadow=earthBall.receiveShadow=true;spin.add(earthBall);
@@ -612,7 +612,7 @@ function installEclipseStation(engine,maps){
  for(const inner of [false,true])for(const side of [-1,1]){
   const l=line([V(),V(),V()],inner?0xe9b66c:0x72dcd6,.92);l.frustumCulled=false;l.raycast=()=>{};rays.add(l);raySpecs.push({l,inner,side});
  }
- let mode='solar',running=false,elapsed=0,started=false,on=true,bright=true,lastStatus='',lastPose='',lastTimeLabel='',contact=false,pulseTime=0;
+ let mode='solar',running=false,elapsed=0,started=false,on=false,bright=true,lastStatus='',lastPose='',lastTimeLabel='',contact=false,pulseTime=0;
  // Bestehende Tafeln bleiben an der Westwand; der Bereich über der
  // freistehenden Mondbahn und der Gehweg hinter dem Tisch bleiben frei.
  const wallSignZ=-PLANETARIUM_HALF-x+.18;
@@ -633,13 +633,14 @@ function installEclipseStation(engine,maps){
  // Ein rundes Info-Signet liegt neben der Tastergruppe auf dem Tisch.
  // Kein Quiz und keine Auswirkung auf die Lösung des Levels.
  const info=new THREE.Group();info.position.set(1.04,TABLE.y,P.tableDepth/2-.12);info.name='Information zum Finsternismodell';root.add(info);
- const infoBody=M(0x275466,{emissive:0x1d667e,emissiveIntensity:.35});
+ const infoBody=M(0x1566b8,{emissive:0x1566b8,emissiveIntensity:.35});info.userData.infoPulse=t=>{infoBody.emissiveIntensity=.42+.65*(.5+.5*Math.sin(t*3.4));};
  infoBody.userData.planetariumControl=true;infoBody.userData.eclipseTableControl=true;
  const infoBase=cylinder(.080,.020,infoBody);infoBase.position.y=.010;infoBase.castShadow=false;info.add(infoBase);
  const infoFace=makePanel(.148,.148,(c,W,H)=>{c.fillStyle='#174657';c.fillRect(0,0,W,H);c.fillStyle='#e5f8ff';c.font=`bold ${Math.round(H*.76)}px system-ui`;c.textAlign='center';c.textBaseline='middle';c.fillText('i',W*.5,H*.53);});
  infoFace.mesh.geometry.dispose();infoFace.mesh.geometry=new THREE.CircleGeometry(.074,64);
  infoFace.mesh.rotation.x=-PI/2;infoFace.mesh.position.y=.021;infoFace.mesh.material.userData.eclipseTableControl=true;info.add(infoFace.mesh);
  engine.register(info,{interactive:true,solid:false,hoverHint:'Warum ist das Modell nicht massstäblich?',onClick:()=>engine.canvas.dispatchEvent(new Event('eclipse-info'))});
+ const seenEclipses=new Set();
  function choose(kind){mode=kind;running=false;elapsed=0;started=false;sync();}
  // Segment auf den experimentellen Tischbereich beschraenken (X/Z).
  function clipSegment(from,to){
@@ -693,6 +694,7 @@ function installEclipseStation(engine,maps){
   moonSun.copy(pose.physicalMoon).negate().divideScalar(P.moonKm).applyAxisAngle(Y,yaw);
   moonBlocker.copy(pose.physicalEarth).sub(pose.physicalMoon).divideScalar(P.moonKm).applyAxisAngle(Y,yaw);
   contact=eclipseTableContact(P,pose,mode);
+  if(on&&started&&contact)seenEclipses.add(mode);
   }
   const blocked=1-solarVisibility(V(),moonSun,P.sunKm/P.moonKm,moonBlocker,P.earthKm/P.moonKm);
   // Rotes, durch die Erdatmosphäre gebrochenes Licht ist eine didaktische
@@ -722,7 +724,7 @@ function installEclipseStation(engine,maps){
   }
  }
  sync();
- return {lamp,bodyRoots:[smallSun,smallEarth,smallMoon],setBright(value){bright=value;sync();},update(dt){pulseTime+=dt;if(running){elapsed=Math.min(P.duration,elapsed+dt);if(elapsed>=P.duration)running=false;}sync();},dispose(){lamp.dispose();}};
+ return {lamp,get solved(){return seenEclipses.has('solar')&&seenEclipses.has('lunar');},bodyRoots:[smallSun,smallEarth,smallMoon],setBright(value){bright=value;sync();},update(dt){pulseTime+=dt;if(running){elapsed=Math.min(P.duration,elapsed+dt);if(elapsed>=P.duration)running=false;}sync();},dispose(){lamp.dispose();}};
 }
 
 // Mitfahrmodus: nur das astronomische Modell bleibt sichtbar.
@@ -822,7 +824,7 @@ export function buildLevel(engine){
  installResearchComputer(engine);
  // Lokales MP4 als echte VideoTexture. Kein YouTube, kein Browserdialog.
  installWallVideo(engine,{videoSrc:MEDIA.videoSrc,videoTitle:MEDIA.videoTitle,wallZ:5.28+WALL_SHIFT});
- keypad(engine,value=>research.verify(value));
+ keypad(engine,value=>research.verify(value),()=>eclipseStation.solved);
  roomDimmer=createRoomDimmer(engine.scene,{exclude:[sunlight,eclipseStation.lamp],ambient:.12});
  // Beschriftungen und Cockpit-Tasten bleiben als schwache Eigenleuchter lesbar.
  // Andere Emissionen (z.B. grüne Stations-LEDs) werden beim Rendern begrenzt.
