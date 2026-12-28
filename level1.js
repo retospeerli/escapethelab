@@ -1,8 +1,8 @@
 // LABOR 1 – DAS 3D-SCHATTENSPIEL
 // Eigenständiges Modul für V5.7. Keine Codebilder: alle Schatten entstehen
 // durch tatsächliche, perspektivisch konstruierte 3D-Körper und SpotLights.
-import {THREE,TABLE,REACH,box,glassMaterial} from './engine.js?v=5.80';
-import {installWallVideo} from './wall-video.js?v=5.80';
+import {THREE,TABLE,REACH,box,glassMaterial} from './engine.js?v=5.81';
+import {installWallVideo} from './wall-video.js?v=5.81';
 
 export const INSTRUCTIONS = "Suche die Lampen für Station A und B im Raum und stelle sie auf die markierten Plätze. Richte Lampenkopf und Skulptur mit Q/E/R/F so aus, dass die Schattenziffern erscheinen. Station A liefert die ersten zwei Ziffern, Station B die nächsten zwei. Station C ist ein Materialtest ohne Code. Am Fettfleck-Fotometer E suchst du eine Taschenlampe und das Fettfleckpapier, setzt beides auf A und B, schaltest die Referenzlampe C ein und verschiebst das Papier mit Q/E auf der Schiene, bis der Fleck verschwindet. Danach kürzt du das Verhältnis A : C und erhältst die letzten zwei Ziffern. Die Beamer an der Wand zeigen ergänzende Videos.";
 const V=(x=0,y=0,z=0)=>new THREE.Vector3(x,y,z);
@@ -142,11 +142,11 @@ function screen(engine,center,width,height,yaw=0){
 // Bewegliche Gelenkarmlampe: der Ursprung des Kopfes ist die Spitze der Birne.
 // Die offene Seite des Schirms ist lokal +Z (Object3D.lookAt richtet +Z aus).
 export function lamp(engine,source,target,initialPitch,name,intensity,angle=42,pitchAxis=X,offset=V(),calibrate=true,initialYaw=0){
- const basePos=V(source.x,.8,source.z),metal=M(0x33424c,{metalness:.67,roughness:.35}),shade=M(0x2b6771,{metalness:.50,roughness:.38,side:THREE.DoubleSide});
+ const tableHeight=engine.modelTableHeight??.8,basePos=V(source.x,tableHeight,source.z),metal=M(0x33424c,{metalness:.67,roughness:.35}),shade=M(0x2b6771,{metalness:.50,roughness:.38,side:THREE.DoubleSide});
  const base=new THREE.Group();base.name=name;base.position.copy(basePos).add(offset);
  base.add(cylinder(.15,.18,.09,metal,0,.045,0));
  // Der Rig speichert die Weltrotation; der sichtbare Kopf folgt dem echten Ziel.
- const aimRig=new THREE.Group();aimRig.position.set(0,source.y-.8,0);base.add(aimRig);
+ const aimRig=new THREE.Group();aimRig.position.set(0,source.y-tableHeight,0);base.add(aimRig);
  const lampHead=new THREE.Group();lampHead.name=name+' – Lampenkopf';aimRig.add(lampHead);
  const shell=new THREE.Mesh(new THREE.CylinderGeometry(.14,.063,.17,32,1,true),shade);
  shell.rotation.x=Math.PI/2;shell.position.z=-.11;shell.castShadow=true;shell.receiveShadow=true;lampHead.add(shell);

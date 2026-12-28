@@ -1,6 +1,7 @@
 // Modellraum 4A – stationäre Feldvektoren, spektrale Welle und matte RGB-Reflexion.
-import {THREE,V,M,L,TAU,clamp,mod,PALETTE,mesh,glow,line,dynamicLine,waveCurve,pulseArrows,luminousSphere,station,stand,source,startRoom,modelControls,roundControl,slider,dial,H} from './model-common.js?v=5.80';
-import {box} from './engine.js?v=5.80';
+import {THREE,V,M,L,TAU,clamp,mod,PALETTE,mesh,glow,line,dynamicLine,waveCurve,pulseArrows,luminousSphere,station,stand,source,startRoom,modelControls,roundControl,slider,dial,H} from './model-common.js?v=5.81';
+import {box} from './engine.js?v=5.81';
+import {spectralColor as prismSpectrumColor} from './level4.js?v=5.81';
 export const INSTRUCTIONS='Erkunde elektromagnetische Wellen, Farbreflexion, Doppelspalt und Dispersion. Die blauen Info-Tasten erklären die Modelle.';
 const C=PALETTE;
 // Wellenlänge in nm; sichtbares Spektrum und sanfte Falschfarben ausserhalb davon.
@@ -26,11 +27,11 @@ function emStation(engine){
  const lamp=source(g,x0,y,z,0xffffff,{radius:.050,laser:true});
  glow(g,V(x0,y,z),V(x1,y,z),0x52626b,.003,.8);
  const filter=new THREE.Group();filter.position.set(0,y,z);g.add(filter);
- const rim=mesh(filter,new THREE.TorusGeometry(.43,.025,10,64),M(0x73808a,{metalness:.7}));rim.rotation.y=Math.PI/2;
- const glass=mesh(filter,new THREE.CircleGeometry(.405,64),new THREE.MeshBasicMaterial({color:0x83b9c2,side:THREE.DoubleSide,transparent:true,opacity:.11,depthWrite:false}));glass.rotation.y=Math.PI/2;glass.raycast=()=>{};
+ const rim=mesh(filter,new THREE.TorusGeometry(.43,.042,16,64),M(0x171a1d,{roughness:.42,metalness:.48}));rim.rotation.y=Math.PI/2;
+ const glass=mesh(filter,new THREE.CircleGeometry(.405,64),new THREE.MeshBasicMaterial({color:0x171c22,side:THREE.DoubleSide,transparent:true,opacity:.18,depthWrite:false}));glass.rotation.y=Math.PI/2;glass.raycast=()=>{};
  const grid=new THREE.Group();filter.add(grid);
- for(let k=-5;k<=5;k++){const zz=k*.063,hh=Math.sqrt(.39*.39-zz*zz);glow(grid,V(0,-hh,zz),V(0,hh,zz),0x415665,.0025,.8);}
- glow(grid,V(-.015,-.38,0),V(-.015,.38,0),0xc6a45c,.006,1);stand(g,0,0,.035);
+ for(let k=-6;k<=6;k++){const zz=k*.061,hh=Math.sqrt(.398*.398-zz*zz);grid.add(box(.034,2*hh,.022,M(0x101214,{roughness:.9}),0,0,zz));}
+ stand(g,0,0,.035);
  const waves=[waveCurve(r,180,C.red,.0052),waveCurve(r,180,C.blue,.0052),waveCurve(r,180,C.red,.0052),waveCurve(r,180,C.blue,.0052)];
  const halos=Array.from({length:4},()=>waveCurve(r,180,0xffffff,.012));
  halos.forEach(w=>{w.obj.material.transparent=true;w.obj.material.depthWrite=false;w.obj.material.blending=THREE.AdditiveBlending;w.obj.material.opacity=.15;});
@@ -103,7 +104,7 @@ function colorStation(engine){
 // Komplexe Amplituden der linearen 2-D-Wellengleichung.
 // Zylinderwellen (Huygens, mit abstandsabhängiger Ausbreitung) werden
 // über die endliche Spaltbreite kohärent integriert.
-const SLIT={sourceX:-2.50,wallX:-.26,screenX:2.77,zMax:1.54,sep:.88,width:.18,lambda:.18};
+const SLIT={sourceX:-2.50,wallX:-.26,screenX:2.77,zMax:1.54,sep:1.04,width:.52,lambda:.13};
 function circularWave(x,z,xs,zs,k){
  const dx=x-xs,dz=z-zs,d=Math.hypot(dx,dz),r=Math.max(.045,d);
  if(dx<-.0001)return [0,0];
@@ -114,13 +115,13 @@ export function slitField(x,z,double=false){
  const {sourceX,wallX,sep,width,lambda}=SLIT,k=TAU/lambda;
  if(x<wallX){return circularWave(x,z,sourceX,0,k);}
  let re=0,im=0;
- const centres=double?[-sep/2,sep/2]:[-sep/2];
+ const centres=double===true||double==='both'?[-sep/2,sep/2]:double==='right'?[sep/2]:[-sep/2];
  for(const c of centres){
   // Kohärente Beleuchtungsphase an jedem Punkt der Öffnung.
-  for(let i=0;i<9;i++){
-   const zs=c+width*((i+.5)/9-.5),[ar,ai]=circularWave(wallX,zs,sourceX,0,k);
+  for(let i=0;i<21;i++){
+   const zs=c+width*((i+.5)/21-.5),[ar,ai]=circularWave(wallX,zs,sourceX,0,k);
    const [br,bi]=circularWave(x,z,wallX,zs,k);
-   re+=(ar*br-ai*bi)/9;im+=(ar*bi+ai*br)/9;
+   re+=(ar*br-ai*bi)/21;im+=(ar*bi+ai*br)/21;
   }
  }
  return [re,im];
@@ -165,7 +166,7 @@ function waveSurface(root,x0,x1,zMax,double,upstream,reference){
   float grid=1.0-min(min(a.x,a.y),1.0);water=mix(water,vec3(.05,.09,.11),grid*.48);
   gl_FragColor=vec4(clamp(water,0.0,1.0),.58+top*.22+fresnel*.12);
  }`});
- const o=mesh(root,geo,material);o.name=upstream?'Kreisförmige Wellen hinter dem Quellspalt':double?'Wellenfeld Doppelspalt':'Wellenfeld Einzelspalt';o.raycast=()=>{};o.frustumCulled=false;return o;
+ const o=mesh(root,geo,material);o.name=upstream?'Kreisförmige Wellen hinter dem Quellspalt':(double===true||double==='both')?'Wellenfeld Doppelspalt':double==='right'?'Wellenfeld Einzelspalt rechts':'Wellenfeld Einzelspalt links';o.raycast=()=>{};o.frustumCulled=false;return o;
 }
 function interferenceStation(engine){
  const g=station(engine,{x:-4.25,z:4.0,yaw:Math.PI,w:6.5,d:3.6,title:'Einzel- und Doppelspalt'}),waveRoot=new THREE.Group();g.add(waveRoot);
@@ -180,33 +181,34 @@ function interferenceStation(engine){
  for(const [a,b] of [[edges[0],edges[1]],[edges[2],edges[3]],[edges[4],edges[5]]])g.add(box(.065,.78,b-a,bar,wallX,y,(a+b)/2));
  for(const z of [-sep/2,sep/2])for(const k of [-1,1])g.add(box(.065,.115,width,bar,wallX,y+k*.333,z));
  g.add(box(.11,.025,2*zMax+.04,M(0x86929a,{metalness:.72}),wallX-.035,y+.41,0),box(.11,.025,2*zMax+.04,M(0x86929a,{metalness:.72}),wallX-.035,y-.40,0));
- const cover=new THREE.Group();cover.position.set(wallX-.061,y,sep/2);g.add(cover);
- cover.add(box(.04,.79,width+.085,M(0x929d9f,{metalness:.65,roughness:.40}),0,0,0),box(.045,.045,width+.14,bar,0,.36,0),box(.045,.045,width+.14,bar,0,-.36,0));
+ const covers=[-1,1].map(side=>{const cover=new THREE.Group();cover.position.set(wallX-.061,y,side*sep/2);g.add(cover);
+  cover.add(box(.04,.79,width+.035,M(0x929d9f,{metalness:.65,roughness:.40}),0,0,0),box(.045,.045,width+.06,bar,0,.36,0),box(.045,.045,width+.06,bar,0,-.36,0));return cover;});
+ covers[0].position.z=-sep/2-.63;
  // Display maps every horizontal sample of the entire computed wave field.
  const screenW=2*zMax+.12,screenH=.96;
  g.add(box(.068,screenH+.06,screenW+.06,bar,screenX+.035,y+.11,0),box(.22,.039,screenW+.08,bar,screenX,H+.021,0));
  const cv=document.createElement('canvas');cv.width=1200;cv.height=420;const ctx=cv.getContext('2d');
  const tex=new THREE.CanvasTexture(cv);tex.colorSpace=THREE.SRGBColorSpace;
  const screen=mesh(g,new THREE.PlaneGeometry(screenW,screenH),new THREE.MeshBasicMaterial({map:tex,toneMapped:false}),screenX-.001,y+.11,0);screen.rotation.y=-Math.PI/2;
- let maxI=0;const intensities=[false,true].map(double=>Array.from({length:cv.width},(_,i)=>{const z=(i/(cv.width-1)-.5)*screenW;if(Math.abs(z)>zMax)return 0;const [a,b]=slitField(screenX,z,double),I=a*a+b*b;maxI=Math.max(I,maxI);return I;}));
- function drawScreen(double){
-  const data=ctx.createImageData(cv.width,cv.height),values=intensities[double?1:0];
+ let maxI=0;const intensities=['left','right','both'].map(double=>Array.from({length:cv.width},(_,i)=>{const z=(i/(cv.width-1)-.5)*screenW;if(Math.abs(z)>zMax)return 0;const [a,b]=slitField(screenX,z,double),I=a*a+b*b;maxI=Math.max(I,maxI);return I;}));
+ function drawScreen(mode){
+  const data=ctx.createImageData(cv.width,cv.height),values=intensities[mode];
+  const peak=Math.max(...values);
   for(let x=0;x<cv.width;x++)for(let j=0;j<cv.height;j++){
-   const f=clamp(values[x]/maxI,0,1),v=Math.pow(f,.72)*Math.exp(-Math.pow((j/cv.height-.5)/.255,4)),k=(j*cv.width+x)*4;
+   const f=clamp(values[x]/(mode===2?maxI:peak),0,1),v=Math.pow(f,.57)*Math.exp(-Math.pow((j/cv.height-.5)/.255,4)),k=(j*cv.width+x)*4;
    data.data[k]=Math.round(12+v*243);data.data[k+1]=Math.round(9+v*57);data.data[k+2]=Math.round(12+v*47);data.data[k+3]=255;
   }ctx.putImageData(data,0,0);tex.needsUpdate=true;
  }
  const front=waveSurface(waveRoot,sourceX+.006,wallX-.035,zMax,false,true,1.20),
-  single=waveSurface(waveRoot,wallX+.035,screenX-.012,zMax,false,false,.82),
-  both=waveSurface(waveRoot,wallX+.035,screenX-.012,zMax,true,false,.82);
- single.visible=true;both.visible=false;
- let show=true,double=false,t=0;drawScreen(false);
- const change=roundControl(engine,g,-.65,1.50,{symbol:'Ⅱ',color:0x475864,active:()=>double,hint:'Einzelspalt / Doppelspalt · Abdeckung verschieben',action(){double=!double;single.visible=!double;both.visible=double;drawScreen(double);}});
- // Small instrument label rather than a display board.
- const lab=document.createElement('canvas');lab.width=256;lab.height=96;const lc=lab.getContext('2d');lc.fillStyle='#283038';lc.fillRect(0,0,256,96);lc.fillStyle='#fff';lc.font='bold 29px system-ui';lc.textAlign='center';lc.textBaseline='middle';lc.fillText('1 / 2 Spalte',128,48);const lt=new THREE.CanvasTexture(lab);lt.colorSpace=THREE.SRGBColorSpace;
- const label=mesh(g,new THREE.PlaneGeometry(.43,.16),new THREE.MeshBasicMaterial({map:lt,toneMapped:false}),-.65,H+.002,1.29);label.rotation.x=-Math.PI/2;label.raycast=()=>{};
- modelControls(engine,g,'Einzel- und Doppelspalt',()=> (double?'Beide Spalte sind offen.':'Nur ein Spalt ist offen.')+'\nDer rote Laser trifft zuerst auf einen einzelnen schmalen Quellspalt. Dahinter breiten sich kreisförmige, kohärente Wellen aus. Die bewegliche Abdeckung öffnet oder schliesst den zweiten Spalt. Die Oberfläche ist ein räumliches Wasserwellenmodell: Jede Höhe entsteht durch die mathematische Überlagerung der Wellen; rote Kämme zeigen positive Auslenkung.\nWo Wellenberge und Wellentäler zusammentreffen, löschen sie sich aus. Der Schirm zeigt die zeitlich gemittelte Intensität desselben Wellenfeldes. Beim Einzelspalt erscheint ein breites Beugungsmaximum, beim Doppelspalt mehrere helle und dunkle Streifen. Die Wellenlänge ist stark vergrössert. Mit dem roten Knopf blendest du nur die Wellenfläche aus.',{active:()=>show,toggle(){show=!show;waveRoot.visible=show;}});
- return dt=>{t+=dt;cover.position.z+=(sep/2+(double?.37:0)-cover.position.z)*Math.min(1,dt*9);for(const o of [front,single,both])o.material.uniforms.phase.value=t*TAU*.85;};
+  fields=['left','right','both'].map(mode=>waveSurface(waveRoot,wallX+.035,screenX-.012,zMax,mode,false,.60));
+ let show=true,mode=0,t=0;fields.forEach((o,i)=>o.visible=i===0);drawScreen(0);
+ const lab=document.createElement('canvas');lab.width=360;lab.height=96;const lc=lab.getContext('2d'),lt=new THREE.CanvasTexture(lab);lt.colorSpace=THREE.SRGBColorSpace;
+ const states=['Links','Rechts','Beide'];
+ function drawLabel(){lc.fillStyle='#283038';lc.fillRect(0,0,360,96);lc.fillStyle='#fff';lc.font='bold 40px system-ui';lc.textAlign='center';lc.textBaseline='middle';lc.fillText(states[mode]+' offen',180,48);lt.needsUpdate=true;}
+ const label=mesh(g,new THREE.PlaneGeometry(.62,.16),new THREE.MeshBasicMaterial({map:lt,toneMapped:false}),-.78,H+.002,1.29);label.rotation.x=-Math.PI/2;label.raycast=()=>{};drawLabel();
+ roundControl(engine,g,-.78,1.50,{symbol:'↔',color:0x475864,active:()=>true,hint:'Spalt öffnen · links → rechts → beide',action(){mode=(mode+1)%3;fields.forEach((o,i)=>o.visible=i===mode);drawScreen(mode);drawLabel();}});
+ modelControls(engine,g,'Einzel- und Doppelspalt',()=>states[mode]+' offen.\nDer rote Laser trifft zuerst auf einen schmalen Quellspalt. Dahinter breiten sich kreisförmige Wellen aus. Der Schalter öffnet zuerst nur links, dann nur rechts und danach beide Spalte. Auch ein einzelner Spalt beugt Licht: Ein breites Hauptmaximum und schwächere Nebenmaxima entstehen. Beim Doppelspalt überlagern sich die beiden Wellenfelder zu mehreren hellen und dunklen Interferenzstreifen. Die Helligkeit des Schirms ist für Einzelspalt und Doppelspalt zur besseren Sichtbarkeit separat normiert. Die Wellenlänge ist stark vergrössert.',{active:()=>show,toggle(){show=!show;waveRoot.visible=show;}});
+ return dt=>{t+=dt;for(let i=0;i<2;i++){const side=i===0?-1:1,open=mode===2||mode===i;const target=side*(sep/2+(open?.60:0));covers[i].position.z+=(target-covers[i].position.z)*Math.min(1,dt*10);}for(const o of [front,...fields])o.material.uniforms.phase.value=t*TAU*.85;};
 }
 // Geometrische Strahlverfolgung in der horizontalen Prismenschnittfläche.
 export function prismRay(vertices,origin,direction,index,screenX){
@@ -243,10 +245,10 @@ function prismStation(engine){
  const lightRoot=new THREE.Group();g.add(lightRoot);
  const spectrum=[0xff453b,0xff932c,0xffe145,0x6def57,0x36d5fe,0x5078ff,0xb56bff];
  // Didaktisches stark dispergierendes Glas; die Snell-Brechung ist exakt für diese Modellindizes.
- const ns=[1.60,1.612,1.624,1.638,1.653,1.666,1.68];
+ const wavelengths=[650,610,580,530,495,450,410],indexFor=nm=>1.68-(nm-410)/240*.08,ns=wavelengths.map(indexFor);
  const rays=ns.map(n=>prismRay(tri,origin,dir,n,screenX));
  const to3=p=>V(p.x,sy,p.y+shift);
- const entry=to3(rays[0][1]),wavelengths=[650,610,580,530,495,450,410],parts=[];
+ const entry=to3(rays[0][1]),parts=[];
  // Superposition before the prism; all waves propagate in the same narrow beam.
  // The wave period shortens in glass by n, while temporal frequency is unchanged.
  glow(lightRoot,to3(origin),entry,0xffffff,.0021,.44);
@@ -259,8 +261,12 @@ function prismStation(engine){
   }
   luminousSphere(lightRoot,.012,spectrum[i],p[3].x-.041,p[3].y,p[3].z);
  });
- const zMean=rays.reduce((s,r)=>s+r[3].y+shift,0)/rays.length;
- g.add(box(.035,.86,1.04,M(0xe8f0f0),screenX+.022,sy,zMean));stand(g,screenX,zMean,.38);
+ const band=Array.from({length:301},(_,i)=>{const nm=400+i,n=indexFor(nm);const p=prismRay(tri,origin,dir,n,screenX);return {nm,z:p[3].y+shift};}).sort((a,b)=>a.z-b.z);
+ const zMin=band[0].z,zMax=band[band.length-1].z,zMean=(zMin+zMax)/2,span=zMax-zMin,screenW=Math.max(1.04,span+.24);
+ g.add(box(.035,.86,screenW,M(0xe8f0f0),screenX+.022,sy,zMean));stand(g,screenX,zMean,.38);
+ const cv=document.createElement('canvas');cv.width=1024;cv.height=160;const ctx=cv.getContext('2d'),tex=new THREE.CanvasTexture(cv);tex.colorSpace=THREE.SRGBColorSpace;
+ let j=0;for(let x=0;x<cv.width;x++){const z=zMin+(x+.5)/cv.width*span;while(j<band.length-2&&band[j+1].z<z)j++;const aa=band[j],bb=band[j+1],f=clamp((z-aa.z)/(bb.z-aa.z),0,1),nm=aa.nm+f*(bb.nm-aa.nm);const c=prismSpectrumColor(nm);ctx.fillStyle='#'+c.getHexString();ctx.fillRect(x,0,1,cv.height);}
+ const rainbow=mesh(lightRoot,new THREE.PlaneGeometry(span,.19),new THREE.MeshBasicMaterial({map:tex,toneMapped:false,side:THREE.DoubleSide}),screenX-.001,sy,zMean);rainbow.rotation.y=-Math.PI/2;rainbow.name='Kontinuierliches Prismenspektrum';rainbow.raycast=()=>{};
  let on=true,t=0;modelControls(engine,g,'Dispersion am Glasprisma','Weisses Licht wird beim Eintritt und Austritt an den Glasflächen gebrochen. Die Brechzahl des Glases hängt von der Wellenlänge ab: Violettes Licht wird stärker abgelenkt als rotes. So entsteht das Spektrum. Die feinen Wellen zeigen unterschiedliche Wellenlängen: Rot ist langwellig, Violett kurzwellig. Im Glas verkürzt sich jede Wellenlänge um den Faktor der Brechzahl; die Frequenz bleibt gleich. Die Wellenlängen und die Dispersion sind zur Anschauung stark vergrössert.',{active:()=>on,toggle(){on=!on;lightRoot.visible=on;}});
  return dt=>{if(!on)return;t+=dt;for(const p of parts)p.curve.update(f=>p.a.clone().addScaledVector(p.d,f).add(V(0,.014*Math.sin(TAU*((p.opticalLength+p.len*f*p.index-t*.90)/p.wl)+p.phase),0)));};
 }

@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="de-CH"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Lichtquantensensor – Hörtest</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f0f2f4;color:#18242e;font:16px/1.55 system-ui,sans-serif;min-height:100vh;display:grid;place-items:center;padding:24px}
+main{width:min(680px,100%);background:#fff;border:1px solid #dbe1e5;border-radius:20px;padding:clamp(20px,5vw,40px);box-shadow:0 14px 45px #20313c14}
+h1{font-size:clamp(25px,5vw,34px);line-height:1.13;margin:0 0 12px}p{margin:.5em 0 1.3em;color:#53636e}h2{font-size:17px;margin:24px 0 10px}.row{display:flex;flex-wrap:wrap;gap:10px}
+button{font:inherit;font-weight:650;cursor:pointer;border:1px solid #d0d8de;background:#fff;padding:10px 16px;border-radius:8px;color:#20303b}
+button:hover{background:#f2f5f7}button:focus-visible,input:focus-visible{outline:3px solid #498bc8;outline-offset:3px}
+button[data-nm]{border-left:6px solid var(--color)}.primary{background:#173c56;color:#fff;border-color:#173c56}.primary:hover{background:#245b7f}button:disabled{opacity:.45;cursor:default}
+label{display:flex;justify-content:space-between;gap:12px;font-weight:600;margin:15px 0 4px}input[type=range]{width:100%;accent-color:#246a91}
+.readout{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;background:#142833;color:#e4f5ff;padding:16px;border-radius:10px;margin-top:18px;font-variant-numeric:tabular-nums}.readout small{font-size:12px;color:#9fc7d6;display:block}.readout strong{font-size:clamp(15px,4vw,22px)}
+.status{min-height:1.6em;margin:10px 0 0;font-size:14px}.explain{border-top:1px solid #dbe1e5;margin-top:24px;padding-top:12px;font-size:14px;color:#53636e}#spectrum{height:6px;border-radius:6px;background:linear-gradient(90deg,#781c20,#f33,#ffac00,#e8ef31,#24b94c,#2384ff,#8b52ec);margin:6px 0 14px}
+</style></head><body><main>
+<h1>Lichtquantensensor</h1><p>Ein Klick pro Photon. Höhere Energie klingt höher; grössere Intensität erzeugt mehr Klicks.</p>
+<h2>Einzelne Photonen</h2><div class="row">
+<button data-nm="700" style="--color:#d83939">Rot</button><button data-nm="530" style="--color:#32ac53">Grün</button><button data-nm="450" style="--color:#346de1">Blau</button><button data-nm="365" style="--color:#8d50ce">UV</button></div>
+<h2>Photonen-Schauer</h2>
+<label for="nm">Wellenlänge <span id="nmLabel"></span></label><input id="nm" type="range" min="350" max="850" step="1" value="530" dir="rtl"><div id="spectrum"></div>
+<label for="rate">Mittlere Zählrate <span id="rateLabel"></span></label><input id="rate" type="range" min="1" max="120" value="20">
+<div class="row"><button id="start" class="primary">Schauer starten</button><button id="stop" disabled>Stopp</button><button id="one">Ein Klick</button></div>
+<div class="readout"><div><small>Photonenergie</small><strong id="energy"></strong></div><div><small>Klickfrequenz</small><strong id="freq"></strong></div><div><small>Klicks ausgelöst</small><strong id="count">0</strong></div></div>
+<p class="status" id="status" role="status">Ton wird erst durch einen Klick aktiviert.</p>
+<div class="explain">20 ms Impuls mit exponentiellem Abfall. Die zufälligen Wartezeiten folgen einer Exponentialverteilung (Poisson-Zählprozess). Die Tonhöhe ist eine hörbare Zuordnung zur Energie – Licht selbst schwingt nicht im hörbaren Frequenzbereich.</div>
+</main><script>
+// Short, tonal photon detector sonification. No music or continuous pitched note.
+// 700 nm -> 200 Hz; 400 nm -> 1200 Hz, linear in photon energy.
+const HC_EV_NM=1239.841984;
+const clamp=(v,lo,hi)=>Math.max(lo,Math.min(hi,v));
+function photonEnergyEV(nm){if(!Number.isFinite(nm)||nm<=0)throw new RangeError('Wellenlänge muss positiv sein');return HC_EV_NM/nm;}
+function energyToFrequency(eV){return clamp(200+1000*(eV-HC_EV_NM/700)/(HC_EV_NM/400-HC_EV_NM/700),90,2600);}
+function wavelengthToFrequency(nm){return energyToFrequency(photonEnergyEV(nm));}
+function exponentialInterval(random=Math.random){return -Math.log(Math.max(1e-12,1-random()));}
+// Integrated hazard keeps the exponential waiting-time distribution valid
+// when the user changes the detection rate, or the frame duration varies.
+class PoissonClock{
+ constructor(random=Math.random){this.random=random;this.reset();}
+ reset(){this.remaining=Math.max(1e-8,exponentialInterval(this.random));}
+ advance(dt,rate,callback){if(!(dt>0&&rate>0))return 0;let budget=dt*rate,count=0,elapsed=0;
+  while(budget>=this.remaining&&count<10000){elapsed+=this.remaining/rate;budget-=this.remaining;this.reset();callback(elapsed);count++;}
+  this.remaining=Math.max(1e-8,this.remaining-budget);return count;
+ }
+}
+class PhotonAudio{
+ constructor({getContext=null,volume=.62,noise=true}={}){this.getContext=getContext;this.volume=volume;this.noise=noise;this.context=null;this.ownsContext=false;this.output=null;this.nodes=new Set();this.disposed=false;}
+ prepare(){
+  if(this.disposed)return null;let ctx=this.getContext?.()||this.context;if(!ctx||ctx.state==='closed')return null;
+  if(this.context===ctx&&this.output)return ctx;
+  this.context=ctx;const input=ctx.createGain(),compressor=ctx.createDynamicsCompressor(),out=ctx.createGain();
+  input.gain.value=.75;compressor.threshold.value=-20;compressor.knee.value=12;compressor.ratio.value=12;compressor.attack.value=.001;compressor.release.value=.065;out.gain.value=this.volume;
+  input.connect(compressor);compressor.connect(out);out.connect(ctx.destination);this.output=input;this.compressor=compressor;this.master=out;
+  const n=Math.ceil(ctx.sampleRate*.008);this.noiseBuffer=ctx.createBuffer(1,n,ctx.sampleRate);const d=this.noiseBuffer.getChannelData(0);for(let i=0;i<n;i++)d[i]=(Math.random()*2-1)*Math.exp(-i/(n*.16));return ctx;
+ }
+ // Call from the user's button press; the game reuses its unlocked AudioContext.
+ async unlock(){if(this.disposed)return false;
+  if(!this.getContext&&!this.context){const C=globalThis.AudioContext||globalThis.webkitAudioContext;if(!C)return false;this.context=new C();this.ownsContext=true;}
+  const c=this.prepare();if(!c)return false;try{if(c.state==='suspended')await c.resume();}catch{return false;}return c.state==='running';
+ }
+ detect(nm,{gain=1,when=null}={}){return this.detectEnergy(photonEnergyEV(nm),{gain,when});}
+ detectEnergy(eV,{gain=1,when=null}={}){
+  const c=this.prepare();if(!c||c.state!=='running'||gain<=0)return false;const t=Math.max(c.currentTime,when??c.currentTime),f=energyToFrequency(eV),duration=.020,vol=.083*clamp(gain,0,1);
+  const osc=c.createOscillator(),env=c.createGain();osc.type='triangle';osc.frequency.setValueAtTime(f,t);
+  // Immediate 0 ms attack, exponential decay to -80 dB in 20 ms.
+  env.gain.setValueAtTime(Math.max(.0001,vol),t);env.gain.exponentialRampToValueAtTime(.0001,t+duration);
+  osc.connect(env);env.connect(this.output);this.nodes.add(osc);osc.onended=()=>{osc.disconnect();env.disconnect();this.nodes.delete(osc);};osc.start(t);osc.stop(t+duration+.001);
+  if(this.noise){const src=c.createBufferSource(),filter=c.createBiquadFilter(),g=c.createGain();src.buffer=this.noiseBuffer;filter.type='bandpass';filter.frequency.value=clamp(f*2.4,400,5600);filter.Q.value=.8;g.gain.setValueAtTime(vol*.23,t);g.gain.exponentialRampToValueAtTime(.0001,t+.008);src.connect(filter);filter.connect(g);g.connect(this.output);src.onended=()=>{src.disconnect();filter.disconnect();g.disconnect();this.nodes.delete(src);};this.nodes.add(src);src.start(t);src.stop(t+.009);}
+  return true;
+ }
+ dispose(){this.disposed=true;for(const node of this.nodes){try{node.stop();}catch{}}this.nodes.clear();for(const n of [this.output,this.compressor,this.master])n?.disconnect();if(this.ownsContext&&this.context?.state!=='closed')this.context.close().catch(()=>{});this.output=null;}
+}
+
+const $=id=>document.getElementById(id),audio=new PhotonAudio(),clock=new PoissonClock();
+let timer=null,scheduled=0,total=0;
+const nm=() => +$('nm').value,rate=()=>+$('rate').value;
+function update(){const n=nm();$('nmLabel').textContent=n+' nm';$('rateLabel').textContent=rate()+' /s';$('energy').textContent=photonEnergyEV(n).toFixed(2)+' eV';$('freq').textContent=Math.round(wavelengthToFrequency(n))+' Hz';}
+function counted(n,when){if(audio.detect(n,{when}))$('count').textContent=++total;}
+async function ready(){if(await audio.unlock())return true;$('status').textContent='Audio konnte nicht aktiviert werden.';return false;}
+function stop(){clearInterval(timer);timer=null;$('start').disabled=false;$('stop').disabled=true;$('status').textContent='Schauer gestoppt.';}
+function schedule(){const c=audio.context;if(!c||c.state!=='running')return;const now=c.currentTime;if(scheduled<now)scheduled=now;const end=now+.065;const dt=end-scheduled;if(dt>0){clock.advance(dt,rate(),offset=>counted(nm(),scheduled+offset));scheduled=end;}}
+async function one(n){$('nm').value=n;update();if(await ready()){counted(n);$('status').textContent='Ein Photon mit '+n+' nm detektiert.';}}
+document.querySelectorAll('[data-nm]').forEach(b=>b.addEventListener('click',()=>one(+b.dataset.nm)));
+$('one').addEventListener('click',()=>one(nm()));$('nm').addEventListener('input',update);$('rate').addEventListener('input',update);
+$('start').addEventListener('click',async()=>{if(timer!==null||!await ready()||timer!==null)return;total=0;$('count').textContent=total;clock.reset();scheduled=audio.context.currentTime;timer=setInterval(schedule,25);schedule();$('start').disabled=true;$('stop').disabled=false;$('status').textContent='Photonen-Schauer aktiv.';});
+$('stop').addEventListener('click',stop);document.addEventListener('visibilitychange',()=>{if(document.hidden&&timer!==null)stop();});window.addEventListener('pagehide',()=>{stop();audio.dispose();});update();
+</script></body></html>

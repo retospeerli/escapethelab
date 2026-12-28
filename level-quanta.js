@@ -1,6 +1,8 @@
 // Modellraum 6A – feine Lichtquanten, Energie und äusserer Photoeffekt.
-import {THREE,V,M,L,TAU,mod,clamp,mesh,glow,dynamicLine,waveCurve,station,source,stand,startRoom,modelControls,roundControl,slider,panel,dial,H} from './model-common.js?v=5.80';
-import {box} from './engine.js?v=5.80';
+import {THREE,V,M,L,TAU,mod,clamp,mesh,glow,dynamicLine,waveCurve,station,source,stand,startRoom,modelControls,roundControl,slider,panel,dial,H} from './model-common.js?v=5.81';
+import {box} from './engine.js?v=5.81';
+import {spectralColor} from './level-waves.js?v=5.81';
+import {PhotonAudio,PoissonClock,wavelengthToFrequency} from './photon-audio.js?v=5.81';
 export const INSTRUCTIONS='Beobachte die Lichtquanten und den Stromkreis der Solarzelle. Erhitze am Ofen das Eisen bis zur Weissglut, klappe Plancks Gedankenfilter vor den Strahl und betrachte die Lichtquanten. Dann kannst du den Raum verlassen.';
 // Enlarged wavelength differences for the symbolic packets. Real energies
 // and the threshold below still use the actual wavelength in nanometres.
@@ -32,7 +34,7 @@ function photon(root,light,r=.092){
  void main(){float rim=pow(1.0-abs(dot(normalize(n),normalize(view))),2.8);float ripple=sin(17.0*p.x+7.0*p.y+3.0*sin(10.0*p.z+time*4.0)+time*5.0)*sin(14.0*p.z-9.0*p.y-time*3.4);float caustic=pow(max(0.0,ripple),5.0);float spec=pow(max(0.0,dot(normalize(n),normalize(vec3(-0.45,0.8,0.7)))),26.0);vec3 rgb=mix(tint,vec3(0.91,0.98,1.0),clamp(caustic*.29+spec*.32,0.0,1.0));gl_FragColor=vec4(rgb,0.13+rim*.62+caustic*.13+spec*.16);}`});
  const shell=mesh(group,baseGeometry.clone(),shellMat);shell.scale.setScalar(r);shell.raycast=()=>{};shell.renderOrder=3;
  const halo=new THREE.Sprite(new THREE.SpriteMaterial({map:haloMap(),color:light.color,opacity:.65,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,toneMapped:false}));halo.scale.setScalar(r*3.1);halo.raycast=()=>{};group.add(halo);
- const core=waveCurve(group,120,light.color,.00135),inner=waveCurve(group,120,light.color,.00245),white=waveCurve(group,120,light.color,.00045);
+ const core=waveCurve(group,80,light.color,.00135),inner=waveCurve(group,80,light.color,.00245),white=waveCurve(group,80,light.color,.00045);
  inner.obj.material.transparent=true;inner.obj.material.opacity=.22;inner.obj.material.depthWrite=false;inner.obj.material.blending=THREE.AdditiveBlending;
  // The visible frequency changes with the wavelength, not the speed of the packet.
  function update(t){
@@ -44,9 +46,14 @@ function photon(root,light,r=.092){
  function setLight(next){light=next;c.setHex(light.color);halo.material.color.setHex(light.color);core.obj.material.color.setHex(light.color);inner.obj.material.color.setHex(light.color);white.obj.material.color.copy(c).lerp(new THREE.Color(0xffffff),.23);}
  setLight(light);return {group,update,setLight};
 }
-function birth(engine,g,light){
- if(engine.camera.position.distanceTo(g.position)>8)return;
- const pitch=390*650/light.nm;engine.audio.tone(pitch,pitch*.985,.053,.013,'sine');
+function lightAt(nm){return {nm,color:spectralColor(nm).getHex(),cycles:photonCycles(nm),name:nm<380?'UV (Falschfarbe)':nm>780?'IR (Falschfarbe)':'Sichtbares Licht'};}
+function detectorGain(engine,g,local){const dist=g.localToWorld(local.clone()).distanceTo(engine.camera.position);return Math.max(0,1-dist/5.4)**.65;}
+function detectorModel(root,a,b,name='Lichtquantensensor'){
+ const d=b.clone().sub(a).normalize(),g=new THREE.Group();g.name=name;g.position.copy(a);g.quaternion.setFromUnitVectors(V(0,0,1),d);root.add(g);
+ const m=M(0x273239,{roughness:.67,metalness:.42}),rim=mesh(g,new THREE.TorusGeometry(.21,.036,12,40),m);
+ const ring=mesh(g,new THREE.TorusGeometry(.168,.009,8,40),M(0x2b6979,{emissive:0x42c1e9,emissiveIntensity:.2}));
+ const beamWindow=mesh(g,new THREE.CircleGeometry(.17,40),new THREE.MeshBasicMaterial({color:0x71c7e5,opacity:.065,transparent:true,depthWrite:false,side:THREE.DoubleSide}));beamWindow.raycast=()=>{};
+ return {group:g,flash:0,update(dt){this.flash=Math.max(0,this.flash-dt*8);ring.material.emissiveIntensity=.15+this.flash*3.2;},ping(){this.flash=1;}};
 }
 function electronTexture(){
  const c=document.createElement('canvas');c.width=256;c.height=128;const ctx=c.getContext('2d');
@@ -60,17 +67,34 @@ function label(root,text,x,z,w=.56,h=.12){
  const tex=new THREE.CanvasTexture(c);tex.colorSpace=THREE.SRGBColorSpace;
  const o=mesh(root,new THREE.PlaneGeometry(w,h),new THREE.MeshBasicMaterial({map:tex,toneMapped:false}),x,H+.003,z);o.rotation.x=-Math.PI/2;o.raycast=()=>{};return o;
 }
-function photonGallery(engine,g){
- const r=new THREE.Group();g.add(r);const updates=[];
- for(let i=0;i<LIGHTS.length;i++){
-  const light=LIGHTS[i],x=-4.84+(i%2)*2.15,z=-.92+Math.floor(i/2)*1.20,a=V(x-.87,.95,z),b=V(x+.87,.95,z);
-  g.add(box(1.92,.045,.15,M(0x545e65,{metalness:.65,roughness:.44}),x,H+.023,z));stand(g,a.x,a.z,.27);stand(g,b.x,b.z,.27);glow(g,a,b,0x737e82,.0015,.54);
-  label(g,i===3?'UV · 365 nm':light.name+' · '+light.nm+' nm',x,z+.32,1.14,.11);
-  const packets=Array.from({length:4},()=>photon(r,light,.062));
-  updates.push(t=>packets.forEach((p,j)=>{const f=mod(t*.48+j*1.74/packets.length,1.74)/1.74;p.group.position.copy(a).lerp(b,f);p.update(t+j*.17);}));
+function photonGallery(engine,g,audio){
+ const r=new THREE.Group();g.add(r);const a=V(-5.57,1.06,-.35),end=V(-1.44,1.06,-.35),sense=V(-2.65,1.06,-.35),d=end.clone().sub(a),detector=detectorModel(g,sense,end);
+ stand(g,sense.x,sense.z,Math.max(.035,sense.y-H-.22));const lamp=source(g,...a.toArray(),0x3bf062,{radius:.072,laser:true});
+ g.add(box(.075,.98,1.55,M(0x353e45),end.x+.04,end.y,end.z),box(.20,.035,1.57,M(0x56616a),end.x,H+.018,end.z));
+ const cv=document.createElement('canvas');cv.width=512;cv.height=320;const ctx=cv.getContext('2d'),tex=new THREE.CanvasTexture(cv);tex.colorSpace=THREE.SRGBColorSpace;
+ const face=mesh(g,new THREE.PlaneGeometry(1.48,.90),new THREE.MeshBasicMaterial({map:tex,toneMapped:false}),end.x,end.y,end.z);face.rotation.y=-Math.PI/2;
+ const meter=panel(g,1.08,.34,['Lichtquantensensor'],{x:-2.70,y:H+.08,z:.75,tilt:-Math.PI/2,bg:'#14242a',accent:'#42c9ed',fontScale:1.05});
+ label(g,'Lichtquantensensor',sense.x,.31,1.20,.12);
+ let nm=550,intensity=.40,on=true,t=0,last='',lastCount=0,rateWindow=0,detected=0;
+ const clock=new PoissonClock(),pool=Array.from({length:62},()=>({...photon(r,lightAt(nm),.059),age:100,heard:false,nm}));
+ const duration=1.66,at=(sense.x-a.x)/(end.x-a.x);
+ slider(engine,g,-5.03,1.42,{value:(850-nm)/500,step:.014,symbol:'λ',hint:'Wellenlänge · IR bis UV',change:v=>nm=850-500*v});
+ slider(engine,g,-3.88,1.42,{value:intensity,step:.045,symbol:'↕',hint:'Lichtintensität · Photonen pro Sekunde',change:v=>intensity=v});
+ label(g,'Wellenlänge',-5.03,1.17,.80,.12);label(g,'Lichtintensität',-3.88,1.17,.82,.12);
+ modelControls(engine,g,'Lichtquanten und Detektor',()=>Math.round(nm)+' nm · '+ev(photonEnergy(nm))+' · '+Math.round(wavelengthToFrequency(nm))+' Hz\nDer linke Schieber ändert die Energie jedes Photons. Der rechte regelt die Anzahl der Photonen pro Sekunde, nicht deren Energie. Jedes Photon erzeugt beim Durchgang durch die modellhafte Zählebene einen 20 ms kurzen Klick: tief bei langwelligem Licht, hoch bei kurzwelligem. Die Klickfolge ist zufällig (Poisson-Prozess). Der Schirm zeigt die sichtbare Farbe; IR und UV sind nur in Falschfarben als Lichtquanten sichtbar. Der Detektor steht hier als nicht absorbierende Zählebene im Modell. Eine echte Photodiode absorbiert die detektierten Photonen.',{x:-2.69,z:1.47,active:()=>on,toggle(){on=!on;r.visible=lamp.visible=on;reset();}});
+ function reset(){clock.reset();for(const p of pool){p.age=100;p.group.visible=false;}detected=0;rateWindow=0;lastCount=0;}
+ function draw(){const key=[Math.round(nm),Math.round(intensity*100),on].join(':');if(key===last)return;last=key;ctx.fillStyle='#20282c';ctx.fillRect(0,0,512,320);
+  if(on&&nm>=380&&nm<=780&&intensity>0){const col='#'+spectralColor(nm).getHexString(),gr=ctx.createRadialGradient(256,160,0,256,160,124);gr.addColorStop(0,col);gr.addColorStop(1,col+'00');ctx.globalAlpha=Math.sqrt(intensity);ctx.fillStyle=gr;ctx.fillRect(0,0,512,320);ctx.globalAlpha=1;}
+  if(on&&(nm<380||nm>780)){ctx.font='bold 42px system-ui';ctx.fillStyle='#e6eaf2';ctx.textAlign='right';ctx.fillText(nm<380?'UV':'IR',486,56);}tex.needsUpdate=true;
  }
- let run=true,t=0;modelControls(engine,g,'Lichtquanten',()=>LIGHTS.map(l=>l.name+' · '+l.nm+' nm · '+ev(photonEnergy(l.nm))).join('\n')+'\nDie leuchtenden Kugeln sind Symbolbilder für Lichtquanten. Je kürzer die Wellenlänge, desto grösser die Energie E = h · c / λ. Sie bewegen sich im Vakuum gleich schnell. Die Wellenlängenunterschiede innerhalb der winzigen Kugeln sind zur besseren Unterscheidung überzeichnet. UV ist unsichtbar und wird hier violett dargestellt.',{x:-3.75,z:1.48,active:()=>run,toggle(){run=!run;r.visible=run;}});
- return dt=>{if(run){t+=dt;updates.forEach(f=>f(t));}};
+ function update(dt){t+=dt;detector.update(dt);draw();lamp.material.color.copy(spectralColor(nm));lamp.visible=on;
+  if(on)clock.advance(dt,intensity*20,atTime=>{const p=pool.find(o=>o.age>=duration);if(!p)return;const l=lightAt(nm);p.setLight(l);p.nm=nm;p.age=-(atTime);p.heard=false;p.offset=(Math.random()-.5)*.12;});
+  for(const p of pool){const prev=p.age;p.age+=dt;if(p.age>=duration||p.age<0||!on){p.group.visible=false;continue;}p.group.visible=true;p.group.position.copy(a).addScaledVector(d,p.age/duration);p.group.position.z+=p.offset;p.update(t);
+   if(!p.heard&&prev<at*duration&&p.age>=at*duration){p.heard=true;detected++;detector.ping();audio.detect(p.nm,{gain:detectorGain(engine,g,sense),when:(engine.audio.ctx?.currentTime??0)+Math.max(0,at*duration-prev)});}
+  }
+  rateWindow+=dt;if(rateWindow>=1){lastCount=detected;detected=0;rateWindow-=1;meter.draw([Math.round(nm)+' nm · '+ev(photonEnergy(nm)),lastCount+' Klicks/s · '+Math.round(wavelengthToFrequency(nm))+' Hz']);}
+ }
+ reset();draw();return update;
 }
 function cable(root,points,color,r=.021){
  const curve=new THREE.CatmullRomCurve3(points.map(p=>Array.isArray(p)?V(...p):p.clone()),false,'centripetal');
@@ -153,7 +177,7 @@ function solarCircuit(engine,g,plateY){
  return {update,carrierPath,get closed(){return closed;},negative,positive};
 
 }
-function photoeffect(engine){
+function photoeffect(engine,audio){
  const g=station(engine,{x:0,z:3.95,yaw:Math.PI,w:11.7,d:3.95,title:'Solarzelle und elektrischer Strom'}),r=new THREE.Group();g.add(r);
  const plateY=H+.145,x0=-.35,plateZ=-.18,metal=M(0x78868e,{metalness:.66,roughness:.38}),dark=M(0x323c43,{roughness:.72});
  g.add(box(4.5,.09,1.50,metal,x0,plateY-.045,plateZ),box(4.61,.05,1.62,dark,x0,H+.025,plateZ));
@@ -162,7 +186,8 @@ function photoeffect(engine){
  const src=V(-3.4,1.52,-.59),target=V(x0-.58,plateY+.017,plateZ),dir=target.clone().sub(src).normalize();
  const lamp=mesh(g,new THREE.CylinderGeometry(.11,.14,.28,32),M(0x46545d,{metalness:.65,roughness:.4}),...src.clone().addScaledVector(dir,-.15).toArray());lamp.quaternion.setFromUnitVectors(V(0,1,0),dir);
  const lens=mesh(g,new THREE.SphereGeometry(.075,20,16),L(LIGHTS[2].color),...src.toArray());stand(g,src.x-.28,src.z,.78);
- const packets=LIGHTS.map(light=>{const root=new THREE.Group();r.add(root);return {root,pool:Array.from({length:14},()=>{const q=photon(root,light,.057);q.group.visible=false;return {...q,age:100,lane:0};})};});
+ const packets=Array.from({length:64},()=>{const q=photon(r,lightAt(450),.057);q.group.visible=false;return {...q,age:100,lane:0,nm:450,heard:false};});
+ const sense=src.clone().lerp(target,.46),detector=detectorModel(g,sense,target);stand(g,sense.x,sense.z,Math.max(.035,sense.y-H-.22));label(g,'Lichtquantensensor',sense.x,sense.z-.40,1.10,.12);
  const electronRoot=new THREE.Group();g.add(electronRoot);const tex=electronTexture();
  const em=new THREE.MeshStandardMaterial({map:tex,color:0xffffff,emissive:0x2395ff,emissiveMap:tex,emissiveIntensity:1.25,roughness:.55});
  const haloT=haloMap();
@@ -171,17 +196,15 @@ function photoeffect(engine){
   const halo=new THREE.Sprite(new THREE.SpriteMaterial({map:haloT,color:0x279aff,transparent:true,opacity:.64,depthWrite:false,blending:THREE.AdditiveBlending}));halo.scale.setScalar(radius*4);electronRoot.add(halo);o.visible=halo.visible=false;return {o,halo,age:100,start:V(),dir:V()};
  }
  const electrons=Array.from({length:18},()=>electron(.037)),carriers=Array.from({length:18},()=>electron(.031)),circuit=solarCircuit(engine,g,plateY);
- let mode=2,intensity=.46,on=true,t=0,carry=.3,seq=0,ei=0,signal=0,travel=0,responseCarry=0,arrived=0;
- const keys=[];
- LIGHTS.forEach((light,i)=>{keys.push(roundControl(engine,g,-1.23+i*.19,1.44,{symbol:light.symbol,color:light.color,active:()=>mode===i,hint:light.name+' · '+light.nm+' nm',r:.065,action(){mode=i;reset();keys.forEach(k=>k.refresh());}}));});
- label(g,'Lichtfarbe',-.945,1.17,.83,.14);
- dial(engine,g,-.05,1.44,{value:intensity,step:.055,hint:'Lichtintensität · Photonen pro Sekunde',change:v=>intensity=v});
- label(g,'Lichtintensität (Helligkeit)',.00,1.04,1.44,.14);
- modelControls(engine,g,'Solarzelle',()=>{const l=LIGHTS[mode];return l.name+' · '+l.nm+' nm · Photonenergie '+ev(photonEnergy(l.nm))+'\nDieses Modell zeigt den Photoeffekt mit einer Energieschwelle von 2,55 eV. Rote und grüne Photonen haben einzeln zu wenig Energie – auch bei maximaler Helligkeit. Blau löst wenige Elektronen aus, UV deutlich mehr. Bei geschlossenem Kippschalter fliessen die Ladungsträger über die angeschlossenen Kabel durch die Glühlampe. Das Voltmeter ist parallel zur Lampe angeschlossen.\nVerändere Lichtfarbe und Lichtintensität (Q/E). Oberhalb der Schwelle erhöht eine grössere Photonenzahl die Leistung. Die Glühlampe wirkt nicht auf die Zelle zurück. Achtung: Eine gewöhnliche Silizium-Solarzelle reagiert auch auf Rot und Grün. Hier stellen wir bewusst ein Material mit höherer Energieschwelle dar.';},{x:.77,z:1.44,active:()=>on,toggle(){on=!on;reset();}});
- function reset(){carry=.3;seq=0;responseCarry=Math.max(0,1-solarResponse(LIGHTS[mode].nm));arrived=0;signal=0;for(const s of packets)for(const p of s.pool){p.age=100;p.group.visible=false;}for(const e of [...electrons,...carriers]){e.age=100;e.o.visible=e.halo.visible=false;}circuit.update(1,0);lens.material.color.setHex(on?LIGHTS[mode].color:0x34393b);r.visible=on;}
- function path(lane){const a=src.clone().add(V(0,0,lane*.10)),b=target.clone().add(V(lane*.35,0,lane*.20));return {a,b};}
- function liberate(pos,lane){
-  const response=solarResponse(LIGHTS[mode].nm);if(response===0)return;
+ let nm=450,intensity=.46,on=true,t=0,seq=0,ei=0,signal=0,travel=0,responseCarry=0,arrived=0;const clock=new PoissonClock();
+ slider(engine,g,-1.48,1.44,{value:(850-nm)/500,step:.014,symbol:'λ',hint:'Wellenlänge · IR bis UV',change:v=>{nm=850-500*v;reset();}});
+ slider(engine,g,-.37,1.44,{value:intensity,step:.045,symbol:'↕',hint:'Lichtintensität · Photonen pro Sekunde',change:v=>intensity=v});
+ label(g,'Wellenlänge',-1.48,1.17,.84,.12);label(g,'Lichtintensität',-.37,1.17,.86,.12);
+ modelControls(engine,g,'Solarzelle',()=>Math.round(nm)+' nm · Photonenergie '+ev(photonEnergy(nm))+' · '+Math.round(wavelengthToFrequency(nm))+' Hz\nDieses Modell zeigt den Photoeffekt mit einer Energieschwelle von 2,55 eV. Der Lichtquantensensor zählt auch die Photonen, die zu wenig Energie für den Photoeffekt besitzen. Jedes erzeugt einen 20 ms kurzen Klick. Intensität verändert die Zählrate, Wellenlänge verändert die Tonhöhe und die Energie. Rot und Grün lösen keine Elektronen aus; Blau schwach, UV stark. Die Glühlampe ist ein Verbraucher. Eine gewöhnliche Silizium-Solarzelle reagiert auch auf Rot und Grün; hier ist ein Material mit höherer Energieschwelle modelliert. Die Zählebene ist eine didaktische, nicht absorbierende Messung.',{x:.77,z:1.44,active:()=>on,toggle(){on=!on;reset();}});
+ function reset(){clock.reset();seq=0;responseCarry=Math.max(0,1-solarResponse(nm));arrived=0;signal=0;for(const p of packets){p.age=100;p.group.visible=false;}for(const e of [...electrons,...carriers]){e.age=100;e.o.visible=e.halo.visible=false;}circuit.update(1,0);lens.material.color.setHex(on?lightAt(nm).color:0x34393b);r.visible=on;}
+ function path(lane){const a=src.clone().add(V(0,0,lane*.035)),b=target.clone().add(V(lane*.10,0,lane*.06));return {a,b};}
+ function liberate(pos,lane,wavelength){
+  const response=solarResponse(wavelength);if(response===0)return;
   responseCarry+=response;
   if(responseCarry<1-1e-8)return;responseCarry=Math.max(0,responseCarry-1);arrived=t;
   const e=electrons[ei++%electrons.length];e.age=0;
@@ -192,12 +215,13 @@ function photoeffect(engine){
   const path=new THREE.CurvePath();for(const [a,b] of [[A,B],[B,C],[C,D]])if(a.distanceTo(b)>.001)path.add(new THREE.LineCurve3(a,b));e.path=path;e.duration=path.getLength()/2.5;
  }
  function update(dt){
-  t+=dt;const rate=on?intensity*5.4:0,duration=2.10,set=packets[mode];
+  t+=dt;detector.update(dt);lens.material.color.setHex(on?lightAt(nm).color:0x34393b);const rate=on?intensity*20:0,duration=1.62;
   if(on){
-   carry+=dt*rate;while(carry>=1){carry--;const p=set.pool.find(p=>p.age>=duration);if(p){p.age=0;p.lane=seq++%5-2;birth(engine,g,LIGHTS[mode]);}}
-   for(const p of set.pool){if(p.age>=duration){p.group.visible=false;continue;}const {a,b}=path(p.lane);p.age+=dt;if(p.age>=duration){liberate(b,p.lane);p.group.visible=false;continue;}p.group.visible=true;p.group.position.copy(a).lerp(b,p.age/duration);p.group.quaternion.setFromUnitVectors(V(1,0,0),b.clone().sub(a).normalize());p.update(t+p.lane*.1);}
+   clock.advance(dt,rate,offset=>{const p=packets.find(p=>p.age>=duration);if(!p)return;p.age=-offset;p.lane=seq++%5-2;p.nm=nm;p.heard=false;p.setLight(lightAt(nm));});
+   for(const p of packets){const prev=p.age;p.age+=dt;if(p.age<0||prev>=duration){p.group.visible=false;continue;}const {a,b}=path(p.lane);const cross=duration*sense.clone().sub(a).dot(dir)/b.clone().sub(a).dot(dir);if(!p.heard&&prev<cross&&p.age>=cross){p.heard=true;detector.ping();audio.detect(p.nm,{gain:detectorGain(engine,g,sense),when:(engine.audio.ctx?.currentTime??0)+Math.max(0,cross-prev)});}
+    if(p.age>=duration){liberate(b,p.lane,p.nm);p.group.visible=false;continue;}p.group.visible=true;p.group.position.copy(a).lerp(b,p.age/duration);p.group.quaternion.setFromUnitVectors(V(1,0,0),b.clone().sub(a).normalize());p.update(t+p.lane*.1);}
   }
-  const response=solarResponse(LIGHTS[mode].nm);
+  const response=solarResponse(nm);
   const expected=on&&arrived>0?intensity*response:0;
   if(response===0||!on)signal=0;else signal+=(expected-signal)*Math.min(1,dt*3.8);
   const state=circuit.update(dt,signal);travel+=dt*(.12+signal*.42);
@@ -246,7 +270,7 @@ function furnaceSound(engine,g){
   engine.audio.tone(52+f*240,54+f*250,.32,vol*.085,'sine');
  };
 }
-function furnace(engine,g,onSolved){
+function furnace(engine,g,onSolved,audio){
  const x=.05,y=1.08,z=-.22,structure=M(0x43494c,{metalness:.47,roughness:.60}),rim=M(0x272c2f,{roughness:.87}),refractory=M(0x8a7159,{roughness:1}),dark=M(0x393235,{roughness:.98});
  // Compact heat chamber; a real open window on the side facing the player.
  const w=1.65,h=.98,d=1.22,back=z-d/2,front=z+d/2;
@@ -299,7 +323,7 @@ function furnace(engine,g,onSolved){
  label(g,'Temperatur',-.66,1.42,.46,.13);
  const overlay=new THREE.Group();g.add(overlay);
  const pool=Array.from({length:38},()=>{const q=photon(overlay,thermalPhoton(2000),.070);q.group.visible=false;return {...q,age:100,light:thermalPhoton(2000),angle:0,spread:.3,heard:false};});
- let lastTemp=-1,birthCarry=0;const sound=furnaceSound(engine,g);
+ let lastTemp=-1;const sound=furnaceSound(engine,g),clock=new PoissonClock();
  function heatTarget(){return active?targetDeg:20;}
  function update(dt){
   time+=dt;degree+=(heatTarget()-degree)*Math.min(1,dt*1.1);
@@ -319,24 +343,21 @@ function furnace(engine,g,onSolved){
   const gaze=dir.z<-.03?(filterZ-cam.z)/dir.z:-1,gazeX=cam.x+dir.x*gaze,gazeY=cam.y+dir.y*gaze;
   const looking=filterVisible&&cam.z>filterZ+.05&&gaze>0&&gazeX>filterX-fw/2&&gazeX<filterX+fw/2&&gazeY>frameY&&gazeY<frameY+fh&&cam.distanceTo(V(filterX,frameY+fh/2,filterZ))<4.4;
   const rate=1.0+10*Math.pow(clamp((degree-20)/1480,0,1),1.22),duration=3.4;
-  birthCarry+=dt*rate;
-  while(birthCarry>=1){
-   birthCarry--;const p=pool.find(q=>q.age>=duration);if(!p)continue;
-   // Planck distribution; a few visible quanta intentionally oversampled
-   // at red-/white-heat so colour differences can be examined.
+  clock.advance(dt,rate,offset=>{
+   const p=pool.find(q=>q.age>=duration);if(!p)return;
    const visible=degree>640&&(seq++%5===0||degree>1200&&seq%4===0),nm=planckPhotonWavelength(degree,Math.random(),visible);
-   p.light=thermalPhoton(nm);p.setLight(p.light);p.age=0;p.angle=Math.random()*TAU;p.spread=Math.sqrt(Math.random())*.82;p.heard=false;
-  }
+   p.light=thermalPhoton(nm);p.setLight(p.light);p.age=-offset;p.angle=Math.random()*TAU;p.spread=Math.sqrt(Math.random())*.82;p.heard=false;
+  });
   let seen=0;
   for(const p of pool){
-   p.age+=dt;if(p.age>=duration){p.group.visible=false;continue;}
+   const prev=p.age;p.age+=dt;if(p.age>=duration||p.age<0){p.group.visible=false;continue;}
    const f=p.age/duration,R=(.13+.22*f)*p.spread;
    const P=V(bx0+f*len,yPort+R*Math.sin(p.angle),zPort+R*Math.cos(p.angle));
    const q=(filterZ-cam.z)/(P.z-cam.z),px=cam.x+(P.x-cam.x)*q,py=cam.y+(P.y-cam.y)*q;
    const visible=filterVisible&&cam.z>filterZ+.05&&q>0&&q<1&&Math.abs(px-filterX)<fw/2-.04&&py>frameY+.04&&py<frameY+fh-.04;
    p.group.visible=visible;if(!visible)continue;
    p.group.position.copy(P);p.update(time+p.angle*.17);seen++;
-   if(!p.heard&&looking){p.heard=true;const pitch=clamp(390*650/p.light.nm,55,930);engine.audio.tone(pitch,pitch*.99,.075,.009,'sine');}
+   if(!p.heard&&prev<duration*.52&&p.age>=duration*.52&&looking){p.heard=true;audio.detect(p.light.nm,{gain:detectorGain(engine,g,V(filterX,frameY+fh/2,filterZ)),when:(engine.audio.ctx?.currentTime??0)+Math.max(0,duration*.52-prev)});}
   }
   if(!done){
    if(degree>=1370&&looking&&seen>0)obs+=dt;else obs=Math.max(0,obs-dt*.35);
@@ -347,9 +368,9 @@ function furnace(engine,g,onSolved){
  return update;
 }
 export function buildLevel(engine){
- let solved=false;
+ let solved=false;const audio=new PhotonAudio({getContext:()=>engine.audio.ctx});
  const g=station(engine,{x:0,z:-3.65,w:12.4,d:3.55,title:'Lichtquanten und Glühofen'});
- const gallery=photonGallery(engine,g),oven=furnace(engine,g,()=>{solved=true;engine.roomStatus.draw('VERSUCH GELÖST');engine.setTask('lab','Versuch gelöst. Du kannst die Tür öffnen.');}),solar=photoeffect(engine);
- startRoom(engine,[gallery,oven,solar],{exit:{canExit:()=>solved,lockedMessage:()=> 'Erhitze am Ofen das Eisen bis zur Weissglut (ab 1370 °C), stelle Plancks Gedankenfilter auf und betrachte die Lichtquanten kurz durch den Filter.'}});
+ const gallery=photonGallery(engine,g,audio),oven=furnace(engine,g,()=>{solved=true;engine.roomStatus.draw('VERSUCH GELÖST');engine.setTask('lab','Versuch gelöst. Du kannst die Tür öffnen.');},audio),solar=photoeffect(engine,audio);
+ startRoom(engine,[gallery,oven,solar],{cleanup(){audio.dispose();},exit:{canExit:()=>solved,lockedMessage:()=> 'Erhitze am Ofen das Eisen bis zur Weissglut (ab 1370 °C), stelle Plancks Gedankenfilter auf und betrachte die Lichtquanten kurz durch den Filter.'}});
  engine.setTask('lab','Erhitze das Eisen bis zur Weissglut. Stelle Plancks Gedankenfilter auf und sieh hindurch.');
 }

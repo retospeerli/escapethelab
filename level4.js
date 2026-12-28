@@ -1,7 +1,7 @@
 // Optik-Labor – Level 4: Additive RGB-Farbmischung.
 // Eigenständiges ES-Modul; der bestehende Level-Loader und Türübergang bleiben erhalten.
-import {THREE, TABLE, box, createShadowSpotLight, paintGraffiti} from './engine.js?v=5.80';
-import {installWallVideo} from './wall-video.js?v=5.80';
+import {THREE, TABLE, box, createShadowSpotLight, paintGraffiti} from './engine.js?v=5.81';
+import {installWallVideo} from './wall-video.js?v=5.81';
 
 export const INSTRUCTIONS = 'Löse die fünf Stationen: Regenbogenfarben, Farbfilter, Reflexion und Absorption, RGB-Farbmischung und Komplementärfarben. Lies die fünf Ziffern ab und öffne das Türterminal.';
 export const MEDIA = Object.freeze({videoSrc:'./assets/video4.mp4',videoTitle:'ADDITIVE RGB-FARBMISCHUNG',wikiPage:'lichtmodelle/das-wellenmodell/farben-mischen'});
@@ -222,7 +222,7 @@ const add=(a,b,t=1)=>a.map((x,i)=>x+t*b[i]);
 function hitTriangle(p,d){let best=null;for(let i=0;i<3;i++){const a=PRISM_TRI[i],b=PRISM_TRI[(i+1)%3],e=add(b,a,-1),q=add(a,p,-1),den=cross(d,e);if(Math.abs(den)<1e-10)continue;const t=cross(q,e)/den,u=cross(q,d)/den;if(t>1e-5&&u>=0&&u<=1&&(!best||t<best.t)){let n=norm([e[1],-e[0]]);if(n[0]*d[0]+n[1]*d[1]>0)n=n.map(x=>-x);best={p:add(p,d,t),n,t};}}return best;}
 function refract(d,n,ratio){const cos=-(d[0]*n[0]+d[1]*n[1]),k=1-ratio*ratio*(1-cos*cos);return k<0?null:norm(add(d.map(x=>ratio*x),n,ratio*cos-Math.sqrt(k)));}
 export function prismRay(wavelength){const start=[-1.22,-.05],d=[1,0],n=1.504+.0042/(wavelength/1000)**2,a=hitTriangle(start,d);if(!a)return null;const inside=refract(d,a.n,1/n);if(!inside)return null;const b=hitTriangle(a.p,inside);if(!b)return null;const out=refract(inside,b.n,n);if(!out||out[0]<=0)return null;return [start,a.p,b.p,add(b.p,out,(.99-b.p[0])/out[0])];}
-function spectralColor(w){let r=0,g=0,b=0;if(w<440){r=(440-w)/60;b=1;}else if(w<490){g=(w-440)/50;b=1;}else if(w<510){g=1;b=(510-w)/20;}else if(w<580){r=(w-510)/70;g=1;}else if(w<645){r=1;g=(645-w)/65;}else r=1;const f=w<420?.55+.45*(w-380)/40:w>700?.55+.45*(740-w)/40:1;return new THREE.Color().setRGB(r*f,g*f,b*f,THREE.SRGBColorSpace);}
+export function spectralColor(w){let r=0,g=0,b=0;if(w<440){r=(440-w)/60;b=1;}else if(w<490){g=(w-440)/50;b=1;}else if(w<510){g=1;b=(510-w)/20;}else if(w<580){r=(w-510)/70;g=1;}else if(w<645){r=1;g=(645-w)/65;}else r=1;const f=w<420?.55+.45*(w-380)/40:w>700?.55+.45*(740-w)/40:1;return new THREE.Color().setRGB(r*f,g*f,b*f,THREE.SRGBColorSpace);}
 const shuffle=(a,random=Math.random)=>{a=[...a];for(let i=a.length-1;i>0;i--){const j=Math.floor(random()*(i+1));[a[i],a[j]]=[a[j],a[i]];}return a;};
 export const RAINBOW=['Rot','Orange','Gelb','Hellgrün','Grün','Cyan','Blau','Violett'];
 const rainbowHex=['#ff2525','#ff9225','#ffe637','#aaff22','#30cf51','#00dfee','#315cff','#a34bff'];
