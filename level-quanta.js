@@ -1,21 +1,23 @@
 // Modellraum 6A – feine Lichtquanten, Energie und äusserer Photoeffekt.
-import {THREE,V,M,L,TAU,mod,clamp,mesh,glow,dynamicLine,waveCurve,station,source,stand,startRoom,modelControls,roundControl,slider,panel,dial,experimentProgress,variationTracker,H} from './model-common.js?v=5.82';
-import {box} from './engine.js?v=5.82';
-import {spectralColor} from './level-waves.js?v=5.82';
-import {PhotonAudio,PoissonClock,wavelengthToFrequency} from './photon-audio.js?v=5.82';
-export const INSTRUCTIONS='Beobachte die Lichtquanten und den Stromkreis der Solarzelle. Erhitze am Ofen das Eisen bis zur Weissglut, klappe Plancks Gedankenfilter vor den Strahl und betrachte die Lichtquanten. Dann kannst du den Raum verlassen.';
+import {THREE,V,M,L,TAU,mod,clamp,mesh,glow,dynamicLine,waveCurve,station,source,stand,startRoom,modelControls,roundControl,slider,panel,dial,experimentProgress,variationTracker,H} from './model-common.js?v=5.83';
+import {box} from './engine.js?v=5.83';
+import {spectralColor} from './level-waves.js?v=5.83';
+import {PhotonAudio,PoissonClock,wavelengthToFrequency} from './photon-audio.js?v=5.83';
+export const INSTRUCTIONS='Beobachte die Lichtquanten und den Fotoeffekt an der Zinkplatte. Erhitze am Ofen das Eisen bis zur Weissglut, klappe Plancks Gedankenfilter vor den Strahl und betrachte die Lichtquanten. Dann kannst du den Raum verlassen.';
 // Enlarged wavelength differences for the symbolic packets. Real energies
 // and the threshold below still use the actual wavelength in nanometres.
-export const photonCycles=nm=>clamp(1.45*Math.pow(650/nm,3),.30,9.0);
+export const photonCycles=nm=>nm>=355?clamp(1.45*Math.pow(650/nm,3),.30,9.0):clamp(1.45*Math.pow(650/355,3)+(355-nm)*.045,.30,18);
 export const LIGHTS=Object.freeze([
  {name:'Rot',symbol:'R',nm:650,color:0xff3f35,cycles:photonCycles(650)},
  {name:'Grün',symbol:'G',nm:530,color:0x39ef6a,cycles:photonCycles(530)},
  {name:'Blau',symbol:'B',nm:450,color:0x4687ff,cycles:photonCycles(450)},
  {name:'UV (Falschfarbe)',symbol:'UV',nm:365,color:0xab64ff,cycles:photonCycles(365)}
 ]);
-const HC=1239.841984,WORK=2.55;
+const HC=1239.841984;
+export const ZINC_WORK_FUNCTION=4.31;
+export const ZINC_CUTOFF_NM=HC/ZINC_WORK_FUNCTION;
 export const photonEnergy=nm=>HC/nm;
-export const electronEnergy=nm=>Math.max(0,photonEnergy(nm)-WORK);
+export const electronEnergy=nm=>Math.max(0,photonEnergy(nm)-ZINC_WORK_FUNCTION);
 const ev=v=>v.toFixed(2).replace('.',',')+' eV';
 const baseGeometry=new THREE.SphereGeometry(1,36,24);
 function haloMap(){
@@ -117,16 +119,37 @@ function terminal(root,p,color){
  mesh(root,new THREE.CylinderGeometry(.058,.064,.036,24),M(color,{roughness:.45}),p.x,p.y-.016,p.z);
  mesh(root,new THREE.CylinderGeometry(.033,.033,.04,22),M(0xc2a767,{metalness:.84,roughness:.4}),p.x,p.y+.016,p.z);
 }
-// Idealisiertes Photoeffekt-Schwellenmodell mit Austrittsarbeit 2.55 eV.
-export function solarResponse(nm){return Math.pow(clamp(electronEnergy(nm)/electronEnergy(365),0,1),1.5);}
-export function loadedSolarVoltage(signal,closed){return closed?6*clamp(signal,0,1)/(clamp(signal,0,1)+.20):0;}
-function solarCircuit(engine,g,plateY){
+// Äusserer Fotoeffekt: Zink braucht UV unter 287,7 nm. Für die
+// didaktische Zählung ist die Quantenausbeute oberhalb der Schwelle konstant.
+export function zincResponse(nm){return photonEnergy(nm)>ZINC_WORK_FUNCTION?1:0;}
+export function photoelectronSpeed(nm){return Math.sqrt(2*electronEnergy(nm)*1.602176634e-19/9.1093837139e-31);}
+// Satinierte Walzzink-Oberfläche: hochauflösendes, richtungsabhängiges
+// Korn, Mikroschlieren, feine Gebrauchsspuren, separate Rauheits-/Reliefkarte.
+function zincMaterial(){
+ const w=1024,h=512,cv=document.createElement('canvas'),rv=document.createElement('canvas');cv.width=rv.width=w;cv.height=rv.height=h;
+ const c=cv.getContext('2d'),r=rv.getContext('2d'),img=c.createImageData(w,h),rough=r.createImageData(w,h);
+ let seed=87431;const rnd=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296);
+ const hash=(x,y)=>{let u=Math.imul(x+7123,374761393)^Math.imul(y+1751,668265263);u=Math.imul(u^(u>>>13),1274126177);return ((u^(u>>>16))>>>0)/4294967295;};
+ const noise=(x,y)=>{let a=Math.floor(x),b=Math.floor(y),u=x-a,v=y-b;u=u*u*(3-2*u);v=v*v*(3-2*v);return (1-v)*((1-u)*hash(a,b)+u*hash(a+1,b))+v*((1-u)*hash(a,b+1)+u*hash(a+1,b+1));};
+ for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+  const mott=(noise(x/58,y/34)-.5)*20+(noise(x/13,y/9)-.5)*8,roll=(noise(x/112,y/1.7)-.5)*13,grain=(rnd()-.5)*9;
+  const lum=179+mott+roll+grain,d=(y*w+x)*4;img.data[d]=lum-4;img.data[d+1]=lum+1;img.data[d+2]=lum+5;img.data[d+3]=255;
+  const v=112+mott*1.2+roll*2+grain*1.3;rough.data[d]=rough.data[d+1]=rough.data[d+2]=v;rough.data[d+3]=255;
+ }
+ c.putImageData(img,0,0);r.putImageData(rough,0,0);
+ for(let i=0;i<240;i++){const x=rnd()*w,y=rnd()*h,len=4+rnd()*78,alpha=.03+rnd()*.10;
+  c.strokeStyle='rgba(50,59,66,'+alpha+')';c.lineWidth=.35+rnd()*.65;c.beginPath();c.moveTo(x,y);c.lineTo(x+len,y+(rnd()-.5)*1.5);c.stroke();
+  r.strokeStyle='rgba(30,30,30,'+(alpha*.8)+')';r.lineWidth=.55;r.beginPath();r.moveTo(x,y);r.lineTo(x+len,y);r.stroke();}
+ const map=new THREE.CanvasTexture(cv),detail=new THREE.CanvasTexture(rv);map.colorSpace=THREE.SRGBColorSpace;map.anisotropy=detail.anisotropy=8;
+ // Neutral laboratory environment with broad ceiling-light reflections.
+ const env=document.createElement('canvas');env.width=512;env.height=256;const ec=env.getContext('2d'),gradient=ec.createLinearGradient(0,0,0,256);gradient.addColorStop(0,'#e3e9ed');gradient.addColorStop(.4,'#b2b8ba');gradient.addColorStop(.55,'#777d80');gradient.addColorStop(1,'#4a4136');ec.fillStyle=gradient;ec.fillRect(0,0,512,256);ec.fillStyle='#fff';for(const x of [48,220,390])ec.fillRect(x,30,66,23);
+ const envMap=new THREE.CanvasTexture(env);envMap.colorSpace=THREE.SRGBColorSpace;envMap.mapping=THREE.EquirectangularReflectionMapping;
+ return new THREE.MeshPhysicalMaterial({color:0xffffff,map,roughnessMap:detail,bumpMap:detail,bumpScale:.005,metalness:.87,roughness:.58,envMap,envMapIntensity:.95,anisotropy:.38,anisotropyRotation:0,clearcoat:.08,clearcoatRoughness:.48});
+}
+function photoCircuit(engine,g,positive,negative){
  const red=0xcc292e,blue=0x185ec9,base=M(0x343b40,{roughness:.68}),metal=M(0x929b9d,{metalness:.73,roughness:.46});
- const y=H+.115,positive=V(1.82,H+.18,.43),negative=V(1.82,H+.18,-.61);
+ const y=H+.115;
  terminal(g,positive,red);terminal(g,negative,blue);
- // The terminal bases actually overlap the edge of the panel. Both cable
- // end points are inside the metal terminal, not detached in the air.
- for(const p of [positive,negative])g.add(box(.18,.016,.14,M(0xb4babc,{metalness:.8,roughness:.35}),p.x-.045,plateY+.014,p.z));
  const switchRoot=new THREE.Group();switchRoot.position.set(2.68,H+.015,.84);g.add(switchRoot);
  switchRoot.add(box(.47,.105,.32,base,0,.052,0));
  const sIn=V(2.47,y,.84),sOut=V(2.89,y,.84);terminal(g,sIn,red);terminal(g,sOut,red);
@@ -138,6 +161,7 @@ function solarCircuit(engine,g,plateY){
  const lx=3.66,lz=-.05;
  g.add(box(.71,.10,.77,base,lx,H+.05,lz));
  const A=V(lx-.23,y,lz+.275),B=V(lx-.23,y,lz-.275);terminal(g,A,red);terminal(g,B,blue);
+ label(g,'Verstärkte Stromanzeige',lx,.42,1.35,.12);
  mesh(g,new THREE.CylinderGeometry(.17,.19,.13,36),M(0x272a2b,{roughness:.67}),lx,H+.163,lz);
  mesh(g,new THREE.CylinderGeometry(.122,.136,.20,36),M(0xb3a188,{metalness:.82,roughness:.30}),lx,H+.30,lz);
  for(let i=0;i<7;i++)mesh(g,new THREE.TorusGeometry(.123,.009,8,36),M(0x5b5a54,{metalness:.65}),lx,H+.22+i*.021,lz).rotation.x=Math.PI/2;
@@ -153,50 +177,75 @@ function solarCircuit(engine,g,plateY){
  for(const c of [leadIn,leadOut])mesh(g,new THREE.TubeGeometry(c,32,.009,8,false),metal);
  const halo=new THREE.Sprite(new THREE.SpriteMaterial({map:haloMap(),color:0xffc46d,opacity:0,depthWrite:false,transparent:true,blending:THREE.AdditiveBlending,toneMapped:false}));halo.position.set(lx,H+.67,lz);halo.scale.setScalar(.80);g.add(halo);halo.raycast=()=>{};
  const lampLight=new THREE.PointLight(0xffc480,0,.83,2);lampLight.position.set(lx,H+.66,lz);g.add(lampLight);
- // Parallel voltmeter across the lamp: positive after switch; return directly to negative.
- const meter=new THREE.Group();meter.position.set(4.76,H+.28,.78);meter.rotation.x=-.29;g.add(meter);
- meter.add(box(.97,.54,.18,base,0,0,0),box(.85,.38,.02,M(0x1c282c),0,.035,.10));
- const cv=document.createElement('canvas');cv.width=600;cv.height=260;const ctx=cv.getContext('2d'),tex=new THREE.CanvasTexture(cv);tex.colorSpace=THREE.SRGBColorSpace;
- const display=mesh(meter,new THREE.PlaneGeometry(.82,.36),new THREE.MeshBasicMaterial({map:tex,toneMapped:false}),0,.035,.112);display.raycast=()=>{};display.name='Solar-Voltmeter';
- const Mp=V(4.53,H+.10,.54),Mn=V(5.03,H+.10,.54);terminal(g,Mp,red);terminal(g,Mn,blue);
+
+ // Die Messbox enthält Sammelspannung, Strommessung und Verstärker.
+ // Die Lampe wird aus dem Verstärkerausgang gespeist – nicht vom winzigen Fotostrom.
+ const meter=new THREE.Group();meter.position.set(4.59,H+.32,.72);meter.rotation.x=-.22;g.add(meter);
+ meter.add(box(1.18,.67,.28,base,0,0,0),box(1.06,.54,.02,M(0x1c282c),0,.025,.152));
+ const cv=document.createElement('canvas');cv.width=840;cv.height=410;const ctx=cv.getContext('2d'),tex=new THREE.CanvasTexture(cv);tex.colorSpace=THREE.SRGBColorSpace;
+ const display=mesh(meter,new THREE.PlaneGeometry(1.04,.52),new THREE.MeshBasicMaterial({map:tex,toneMapped:false}),0,.025,.166);display.raycast=()=>{};display.name='Fotostrom-Messgerät';
+ const Mp=V(4.16,H+.10,1.02),Mn=V(5.00,H+.10,1.02);terminal(g,Mp,red);terminal(g,Mn,blue);
  const intro=cable(g,[positive,V(2.26,H+.083,.43),V(2.34,H+.079,.74),sIn],red);
- const redMain=cable(g,[sOut,V(3.08,H+.085,.84),V(3.26,H+.085,.69),V(3.31,H+.085,.34),A],red);
- const blueMain=cable(g,[B,V(3.23,H+.09,-.64),V(2.87,H+.08,-.83),V(2.28,H+.09,-.78),negative],blue);
- cable(g,[V(3.26,H+.087,.69),V(3.95,H+.088,.93),V(4.30,H+.088,.78),Mp],red,.018);
- cable(g,[B,V(4.04,H+.085,-.53),V(4.78,H+.082,-.52),V(5.23,H+.082,-.21),V(5.29,H+.08,.35),Mn],blue,.018);
+ const redMain=cable(g,[sOut,V(3.05,H+.085,1.08),V(3.65,H+.085,1.12),Mp],red);
+ const blueMain=cable(g,[Mn,V(5.24,H+.09,.88),V(5.24,H+.085,-.87),V(3.18,H+.09,-.94),V(2.15,H+.09,-.82),negative],blue);
+ const Oa=V(4.31,H+.14,.39),Ob=V(4.78,H+.14,.39);terminal(g,Oa,0x912a2c);terminal(g,Ob,0x23559e);
+ cable(g,[Oa,V(4.05,H+.08,.48),V(3.85,H+.08,.43),A],red,.016);
+ cable(g,[Ob,V(4.80,H+.08,.14),V(4.04,H+.08,-.48),B],blue,.016);
  let last='',heat=0;
- function draw(v){
-  const text=v.toFixed(2).replace('.',',');if(last===text)return;last=text;
-  ctx.fillStyle='#111f21';ctx.fillRect(0,0,600,260);ctx.fillStyle='#81b6ad';ctx.font='bold 36px system-ui';ctx.fillText('VOLT  DC',26,51);ctx.font='bold 126px monospace';ctx.fillStyle='#d8ffbc';ctx.textAlign='right';ctx.fillText(text+' V',577,192);ctx.textAlign='left';tex.needsUpdate=true;
+ function draw(current,kin){
+  const text=current.toFixed(2).replace('.',','),e=kin===null?'—':kin.toFixed(2).replace('.',',')+' eV';const key=text+'|'+e;if(last===key)return;last=key;
+  ctx.fillStyle='#111f21';ctx.fillRect(0,0,840,410);ctx.textAlign='left';ctx.fillStyle='#81b6ad';ctx.font='bold 42px system-ui';ctx.fillText('FOTOSTROM',36,61);ctx.font='bold 126px monospace';ctx.fillStyle='#d8ffbc';ctx.fillText(text+' µA',36,192);ctx.font='bold 43px system-ui';ctx.fillStyle='#b6e0cb';ctx.fillText('U am Messwiderstand: '+text+' V',36,282);ctx.fillText('Eₖᵢₙ, max: '+e,36,356);tex.needsUpdate=true;
  }
- draw(0);
- function update(dt,signal){
-  const volts=loadedSolarVoltage(signal,closed),target=(volts/5)**2;display.userData.voltage=volts;heat+=(target-heat)*Math.min(1,dt*6);
-  if(!closed)heat*=Math.exp(-dt*18);
+ draw(0,null);
+ function update(dt,signal,kin){
+  const current=closed?clamp(signal,0,1):0,target=Math.pow(current,.67);display.userData.current=current;heat+=(target-heat)*Math.min(1,dt*7);
+  if(!closed)heat=0;
   filamentMat.emissiveIntensity=heat*5.5;filamentMat.color.setRGB(.28+.72*heat,.22+.68*heat,.15+.51*heat);
   halo.material.opacity=clamp(heat*.9,0,.94);halo.scale.setScalar(.6+heat*.65);lampLight.intensity=heat*1.9;
-  body.material.opacity=.20+heat*.10;draw(volts);return {volts,closed};
+  body.material.opacity=.20+heat*.10;draw(current,kin);return {current,closed};
  }
- // Electron direction (negative terminal -> through lamp -> switch -> positive).
- const acrossSwitch=new THREE.LineCurve3(sOut,sIn);
- // Internal movement is deliberately drawn on the ACTIVE surface of the panel;
- // it is not a metallic short between the two terminals.
- const top=plateY+.012+.031;
- const panelPoints=[positive,V(1.73,top,.43),V(-2.15,top,.43),V(-2.15,top,-.61),V(1.73,top,-.61),negative];
- const panelPath=new THREE.CurvePath();for(let i=1;i<panelPoints.length;i++)panelPath.add(new THREE.LineCurve3(panelPoints[i-1],panelPoints[i]));
- const segments=[{c:blueMain,rev:true},{c:leadIn},{c:filamentCurve},{c:leadOut},{c:redMain,rev:true},{c:acrossSwitch},{c:intro,rev:true},{c:panelPath}];
- const lengths=segments.map(s=>s.c.getLength()),total=lengths.reduce((a,b)=>a+b,0);
- function carrierPath(f){let d=mod(f,1)*total;for(let i=0;i<segments.length;i++){if(d<lengths[i]||i===segments.length-1){const {c,rev}=segments[i],u=clamp(d/lengths[i],0,1);return c.getPointAt(rev?1-u:u);}d-=lengths[i];}return positive.clone();}
- return {update,carrierPath,get closed(){return closed;},negative,positive};
-
+ // Elektronen im äusseren Stromkreis: vom Auffänger durch das Messgerät
+ // zurück zur Zinkplatte. Freie Elektronen im Vakuum werden getrennt gezeichnet.
+ const acrossSwitch=new THREE.LineCurve3(sIn,sOut);
+ const insideMeter=new THREE.LineCurve3(Mp,Mn);
+ const segments=[intro,acrossSwitch,redMain,insideMeter,blueMain],lengths=segments.map(c=>c.getLength()),total=lengths.reduce((a,b)=>a+b,0);
+ function carrierPath(f){let d=clamp(f,0,1)*total;for(let i=0;i<segments.length;i++){if(d<lengths[i]||i===segments.length-1)return segments[i].getPointAt(clamp(d/lengths[i],0,1));d-=lengths[i];}return negative.clone();}
+ return {update,carrierPath,get closed(){return closed;}};
 }
 function photoeffect(engine,audio,progress){
- const g=station(engine,{x:0,z:3.95,yaw:Math.PI,w:11.7,d:3.95,title:'Solarzelle und elektrischer Strom'}),r=new THREE.Group();g.add(r);
- const plateY=H+.145,x0=-.35,plateZ=-.18,metal=M(0x78868e,{metalness:.66,roughness:.38}),dark=M(0x323c43,{roughness:.72});
- g.add(box(4.5,.09,1.50,metal,x0,plateY-.045,plateZ),box(4.61,.05,1.62,dark,x0,H+.025,plateZ));
- const cell=M(0x193d63,{metalness:.22,roughness:.64});
- for(let i=0;i<8;i++)for(let j=0;j<3;j++){const x=x0-1.93+i*.55,z=plateZ-.48+j*.48;g.add(box(.53,.012,.46,cell,x,plateY+.006,z));for(let k=0;k<4;k++)g.add(box(.0018,.002,.44,M(0xadb5b5,{metalness:.7}),x-.19+k*.126,plateY+.013,z));}
- const src=V(-3.4,1.52,-.59),target=V(x0-.58,plateY+.017,plateZ),dir=target.clone().sub(src).normalize();
+ const g=station(engine,{x:0,z:3.95,yaw:Math.PI,w:11.7,d:3.95,title:'Äusserer Fotoeffekt an Zink'}),r=new THREE.Group();g.add(r);
+ const plateY=H+.145,x0=-.35,plateZ=-.18,dark=M(0x323c43,{roughness:.72}),zinc=zincMaterial();
+ // Sichtbare, durchgehende Zinkplatte mit leicht abgeschrägter Kante.
+ const pw=4.36,pd=1.46,shape=new THREE.Shape();shape.moveTo(-pw/2+.035,-pd/2);shape.lineTo(pw/2-.035,-pd/2);shape.quadraticCurveTo(pw/2,-pd/2,pw/2,-pd/2+.035);shape.lineTo(pw/2,pd/2-.035);shape.quadraticCurveTo(pw/2,pd/2,pw/2-.035,pd/2);shape.lineTo(-pw/2+.035,pd/2);shape.quadraticCurveTo(-pw/2,pd/2,-pw/2,pd/2-.035);shape.lineTo(-pw/2,-pd/2+.035);shape.quadraticCurveTo(-pw/2,-pd/2,-pw/2+.035,-pd/2);
+ const plateGeo=new THREE.ExtrudeGeometry(shape,{depth:.043,bevelEnabled:true,bevelThickness:.008,bevelSize:.009,bevelSegments:3,steps:1});plateGeo.rotateX(-Math.PI/2);
+ const uv=plateGeo.attributes.uv,pos=plateGeo.attributes.position;for(let i=0;i<uv.count;i++)uv.setXY(i,pos.getX(i)/pw+.5,pos.getZ(i)/pd+.5);uv.needsUpdate=true;
+ const plate=mesh(g,plateGeo,zinc,x0,plateY-.051,plateZ);plate.name='Zinkplatte · Zn';plate.castShadow=plate.receiveShadow=true;
+ g.add(box(4.55,.05,1.61,dark,x0,H+.025,plateZ));
+ // Keramische Isolierfüsse und ein dünnes, transparentes Elektronen-
+ // Auffanggitter. Im Modell befindet sich der Spalt im Vakuum.
+ const gridY=plateY+.46,gridZ=plateZ,gridMin=-2.45,gridMax=1.76,rail=M(0xb2c1c8,{metalness:.72,roughness:.32});
+ const ins=M(0xe3e2da,{roughness:.65});
+ for(const x of [gridMin,gridMax])for(const z of [gridZ-.69,gridZ+.69]){
+  mesh(g,new THREE.CylinderGeometry(.047,.052,gridY-plateY,20),ins,x,(gridY+plateY)/2,z);
+  mesh(g,new THREE.CylinderGeometry(.055,.055,.028,24),rail,x,gridY,z);
+ }
+ for(const z of [gridZ-.66,gridZ+.66])g.add(box(gridMax-gridMin,.018,.021,rail,(gridMin+gridMax)/2,gridY,z));
+ for(const x of [gridMin,gridMax])g.add(box(.021,.018,1.32,rail,x,gridY,gridZ));
+ const wires=[];for(let x=gridMin+.27;x<gridMax-.04;x+=.27){wires.push(x);g.add(box(.008,.008,1.32,rail,x,gridY,gridZ));}
+ // A transparent vacuum cover is intentionally very subtle, so the
+ // photoelectrons and metal remain readable from every side.
+ const quartz=new THREE.MeshPhysicalMaterial({color:0xd8e9ed,transparent:true,opacity:.07,roughness:.16,metalness:0,depthWrite:false,side:THREE.DoubleSide,clearcoat:.4});
+ const wallY=(plateY+gridY+.12)/2,wallH=gridY+.12-plateY,cx=x0;
+ for(const z of [plateZ-.78,plateZ+.78])mesh(g,new THREE.PlaneGeometry(4.49,wallH),quartz,cx,wallY,z).raycast=()=>{};
+ for(const x of [cx-2.25,cx+2.25]){const o=mesh(g,new THREE.PlaneGeometry(1.56,wallH),quartz,x,wallY,plateZ);o.rotation.y=Math.PI/2;o.raycast=()=>{};}
+ const lid=mesh(g,new THREE.PlaneGeometry(4.50,1.56),quartz,cx,gridY+.12,plateZ);lid.rotation.x=-Math.PI/2;lid.raycast=()=>{};
+ const positive=V(2.05,H+.18,.43),negative=V(1.76,H+.18,-.61);
+ g.add(box(.19,.055,.20,ins,positive.x,H+.05,positive.z));
+ g.add(box(.10,.018,.13,rail,negative.x,plateY+.005,negative.z));
+ const collectorLead=new THREE.CatmullRomCurve3([V(gridMax,gridY,gridZ+.66),V(2.02,gridY,gridZ+.66),V(2.05,gridY-.10,.43),positive]);
+ mesh(g,new THREE.TubeGeometry(collectorLead,28,.016,9,false),rail);
+ label(g,'Zinkplatte (Zn)',-.87,.79,1.16,.12);label(g,'Auffanggitter im Vakuum',.80,.79,1.55,.12);
+ const src=V(-3.4,1.52,-.59),target=V(x0-.58,plateY,plateZ),dir=target.clone().sub(src).normalize();
  const lamp=mesh(g,new THREE.CylinderGeometry(.11,.14,.28,32),M(0x46545d,{metalness:.65,roughness:.4}),...src.clone().addScaledVector(dir,-.15).toArray());lamp.quaternion.setFromUnitVectors(V(0,1,0),dir);
  const lens=mesh(g,new THREE.SphereGeometry(.075,20,16),L(LIGHTS[2].color),...src.toArray());stand(g,src.x-.28,src.z,.78);
  const packets=Array.from({length:64},()=>{const q=photon(r,lightAt(450),.057);q.group.visible=false;return {...q,age:100,lane:0,nm:450,heard:false};});
@@ -210,40 +259,44 @@ function photoeffect(engine,audio,progress){
   const o=mesh(electronRoot,new THREE.SphereGeometry(radius,18,12),em);o.raycast=()=>{};
   const halo=new THREE.Sprite(new THREE.SpriteMaterial({map:haloT,color:0x279aff,transparent:true,opacity:.64,depthWrite:false,blending:THREE.AdditiveBlending}));halo.scale.setScalar(radius*4);electronRoot.add(halo);o.visible=halo.visible=false;return {o,halo,age:100,start:V(),dir:V()};
  }
- const electrons=Array.from({length:18},()=>electron(.037)),carriers=Array.from({length:18},()=>electron(.031)),circuit=solarCircuit(engine,g,plateY);
- let nm=450,intensity=.46,on=false,t=0,seq=0,ei=0,signal=0,travel=0,responseCarry=0;const clock=new PoissonClock(),variations=variationTracker(intensity),colorsSeen=new Set();let currentSeen=false;
- slider(engine,g,-1.48,1.44,{value:(850-nm)/500,step:.014,symbol:'λ',hint:'Wellenlänge · IR bis UV',change:v=>{nm=850-500*v;}});
+ const electrons=Array.from({length:88},()=>electron(.037)),carriers=Array.from({length:18},()=>electron(.031)),circuit=photoCircuit(engine,g,positive,negative);
+ let nm=650,intensity=.46,on=false,t=0,seq=0,signal=0,travel=0,lastKinetic=null;const clock=new PoissonClock(),variations=variationTracker(intensity);let currentSeen=false,belowSeen=false;
+ slider(engine,g,-1.48,1.44,{value:(850-nm)/650,step:.02,symbol:'λ',hint:'Wellenlänge · 850–200 nm (IR bis UV)',change:v=>{nm=850-650*v;}});
  slider(engine,g,-.37,1.44,{value:intensity,step:.045,symbol:'↕',hint:'Lichtintensität · Photonen pro Sekunde',change:v=>{variations.change(v,on);intensity=v;}});
- label(g,'Wellenlänge',-1.48,1.17,.84,.12);label(g,'Lichtintensität',-.37,1.17,.86,.12);
- modelControls(engine,g,'Solarzelle',()=>Math.round(nm)+' nm · Photonenergie '+ev(photonEnergy(nm))+' · '+Math.round(wavelengthToFrequency(nm))+' Hz\nDieses Modell zeigt den Photoeffekt mit einer Energieschwelle von 2,55 eV. Der Lichtquantensensor zählt auch die Photonen, die zu wenig Energie für den Photoeffekt besitzen. Jedes erzeugt einen 20 ms kurzen Klick. Intensität verändert die Zählrate, Wellenlänge verändert die Tonhöhe und die Energie. Rot und Grün lösen keine Elektronen aus; Blau schwach, UV stark. Die Glühlampe ist ein Verbraucher. Eine gewöhnliche Silizium-Solarzelle reagiert auch auf Rot und Grün; hier ist ein Material mit höherer Energieschwelle modelliert. Die Zählebene ist eine didaktische, nicht absorbierende Messung.',{x:.77,z:1.44,active:()=>on,toggle(){on=!on;}});
- function reset(){clock.reset();seq=0;responseCarry=0;signal=0;for(const p of packets){p.age=100;p.group.visible=false;}for(const e of [...electrons,...carriers]){e.age=100;e.o.visible=e.halo.visible=false;}circuit.update(1,0);lens.material.color.setHex(on?lightAt(nm).color:0x34393b);r.visible=true;}
- function path(lane){const a=src.clone().add(V(0,0,lane*.035)),b=target.clone().add(V(lane*.10,0,lane*.06));return {a,b};}
+ label(g,'Wellenlänge 850–200 nm',-1.48,1.17,1.03,.12);label(g,'Lichtintensität',-.37,1.17,.86,.12);
+ modelControls(engine,g,'Äusserer Fotoeffekt an Zink',()=>Math.round(nm)+' nm · Photonenergie '+ev(photonEnergy(nm))+' · Klickton '+Math.round(wavelengthToFrequency(nm))+' Hz\nDIE DREI WICHTIGSTEN REGELN\n1. Schwellenwert (Grenzfrequenz). Ein Elektron wird nur herausgelöst, wenn ein einzelnes Lichtquant genügend Energie besitzt. Zink hat eine Austrittsarbeit Wₐ von rund 4,31 eV: Erst UV-Licht mit einer Wellenlänge unter etwa 288 nm kann Elektronen herauslösen. Rot, Grün, Blau und auch langwelliges UV bleiben wirkungslos.\n2. Bewegungsenergie durch Lichtfarbe. Je kürzer die Wellenlänge (bei genügend Photonenenergie), desto mehr Energie bleibt für das Elektron übrig: Eₖᵢₙ,max = h · f − Wₐ. Die Elektronen verlassen das Metall mit grösserer Geschwindigkeit. Die blauen Kugeln mit e⁻ fliegen zum Auffanggitter; die Zeit und Grösse sind zur Beobachtung vergrössert.\n3. Helligkeit ist nicht dasselbe wie Farbe. Mehr Photonen pro Sekunde lösen keine Elektronen aus, wenn jedes Photon einzeln zu wenig Energie besitzt. Hat jedes Photon genügend Energie, führt eine höhere Intensität zu mehr Elektronen pro Sekunde und zu einem stärkeren Fotostrom – die maximale Bewegungsenergie ändert sich dadurch nicht.\nDas Auffanggitter sammelt im Modell die Elektronen im Vakuum. Schliesse den Stromkreis, um den Fotostrom zu messen. Die Messbox zeigt den Strom, die Spannung am modellhaften 1-MΩ-Messwiderstand und die maximale kinetische Energie. Ein Messverstärker steuert die Glühlampe als Anzeige; der kleine Fotostrom betreibt sie nicht direkt. Die Modellzählung verwendet eine idealisierte konstante Ausbeute oberhalb der Schwelle. Der Quantensensor zählt auch zu energiearme Photonen und zeigt IR/UV in Falschfarben.\nTeste zuerst langwelliges Licht, dann UV unter 288 nm und erhöhe und senke die Intensität bei eingeschalteter Lampe.',{x:.77,z:1.44,active:()=>on,toggle(){on=!on;}});
+ function reset(){clock.reset();seq=0;signal=0;lastKinetic=null;for(const p of packets){p.age=100;p.group.visible=false;}for(const e of [...electrons,...carriers]){e.age=100;e.o.visible=e.halo.visible=false;}circuit.update(1,0,null);lens.material.color.setHex(on?lightAt(nm).color:0x34393b);r.visible=true;}
+ function path(lane){const a=src.clone().add(V(0,0,lane*.035)),b=target.clone().add(V(lane*.10,0,lane*.06));const f=(a.y-gridY)/(a.y-b.y);const gx=a.x+(b.x-a.x)*f;const nearest=wires.reduce((u,v)=>Math.abs(v-gx)<Math.abs(u-gx)?v:u,wires[0]);if(Math.abs(nearest-gx)<.025)b.x+=(gx>=nearest?1:-1)*(.028-Math.abs(nearest-gx))/f;return {a,b};}
  function liberate(pos,lane,wavelength){
-  const response=solarResponse(wavelength);if(response===0)return;
-  signal+=response/(20*.80);responseCarry+=response;
-  if(responseCarry<1-1e-8)return;responseCarry=Math.max(0,responseCarry-1);
-  const e=electrons[ei++%electrons.length];e.age=0;
-  const top=plateY+.012+.037;
-  // Begin exactly at the struck panel cell, then follow its surface towards
-  // the negative terminal. No airborne or downward-moving free electrons.
-  const A=V(pos.x,top,pos.z),B=V(1.71,top,pos.z),C=V(1.71,top,circuit.negative.z),D=circuit.negative.clone();
-  const path=new THREE.CurvePath();for(const [a,b] of [[A,B],[B,C],[C,D]])if(a.distanceTo(b)>.001)path.add(new THREE.LineCurve3(a,b));e.path=path;e.duration=path.getLength()/2.5;
+  const energy=electronEnergy(wavelength);
+  if(!zincResponse(wavelength)){belowSeen=true;lastKinetic=null;return;}
+  lastKinetic=energy;
+  const e=electrons.find(e=>!e.path||e.age>=e.duration);if(!e)return;
+  const A=pos.clone().add(V(0,.030,0)),nearest=wires.reduce((a,b)=>Math.abs(b-pos.x)<Math.abs(a-pos.x)?b:a,wires[0]);
+  const B=V(nearest,gridY-.030,clamp(pos.z,gridZ-.59,gridZ+.59));
+  e.path=new THREE.LineCurve3(A,B);e.age=0;e.collected=false;
+  // The emission speed is proportional to sqrt(E_kin), then uniformly
+  // slowed by a model scale. The weak collecting field is idealised.
+  e.duration=e.path.getLength()/Math.max(.07,photoelectronSpeed(wavelength)*1.25e-6);
  }
  function update(dt){
-  t+=dt;detector.update(dt);meter.update(dt);signal*=Math.exp(-dt/.80);lens.material.color.setHex(on?lightAt(nm).color:0x34393b);const rate=on?intensity*20:0,duration=1.62;
+  t+=dt;detector.update(dt);meter.update(dt);signal=circuit.closed?signal*Math.exp(-dt/.80):0;lens.material.color.setHex(on?lightAt(nm).color:0x34393b);const rate=on?intensity*20:0,duration=1.62;
   if(on){
    clock.advance(dt,rate,offset=>{const p=packets.find(p=>p.age>=duration);if(!p)return;p.age=-offset;p.lane=seq++%5-2;p.nm=nm;p.heard=false;p.setLight(lightAt(nm));});
   }
-   for(const p of packets){const prev=p.age;p.age+=dt;if(p.age<0||prev>=duration){p.group.visible=false;continue;}const {a,b}=path(p.lane);const cross=duration*sense.clone().sub(a).dot(dir)/b.clone().sub(a).dot(dir);if(!p.heard&&prev<cross&&p.age>=cross){p.heard=true;detector.ping();meter.hit(p.nm);colorsSeen.add(photonColourName(p.nm));audio.detect(p.nm,{gain:detectorGain(engine,g,sense),when:(engine.audio.ctx?.currentTime??0)+Math.max(0,cross-prev)});}
+   for(const p of packets){const prev=p.age;p.age+=dt;if(p.age<0||prev>=duration){p.group.visible=false;continue;}const {a,b}=path(p.lane);const cross=duration*sense.clone().sub(a).dot(dir)/b.clone().sub(a).dot(dir);if(!p.heard&&prev<cross&&p.age>=cross){p.heard=true;detector.ping();meter.hit(p.nm);audio.detect(p.nm,{gain:detectorGain(engine,g,sense),when:(engine.audio.ctx?.currentTime??0)+Math.max(0,cross-prev)});}
     if(p.age>=duration){liberate(b,p.lane,p.nm);p.group.visible=false;continue;}p.group.visible=true;p.group.position.copy(a).lerp(b,p.age/duration);p.group.quaternion.setFromUnitVectors(V(1,0,0),b.clone().sub(a).normalize());p.update(t+p.lane*.1);}
-  signal=clamp(signal,0,1);
-  const state=circuit.update(dt,signal);
-  if(state.closed&&state.volts>.12)currentSeen=true;
-  if(currentSeen&&colorsSeen.size>=2&&variations.done)progress.mark('solar');
+  for(const e of electrons){const prev=e.age;e.age+=dt;const active=e.path&&e.age<e.duration;e.o.visible=e.halo.visible=!!active;
+   if(e.path&&!e.collected&&prev<e.duration&&e.age>=e.duration){e.collected=true;if(circuit.closed)signal+=1/(20*.80);}
+   if(active){const pos=e.path.getPointAt(clamp(e.age/e.duration,0,1));e.o.position.copy(pos);e.halo.position.copy(pos);e.o.rotation.y=t*1.2;}
+  }
+  signal=clamp(signal,0,1);const state=circuit.update(dt,signal,lastKinetic);
+  if(state.closed&&state.current>.035)currentSeen=true;
+  if(currentSeen&&belowSeen&&variations.done)progress.mark('solar');
   travel+=dt*(.12+signal*.42);
-  for(const e of electrons){e.age+=dt;const active=e.path&&e.age<e.duration;e.o.visible=e.halo.visible=!!active;if(active){const pos=e.path.getPointAt(clamp(e.age/e.duration,0,1));e.o.position.copy(pos);e.halo.position.copy(pos);e.o.rotation.y=t*1.2;}}
-  const count=state.closed?Math.round(signal*carriers.length):0;
-  carriers.forEach((e,i)=>{const visible=i<count;e.o.visible=e.halo.visible=visible;if(visible){const p=circuit.carrierPath(travel+i/Math.max(1,count));e.o.position.copy(p);e.halo.position.copy(p);}});
+  const count=state.closed?Math.min(carriers.length,Math.ceil(signal*carriers.length)):0;
+  carriers.forEach((e,i)=>{const visible=i<count&&signal>.012;e.o.visible=e.halo.visible=visible;if(visible){const p=circuit.carrierPath(mod(travel+i/Math.max(1,count),1));e.o.position.copy(p);e.halo.position.copy(p);}});
+
  }
  reset();return update;
 }
@@ -385,7 +438,7 @@ function furnace(engine,g,onSolved,audio){
  return update;
 }
 export function buildLevel(engine){
- const progress=experimentProgress(engine,{detector:'Lichtquantensensor: Lichtfarbe wechseln, Intensität erhöhen und senken',solar:'Solarzelle: Stromkreis schliessen, Strom erzeugen, Lichtfarbe und Intensität verändern',oven:'Ofen bis zur Weissglut erhitzen und Plancks Gedankenfilter beobachten'});
+ const progress=experimentProgress(engine,{detector:'Lichtquantensensor: Lichtfarbe wechseln, Intensität erhöhen und senken',solar:'Zinkplatte: langwelliges Licht testen, UV unter 288 nm einstellen, Stromkreis schliessen, Fotostrom erzeugen und Intensität erhöhen/senken',oven:'Ofen bis zur Weissglut erhitzen und Plancks Gedankenfilter beobachten'});
  const audio=new PhotonAudio({getContext:()=>engine.audio.ctx});
  const g=station(engine,{x:0,z:-3.65,w:12.4,d:3.55,title:'Lichtquanten und Glühofen'});
  const gallery=photonGallery(engine,g,audio,progress),oven=furnace(engine,g,()=>progress.mark('oven'),audio),solar=photoeffect(engine,audio,progress);

@@ -1,8 +1,8 @@
 // Modellraum 3A – bewegliche optische Körper, echte Strahlverfolgung.
-import {THREE,V,M,L,TAU,mod,mesh,luminousSphere,station,stand,source,startRoom,modelControls,dial,experimentProgress,H} from './model-common.js?v=5.82';
-import {box} from './engine.js?v=5.82';
-import {lamp as level1Lamp} from './level1.js?v=5.82';
-import {createMirrorLighting} from './model-reflection.js?v=5.82';
+import {THREE,V,M,L,TAU,mod,mesh,luminousSphere,station,stand,source,startRoom,modelControls,dial,experimentProgress,H} from './model-common.js?v=5.83';
+import {box} from './engine.js?v=5.83';
+import {lamp as level1Lamp} from './level1.js?v=5.83';
+import {createMirrorLighting} from './model-reflection.js?v=5.83';
 export const INSTRUCTIONS='Erkunde Lichtausbreitung, Randstrahlen und Laserbündel. Nimm Spiegel und Hindernisse auf, verschiebe sie und beobachte die Lichtwege. Q/E dreht den Spiegel. Mit dem blauen i erfährst du mehr.';
 const Y=0xffd53c,RED=0xff2626,UP=V(0,1,0),Z=V(0,0,1),EPS=.002;
 function spotTexture(halo=false,red=false){

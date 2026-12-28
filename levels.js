@@ -1,18 +1,18 @@
 // Zentrale Registrierung; weiterhin genau eine Quelldatei pro Level.
-import {THREE,TABLE,box,installRoomUV,installGlobalRoomLighting} from './engine.js?v=5.82';
-import {installExperimentInfo} from './experiment-info.js?v=5.82';
-import * as level0 from './level0.js?v=5.82';
-import * as level1 from './level1.js?v=5.82';
-import * as level2 from './level2.js?v=5.82';
-import * as level3 from './level3.js?v=5.82';
-import * as level4 from './level4.js?v=5.82';
-import * as level5 from './level5.js?v=5.82';
-import * as level6 from './level6.js?v=5.82';
-import * as level7 from './level7.js?v=5.82';
-import * as rays from './level-rays.js?v=5.82';
-import * as waves from './level-waves.js?v=5.82';
-import * as quanta from './level-quanta.js?v=5.82';
-import {LAB_COUNT,stageLabel,stageInfo,isModelStage} from './stages.js?v=5.82';
+import {THREE,TABLE,box,installRoomUV,installGlobalRoomLighting} from './engine.js?v=5.83';
+import {installExperimentInfo} from './experiment-info.js?v=5.83';
+import * as level0 from './level0.js?v=5.83';
+import * as level1 from './level1.js?v=5.83';
+import * as level2 from './level2.js?v=5.83';
+import * as level3 from './level3.js?v=5.83';
+import * as level4 from './level4.js?v=5.83';
+import * as level5 from './level5.js?v=5.83';
+import * as level6 from './level6.js?v=5.83';
+import * as level7 from './level7.js?v=5.83';
+import * as rays from './level-rays.js?v=5.83';
+import * as waves from './level-waves.js?v=5.83';
+import * as quanta from './level-quanta.js?v=5.83';
+import {LAB_COUNT,stageLabel,stageInfo,isModelStage} from './stages.js?v=5.83';
 export const levelModules=Object.freeze([level0,level1,level2,level3,level4,level5,level6,level7,rays,waves,quanta]);
 // Einheitlicher Recherche-PC für die bisher noch nicht ausgestatteten Labore.
 // Level 3 und 4 behalten ihre vorhandenen Arbeitsplätze und Einstiegsseiten.

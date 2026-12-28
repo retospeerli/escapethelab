@@ -1,5 +1,5 @@
 // Freiwillige Belohnung nach Labor 7. Ego-Perspektive im 3D-Raum, Photonen auf einer Ebene.
-import {THREE} from './engine.js?v=5.82';
+import {THREE} from './engine.js?v=5.83';
 export const PHOTON_GAME=Object.freeze({seconds:30,y:1.24,spawnZ:-9.8,catchZ:4.3,maxX:4.85,catchHalfWidth:.94,eyeHeight:1.70,eyeBehind:1.35});
 const C=PHOTON_GAME,colors=[0xff5f9c,0x4adfff,0x81ffab,0xffce63,0xbb98ff];
 const limit=(v,min,max)=>Math.max(min,Math.min(max,v));

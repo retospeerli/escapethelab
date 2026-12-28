@@ -1,6 +1,6 @@
 // Compact blue information controls at the existing experiment locations.
 // They explain the model; reading them is not a completion condition.
-import {installInfoButton} from './model-common.js?v=5.82';
+import {installInfoButton} from './model-common.js?v=5.83';
 export function installExperimentInfo(engine,number){
  const button=(p,title,body,vertical=false,yaw=0)=>installInfoButton(engine,...p,title,body,{vertical,yaw});
  const ray=(p,title,body)=>button(p,'Strahlenmodell · '+title,body);
