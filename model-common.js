@@ -1,5 +1,5 @@
 // Begehbare Lehrmodelle. Darstellung bewusst nicht massstäblich.
-import {THREE,box,TABLE} from './engine.js?v=5.83';
+import {THREE,box,TABLE} from './engine.js?v=5.84';
 export {THREE};
 export const V=(x=0,y=0,z=0)=>new THREE.Vector3(x,y,z);
 export const TAU=2*Math.PI, clamp=(n,a,b)=>Math.max(a,Math.min(b,n)), mod=(n,d)=>((n%d)+d)%d;

@@ -1,7 +1,7 @@
 // Specular projected light for pedagogical ray room 3A. A mirror is a
 // finite rectangular aperture, not an artificial point light. The first
 // reflection is evaluated with a virtual source and a sampled visibility/depth map.
-import {THREE,V} from './model-common.js?v=5.83';
+import {THREE,V} from './model-common.js?v=5.84';
 const SIZE=32,COUNT=8,FAR=40,EPS=.005;
 export function mirrorVirtualSource(source,center,normal){return source.clone().addScaledVector(normal,-2*source.clone().sub(center).dot(normal));}
 export function intersectMirrorAperture(virtual,p,c,n,u,v,hx=.28,hy=.295){

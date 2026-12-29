@@ -1,7 +1,7 @@
 // Optik-Labor – Level 4: Additive RGB-Farbmischung.
 // Eigenständiges ES-Modul; der bestehende Level-Loader und Türübergang bleiben erhalten.
-import {THREE, TABLE, box, createShadowSpotLight, paintGraffiti} from './engine.js?v=5.83';
-import {installWallVideo} from './wall-video.js?v=5.83';
+import {THREE, TABLE, box, createShadowSpotLight, paintGraffiti} from './engine.js?v=5.84';
+import {installWallVideo} from './wall-video.js?v=5.84';
 
 export const INSTRUCTIONS = 'Löse die fünf Stationen: Regenbogenfarben, Farbfilter, Reflexion und Absorption, RGB-Farbmischung und Komplementärfarben. Lies die fünf Ziffern ab und öffne das Türterminal.';
 export const MEDIA = Object.freeze({videoSrc:'./assets/video4.mp4',videoTitle:'ADDITIVE RGB-FARBMISCHUNG',wikiPage:'lichtmodelle/das-wellenmodell/farben-mischen'});

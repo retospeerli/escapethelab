@@ -1,8 +1,8 @@
 // Modellraum 6A – feine Lichtquanten, Energie und äusserer Photoeffekt.
-import {THREE,V,M,L,TAU,mod,clamp,mesh,glow,dynamicLine,waveCurve,station,source,stand,startRoom,modelControls,roundControl,slider,panel,dial,experimentProgress,variationTracker,H} from './model-common.js?v=5.83';
-import {box} from './engine.js?v=5.83';
-import {spectralColor} from './level-waves.js?v=5.83';
-import {PhotonAudio,PoissonClock,wavelengthToFrequency} from './photon-audio.js?v=5.83';
+import {THREE,V,M,L,TAU,mod,clamp,mesh,glow,dynamicLine,waveCurve,station,source,stand,startRoom,modelControls,roundControl,slider,panel,dial,experimentProgress,variationTracker,H} from './model-common.js?v=5.84';
+import {box} from './engine.js?v=5.84';
+import {spectralColor} from './level-waves.js?v=5.84';
+import {PhotonAudio,PoissonClock,wavelengthToFrequency} from './photon-audio.js?v=5.84';
 export const INSTRUCTIONS='Beobachte die Lichtquanten und den Fotoeffekt an der Zinkplatte. Erhitze am Ofen das Eisen bis zur Weissglut, klappe Plancks Gedankenfilter vor den Strahl und betrachte die Lichtquanten. Dann kannst du den Raum verlassen.';
 // Enlarged wavelength differences for the symbolic packets. Real energies
 // and the threshold below still use the actual wavelength in nanometres.

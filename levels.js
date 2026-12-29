@@ -1,18 +1,19 @@
 // Zentrale Registrierung; weiterhin genau eine Quelldatei pro Level.
-import {THREE,TABLE,box,installRoomUV,installGlobalRoomLighting} from './engine.js?v=5.83';
-import {installExperimentInfo} from './experiment-info.js?v=5.83';
-import * as level0 from './level0.js?v=5.83';
-import * as level1 from './level1.js?v=5.83';
-import * as level2 from './level2.js?v=5.83';
-import * as level3 from './level3.js?v=5.83';
-import * as level4 from './level4.js?v=5.83';
-import * as level5 from './level5.js?v=5.83';
-import * as level6 from './level6.js?v=5.83';
-import * as level7 from './level7.js?v=5.83';
-import * as rays from './level-rays.js?v=5.83';
-import * as waves from './level-waves.js?v=5.83';
-import * as quanta from './level-quanta.js?v=5.83';
-import {LAB_COUNT,stageLabel,stageInfo,isModelStage} from './stages.js?v=5.83';
+import {THREE,TABLE,box,installRoomUV,installGlobalRoomLighting} from './engine.js?v=5.84';
+import {installExperimentInfo} from './experiment-info.js?v=5.84';
+import {installWallVideo} from './wall-video.js?v=5.84';
+import * as level0 from './level0.js?v=5.84';
+import * as level1 from './level1.js?v=5.84';
+import * as level2 from './level2.js?v=5.84';
+import * as level3 from './level3.js?v=5.84';
+import * as level4 from './level4.js?v=5.84';
+import * as level5 from './level5.js?v=5.84';
+import * as level6 from './level6.js?v=5.84';
+import * as level7 from './level7.js?v=5.84';
+import * as rays from './level-rays.js?v=5.84';
+import * as waves from './level-waves.js?v=5.84';
+import * as quanta from './level-quanta.js?v=5.84';
+import {LAB_COUNT,stageLabel,stageInfo,isModelStage} from './stages.js?v=5.84';
 export const levelModules=Object.freeze([level0,level1,level2,level3,level4,level5,level6,level7,rays,waves,quanta]);
 // Einheitlicher Recherche-PC für die bisher noch nicht ausgestatteten Labore.
 // Level 3 und 4 behalten ihre vorhandenen Arbeitsplätze und Einstiegsseiten.
@@ -48,6 +49,26 @@ export function installResearchComputer(engine,{page='startseite',onOpened=()=>{
  return pc;
 }
 
+// In allen drei Modellräumen dieselben festen Wandplätze.
+// +Z: Lichtmodelle, +X: Doppelspalt, -X: der Weg des Lichts.
+// An der Türwand bleibt ein eigener, von der Gangseite erreichbarer Recherche-PC.
+function installModelRoomMedia(engine,number){
+ const wall=engine.roomHalf-.20;
+ installResearchComputer(engine,{x:5.6,z:-engine.roomHalf+.75,yaw:0});
+ const positions=[
+  {wallX:0,wallZ:wall,wallYaw:Math.PI,videoSrc:'./assets/lichtmodelle.mp4',videoTitle:'LICHTMODELLE'},
+  {wallX:wall,wallZ:0,wallYaw:-Math.PI/2,videoSrc:'./assets/doppelspalt.mp4',videoTitle:'DOPPELSPALT'},
+  {wallX:-wall,wallZ:0,wallYaw:Math.PI/2,videoSrc:'./assets/Der kuriose Weg des Lichts.mp4',videoTitle:'DER KURIOSE WEG DES LICHTS'}
+ ];
+ const videos=positions.slice(0,number-7).map(options=>installWallVideo(engine,{compact:true,switchUnder:true,...options}));
+ // Auch beim Verlassen, Neustart und Admin-Wechsel alle Videos beenden,
+ // nicht nur das zuletzt installierte Video.
+ const media={powerOff(){videos.forEach(v=>v.powerOff());},dispose(){videos.forEach(v=>v.dispose());if(engine.wallMedia===media)engine.wallMedia=null;}};
+ engine.wallMedia=media;
+ const previous=engine.levelCleanup;
+ engine.setCleanup(()=>{media.dispose();previous?.();});
+}
+
 export function loadLevel(number,engine){
  if(!Number.isInteger(number)||typeof levelModules[number]?.buildLevel!=='function')throw new Error(`Unbekanntes Level: ${number}`);
  engine.clearLevel();engine.setLevelNumber(number);
@@ -62,6 +83,7 @@ export function loadLevel(number,engine){
  const originalUpdate=engine.levelUpdate;let pulseTime=0;
  engine.setUpdate((dt,e)=>{originalUpdate?.(dt,e);pulseTime+=dt;for(const pulse of infos)pulse(pulseTime);});
  if([0,1,2,5,6,7].includes(number))installResearchComputer(engine,{...(number===1?{x:-7.89,z:4.4,yaw:Math.PI/2}:number===5?{x:-7.89,z:-5.5,yaw:Math.PI/2}:number===6?{x:7.75,z:-7.50,yaw:-Math.PI/2}:number===7?{x:5.45,z:-7.85,yaw:0}:{x:number===0?-6.55:-4.90}),onOpened:()=>{researchState.opened=true;}});
+ if(isModelStage(number))installModelRoomMedia(engine,number);
  engine.sharedUV=([5,7].includes(number)||isModelStage(number))?null:installRoomUV(engine,number===6?5:number);
  if(number===7)level7.installLevel7Lighting(engine);else installGlobalRoomLighting(engine,number);
 }

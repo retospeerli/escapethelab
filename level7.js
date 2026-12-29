@@ -1,6 +1,6 @@
 // Labor 7 – Biolumineszenz, Fluoreszenz, Photosynthese, Phosphoreszenz.
-import {THREE,TABLE,box,createFloorMaterial} from './engine.js?v=5.83';
-import {installWallVideo} from './wall-video.js?v=5.83';
+import {THREE,TABLE,box,createFloorMaterial} from './engine.js?v=5.84';
+import {installWallVideo} from './wall-video.js?v=5.84';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {clone as cloneSkinned} from 'three/addons/utils/SkeletonUtils.js';
 export const INSTRUCTIONS='Untersuche die 16 Aquarien und Terrarien bei hellem und ausgeschaltetem Raumlicht. Verwende die UV- und RGB-Taschenlampen. Hefte die vier Schilder an die passenden Glasbehälter. Danach sind die Quizze zum Pflanzenlicht und zur Phosphoreszenz freigeschaltet. Notiere die beiden zweistelligen Zahlen in der Reihenfolge A – B.';

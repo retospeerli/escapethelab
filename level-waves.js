@@ -1,7 +1,7 @@
 // Modellraum 4A – stationäre Feldvektoren, spektrale Welle und matte RGB-Reflexion.
-import {THREE,V,M,L,TAU,clamp,mod,PALETTE,mesh,glow,line,dynamicLine,waveCurve,pulseArrows,luminousSphere,station,stand,source,startRoom,modelControls,roundControl,slider,dial,experimentProgress,variationTracker,H} from './model-common.js?v=5.83';
-import {box} from './engine.js?v=5.83';
-import {spectralColor as prismSpectrumColor} from './level4.js?v=5.83';
+import {THREE,V,M,L,TAU,clamp,mod,PALETTE,mesh,glow,line,dynamicLine,waveCurve,pulseArrows,luminousSphere,station,stand,source,startRoom,modelControls,roundControl,slider,dial,experimentProgress,variationTracker,H} from './model-common.js?v=5.84';
+import {box} from './engine.js?v=5.84';
+import {spectralColor as prismSpectrumColor} from './level4.js?v=5.84';
 export const INSTRUCTIONS='Erkunde elektromagnetische Wellen, Farbreflexion, Doppelspalt und Dispersion. Die blauen Info-Tasten erklären die Modelle.';
 const C=PALETTE;
 // Wellenlänge in nm; sichtbares Spektrum und sanfte Falschfarben ausserhalb davon.
